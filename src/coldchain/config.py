@@ -1,0 +1,99 @@
+"""Physical and economic constants.
+
+Every value here is a knob a reviewer may want to check against its source, so they
+live in one file rather than scattered as literals through the model code.
+
+Spoilage kinetics use the Q10 rule: a product's quality-loss rate multiplies by Q10
+for every 10 degrees C above its reference temperature. Values below are typical
+literature ranges for the product classes, not measurements from a specific study --
+swap in sourced values before publishing numbers.
+"""
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class ProductClass:
+    """Perishability parameters for one category of goods."""
+
+    name: str
+    k_ref: float
+    """Quality-loss rate constant at T_ref, per hour."""
+    t_ref: float
+    """Reference temperature for k_ref, degrees C."""
+    q10: float
+    """Rate multiplier per 10 degrees C rise."""
+    shelf_life_h: float
+    """Nominal shelf life at T_ref, hours."""
+    setpoint: float
+    """Target container temperature, degrees C."""
+    unit_value: float
+    """Economic value per unit of demand, used to price spoilage."""
+
+
+PRODUCTS = {
+    "leafy_greens": ProductClass("leafy_greens", 0.030, 4.0, 3.0, 72.0, 2.0, 8.0),
+    "berries": ProductClass("berries", 0.045, 4.0, 3.2, 48.0, 1.0, 14.0),
+    "dairy": ProductClass("dairy", 0.012, 4.0, 2.5, 240.0, 4.0, 6.0),
+    "meat": ProductClass("meat", 0.020, 2.0, 2.8, 120.0, 0.0, 20.0),
+    "pharma": ProductClass("pharma", 0.008, 5.0, 4.0, 360.0, 5.0, 60.0),
+}
+
+# --- Container thermal model -------------------------------------------------
+# First-order lag toward the refrigeration setpoint, with a step warm-up each time
+# the doors open at a stop. No hardware sensors: temperature is simulated, per the
+# project's sensor-free framing.
+
+THERMAL_TAU_H = 2.5
+"""Time constant of the container pulling back to setpoint, hours."""
+
+DOOR_OPEN_PENALTY_C = 0.6
+"""Baseline temperature rise when doors open for a delivery, degrees C.
+
+Floor only. The real rise depends on how hot it is outside -- see
+DOOR_OPEN_GAP_FRACTION."""
+
+DOOR_OPEN_GAP_FRACTION = 0.16
+"""Share of the box-to-ambient temperature gap admitted per door opening.
+
+This is what makes the dispatch hour a physical decision rather than a label: the
+same round run at 05:00 and at 14:00 admits very different amounts of heat at every
+stop, so the cargo arrives in different condition."""
+
+REEFER_PULLDOWN_C = 38.0
+"""Largest box-to-ambient gap the refrigeration unit can hold against.
+
+Beyond this the unit runs flat out and still loses ground, which is exactly the
+condition that makes cold chain hard in hot climates."""
+
+DOOR_OPEN_MINUTES = 6.0
+"""How long doors stay open per stop."""
+
+REEFER_FAIL_DRIFT = 0.75
+"""Fraction of the gap to ambient the container drifts to when refrigeration fails."""
+
+# --- Urgency scoring ---------------------------------------------------------
+
+URGENCY_WEIGHTS = (0.5, 0.3, 0.2)
+"""(projected quality loss, inverse remaining shelf life, order priority)."""
+
+URGENCY_HORIZON_H = 8.0
+"""Look-ahead used when projecting quality loss for the urgency score."""
+
+# --- Economics ---------------------------------------------------------------
+
+COST_PER_DISTANCE = 1.0
+"""Currency per unit of travel distance."""
+
+COST_PER_VEHICLE = 50.0
+"""Fixed cost of dispatching a vehicle."""
+
+COST_PER_LATE_HOUR = 12.0
+"""Penalty per hour of arrival after a customer's time window closes."""
+
+# --- Ambient temperature fallback -------------------------------------------
+# Used when no weather API data is available, so results stay reproducible offline.
+
+AMBIENT_MEAN_C = 31.0
+AMBIENT_SWING_C = 6.0
+AMBIENT_PEAK_HOUR = 15.0

@@ -1,0 +1,6 @@
+__pycache__/
+*.pyc
+.pytest_cache/
+data/weather_cache/
+results/*.csv
+results/*.log

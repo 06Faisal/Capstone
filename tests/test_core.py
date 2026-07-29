@@ -1,0 +1,394 @@
+"""Tests for the parts that can silently corrupt every reported number.
+
+Not a coverage exercise. Each test here guards a specific way the benchmark could
+produce confident nonsense:
+
+- encode/decode round-trip: if it breaks, routes mean something different going in
+  than coming out and every metric is noise.
+- penalty calibration: if penalties are too small, the annealer buys a cheaper
+  energy by dropping customers and the QUBO "wins" by not doing the job.
+- decay kinetics: if the shelf-life relationship is wrong, spoilage figures are
+  fiction regardless of how good the routing is.
+- metric agreement: both solvers must be scored by the same function.
+- feasibility: checked by code that shares nothing with the solvers.
+"""
+
+from __future__ import annotations
+
+import sys
+from pathlib import Path
+
+import pytest
+
+sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
+
+from coldchain.config import PRODUCTS  # noqa: E402
+from coldchain.data.disruption import Disruption, random_disruption  # noqa: E402
+from coldchain.data.instance import Route, Solution  # noqa: E402
+from coldchain.data.solomon import generate, load  # noqa: E402
+from coldchain.evaluate.metrics import is_feasible, simulate  # noqa: E402
+from coldchain.optimize.baseline import solve_baseline  # noqa: E402
+from coldchain.optimize.encoding import Encoding  # noqa: E402
+from coldchain.optimize.qubo import build, variable_report  # noqa: E402
+from coldchain.optimize.solve import reoptimize, repair, solve  # noqa: E402
+from coldchain.predict.decay import (  # noqa: E402
+    Container,
+    ambient_c,
+    quality_at_constant_temp,
+    rate_k,
+)
+from coldchain.predict.urgency import urgency_scores  # noqa: E402
+
+
+@pytest.fixture
+def inst():
+    return generate(n=12, kind="R", vehicles=3, seed=1)
+
+
+# --------------------------------------------------------------------------- #
+# encoding
+# --------------------------------------------------------------------------- #
+
+def test_round_trip_is_exact(inst):
+    """The keystone test: a valid plan must survive encode then decode unchanged."""
+    enc = Encoding(inst)
+    ids = [c.id for c in inst.customers]
+    routes = [
+        Route(vehicle=0, stops=ids[0:4]),
+        Route(vehicle=1, stops=ids[4:8]),
+        Route(vehicle=2, stops=ids[8:12]),
+    ]
+    decoded, violations = enc.decode(enc.encode(routes))
+    assert violations == []
+    assert [r.stops for r in decoded] == [r.stops for r in routes]
+    assert enc.round_trip_ok(routes)
+
+
+def test_decode_reports_missing_and_duplicate(inst):
+    """Infeasible samples must be described, not silently accepted."""
+    enc = Encoding(inst)
+    sample = {v: 0 for v in enc.all_vars()}
+    sample[(0, 0, 0)] = 1
+    sample[(0, 1, 0)] = 1  # same customer twice
+
+    _, violations = enc.decode(sample)
+    assert any("more than once" in v for v in violations)
+    assert any("unserved" in v for v in violations)
+
+
+def test_decode_ignores_slack_variables(inst):
+    """Capacity slack bits share the sample but carry no routing meaning."""
+    enc = Encoding(inst)
+    sample = {v: 0 for v in enc.all_vars()}
+    for k in range(inst.vehicles):
+        for b in range(6):
+            sample[("slack", k, b)] = 1
+    routes, _ = enc.decode(sample)
+    assert all(r.stops == [] for r in routes)
+
+
+def test_encode_rejects_overlong_route(inst):
+    """Silent truncation would let the round-trip test pass while losing stops."""
+    enc = Encoding(inst)
+    ids = [c.id for c in inst.customers]
+    with pytest.raises(ValueError):
+        enc.encode([Route(vehicle=0, stops=ids)])
+
+
+# --------------------------------------------------------------------------- #
+# QUBO
+# --------------------------------------------------------------------------- #
+
+def test_penalties_dominate_the_objective(inst):
+    """No constraint violation may ever lower the energy."""
+    qb = build(inst)
+    assert qb.calibrated(), f"penalty {qb.penalty} <= max objective {qb.max_objective}"
+
+
+@pytest.mark.parametrize("n,kind,seed", [(8, "R", 0), (12, "C", 3), (16, "RC", 7)])
+def test_penalties_calibrated_across_instances(n, kind, seed):
+    qb = build(generate(n=n, kind=kind, vehicles=3, seed=seed))
+    assert qb.calibrated()
+
+
+def test_pruning_never_strands_a_customer(inst):
+    """Reduction may shrink the model but must not make the instance unsolvable."""
+    qb = build(inst, prune=True)
+    reachable = {i for (i, _, _) in qb.bqm.variables if isinstance(i, int)}
+    assert reachable == set(range(inst.n))
+
+
+def test_spoilage_term_changes_the_model(inst):
+    """c_spoil=0 must reproduce a conventional routing QUBO, not the same model."""
+    plain = build(inst, c_spoil=0.0)
+    aware = build(inst, c_spoil=2.0)
+    differing = [
+        v for v in plain.bqm.variables
+        if abs(plain.bqm.get_linear(v) - aware.bqm.get_linear(v)) > 1e-9
+    ]
+    assert differing, "spoilage weight had no effect on the objective"
+
+
+def test_variable_report_is_consistent(inst):
+    r = variable_report(build(inst))
+    assert r["variables_built"] + r["pruned"] >= r["variables_full"] - r["vehicles"] * 6
+    assert r["calibrated"] is True
+
+
+# --------------------------------------------------------------------------- #
+# spoilage kinetics
+# --------------------------------------------------------------------------- #
+
+def test_q10_rule_holds():
+    """A 10 degree rise must multiply the rate by exactly q10."""
+    for name, p in PRODUCTS.items():
+        lo = rate_k(name, p.t_ref)
+        hi = rate_k(name, p.t_ref + 10.0)
+        assert hi / lo == pytest.approx(p.q10, rel=1e-9)
+
+
+def test_shelf_life_is_consistent_with_rate():
+    """Quality must reach zero exactly at the stated shelf life, at T_ref."""
+    for name, p in PRODUCTS.items():
+        assert quality_at_constant_temp(name, p.t_ref, p.shelf_life_h) == pytest.approx(0.0, abs=1e-9)
+        assert quality_at_constant_temp(name, p.t_ref, 0.0) == pytest.approx(1.0)
+
+
+def test_warmer_spoils_faster():
+    for name, p in PRODUCTS.items():
+        cold = quality_at_constant_temp(name, p.t_ref, 6.0)
+        warm = quality_at_constant_temp(name, p.t_ref + 8.0, 6.0)
+        assert warm < cold
+
+
+def test_prior_age_reduces_quality():
+    fresh = quality_at_constant_temp("berries", 4.0, 4.0, age_at_load_h=0.0)
+    stale = quality_at_constant_temp("berries", 4.0, 4.0, age_at_load_h=20.0)
+    assert stale < fresh
+
+
+def test_container_holds_setpoint_then_drifts_when_reefer_fails():
+    c = Container.start("dairy")
+    for _ in range(20):
+        c.step(0.25, ambient_c(14.0))
+    assert c.temp_c == pytest.approx(PRODUCTS["dairy"].setpoint, abs=0.05)
+
+    c.reefer_ok = False
+    for _ in range(20):
+        c.step(0.25, ambient_c(14.0))
+    assert c.temp_c > PRODUCTS["dairy"].setpoint + 5.0
+
+
+def test_door_opening_costs_more_in_the_heat():
+    """The dispatch hour is a physical decision, not a label."""
+    cool = Container.start("berries")
+    hot = Container.start("berries")
+    cool.open_doors(18.0)
+    hot.open_doors(45.0)
+    assert hot.temp_c > cool.temp_c
+
+
+def test_reefer_loses_ground_beyond_its_pulldown_capacity():
+    c = Container.start("meat")  # setpoint 0 C
+    for _ in range(40):
+        c.step(0.25, 52.0)
+    assert c.temp_c > c.setpoint_c, "unit held setpoint against a 52 C gap"
+
+
+def test_hotter_day_and_later_shift_both_raise_spoilage():
+    """The whole argument for scheduling by spoilage risk depends on this."""
+    from coldchain.data.weather import synthetic_profile
+
+    def loss(high, start):
+        inst = generate(
+            n=14, kind="C", vehicles=3, seed=1,
+            dispatch_hour=start, ambient=synthetic_profile(high),
+        )
+        return simulate(inst, solve_baseline(inst, variant="cost", time_limit_s=2)).spoilage_rate
+
+    assert loss(42.0, 13.0) > loss(42.0, 5.0), "midday shift spoiled no more than dawn"
+    assert loss(42.0, 13.0) > loss(18.0, 13.0), "hot day spoiled no more than mild day"
+
+
+def test_weather_falls_back_without_network():
+    """Nothing may break because a website is down."""
+    from coldchain.data import weather
+
+    profile, source = weather.fetch_profile(0.0, 0.0, use_cache=False)
+    assert len(profile) == 24
+    assert source in {"open-meteo", "fallback"}
+    assert weather.describe(profile)["high_c"] >= weather.describe(profile)["low_c"]
+
+
+def test_product_mix_selects_the_right_catalogue():
+    from coldchain.data.solomon import PRODUCT_MIXES
+
+    for mix, allowed in PRODUCT_MIXES.items():
+        inst = generate(n=20, seed=2, product_mix=mix)
+        assert {c.product for c in inst.customers} <= set(allowed)
+
+
+def test_ambient_profile_overrides_fallback_curve():
+    profile = [10.0] * 24
+    assert ambient_c(3.0, profile) == pytest.approx(10.0)
+    assert ambient_c(3.0) != pytest.approx(10.0)
+
+
+def test_urgency_is_normalised(inst):
+    scores = urgency_scores(inst)
+    assert set(scores) == {c.id for c in inst.customers}
+    assert min(scores.values()) == pytest.approx(0.0)
+    assert max(scores.values()) == pytest.approx(1.0)
+
+
+# --------------------------------------------------------------------------- #
+# simulation and metrics
+# --------------------------------------------------------------------------- #
+
+def test_unserved_cargo_counts_as_total_loss(inst):
+    """Otherwise dropping the most perishable stops would look like an improvement."""
+    ids = [c.id for c in inst.customers]
+    full = Solution(routes=[Route(0, ids[:6]), Route(1, ids[6:]), Route(2, [])], solver="t")
+    partial = Solution(routes=[Route(0, ids[:6]), Route(1, []), Route(2, [])], solver="t")
+
+    assert simulate(inst, partial).spoilage_rate > simulate(inst, full).spoilage_rate
+
+
+def test_disruption_never_improves_a_fixed_plan(inst):
+    """Same plan, worse conditions: cost must not fall."""
+    sol = solve_baseline(inst, variant="cost", time_limit_s=2)
+    clean = simulate(inst, sol)
+    for kind in ("traffic", "zone", "reefer", "delays"):
+        hit = simulate(inst, sol, random_disruption(inst, seed=3, kind=kind))
+        assert hit.total_cost >= clean.total_cost - 1e-6, kind
+
+
+def test_reefer_failure_raises_delivered_temperature(inst):
+    sol = solve_baseline(inst, variant="cost", time_limit_s=2)
+    clean = simulate(inst, sol)
+    failed = simulate(inst, sol, Disruption(onset_h=0.0, reefer_failed={0}, label="t"))
+
+    clean_v0 = [s.temp_c for s in clean.stops if s.vehicle == 0]
+    failed_v0 = [s.temp_c for s in failed.stops if s.vehicle == 0]
+    assert failed_v0 and max(failed_v0) > max(clean_v0)
+
+
+def test_feasibility_checker_catches_duplicates(inst):
+    ids = [c.id for c in inst.customers]
+    bad = Solution(routes=[Route(0, ids), Route(1, ids[:1])], solver="t")
+    ok, problems = is_feasible(inst, bad)
+    assert not ok and any("duplicated" in p for p in problems)
+
+
+def test_feasibility_checker_catches_overload(inst):
+    ids = [c.id for c in inst.customers]
+    overloaded = Solution(routes=[Route(0, ids), Route(1, []), Route(2, [])], solver="t")
+    ok, problems = is_feasible(inst, overloaded)
+    assert not ok and any("capacity" in p for p in problems)
+
+
+def test_solvers_are_scored_by_the_same_function(inst):
+    """The comparison is only meaningful if one function judges both."""
+    qubo, _, _ = solve(inst, reads=30, sweeps=600, rounds=1)
+    classical = solve_baseline(inst, variant="cost", time_limit_s=2)
+    for sol in (qubo, classical):
+        ev = simulate(inst, sol)
+        assert ev.cargo_value == pytest.approx(
+            sum(c.demand * PRODUCTS[c.product].unit_value for c in inst.customers)
+        )
+        assert 0.0 <= ev.spoilage_rate <= 1.0
+
+
+# --------------------------------------------------------------------------- #
+# solving
+# --------------------------------------------------------------------------- #
+
+def test_repair_produces_a_complete_plan(inst):
+    """Cheapest insertion must leave every customer served exactly once."""
+    routes, changed = repair(inst, [Route(0, [inst.customers[0].id]), Route(1, []), Route(2, [])])
+    assert changed
+    served = [c for r in routes for c in r.stops]
+    assert sorted(served) == sorted(c.id for c in inst.customers)
+
+
+def test_solve_returns_a_complete_feasible_plan(inst):
+    sol, stats, _ = solve(inst, reads=40, sweeps=800, rounds=2)
+    ok, problems = is_feasible(inst, sol)
+    assert ok, problems
+    assert stats.variables > 0
+
+
+def test_refinement_rounds_do_not_hurt(inst):
+    """Extra rounds may not help every instance, but must never be worse:
+    `solve` keeps the best round, so more rounds can only widen the search."""
+    one, _, _ = solve(inst, reads=40, sweeps=800, rounds=1, seed=11)
+    three, _, _ = solve(inst, reads=40, sweeps=800, rounds=3, seed=11)
+    assert simulate(inst, three).total_cost <= simulate(inst, one).total_cost + 1e-6
+
+
+def test_baseline_variants_both_serve_everyone(inst):
+    for variant in ("cost", "spoilage"):
+        sol = solve_baseline(inst, variant=variant, time_limit_s=2)
+        ok, problems = is_feasible(inst, sol)
+        assert ok, (variant, problems)
+
+
+def test_reoptimization_never_commits_a_worse_plan(inst):
+    """A dispatcher does not tear up a working plan for a worse one."""
+    sol, _, _ = solve(inst, reads=40, sweeps=800, rounds=1)
+    done = {r.stops[0] for r in sol.routes if r.stops}
+
+    for kind in ("traffic", "breakdown", "reefer"):
+        dis = random_disruption(inst, seed=4, kind=kind)
+        new, _ = reoptimize(inst, sol, dis, completed=done, reads=40, sweeps=600)
+        before = simulate(inst, sol, dis).total_cost
+        after = simulate(inst, new, dis).total_cost
+        assert after <= before + 1e-6, kind
+
+
+def test_reoptimization_returns_a_full_day_plan(inst):
+    """Not just the tail: completed stops must still be in the returned plan."""
+    sol, _, _ = solve(inst, reads=40, sweeps=800, rounds=1)
+    done = {r.stops[0] for r in sol.routes if r.stops}
+    dis = random_disruption(inst, seed=4, kind="breakdown")
+    new, _ = reoptimize(inst, sol, dis, completed=done, reads=40, sweeps=600)
+    assert done.issubset(set(new.served))
+
+
+# --------------------------------------------------------------------------- #
+# data loading
+# --------------------------------------------------------------------------- #
+
+def test_generated_instances_have_reachable_windows():
+    """A window opening before the truck could possibly arrive is unsatisfiable."""
+    for seed in range(5):
+        inst = generate(n=15, kind="R", seed=seed)
+        for i, c in enumerate(inst.customers, start=1):
+            assert c.due > c.ready
+            assert c.ready + 1e-9 >= inst.travel(0, i)
+            assert c.due <= inst.horizon
+
+
+def test_solomon_parser_reads_standard_format(tmp_path):
+    text = """R101
+
+VEHICLE
+NUMBER     CAPACITY
+  25         200
+
+CUSTOMER
+CUST NO.  XCOORD.   YCOORD.    DEMAND   READY TIME  DUE DATE   SERVICE TIME
+    0      35.00     35.00      0.00      0.00     230.00       0.00
+    1      41.00     49.00     10.00    161.00     171.00      10.00
+    2      35.00     17.00      7.00     50.00      60.00      10.00
+"""
+    path = tmp_path / "R101.txt"
+    path.write_text(text)
+    inst = load(path)
+
+    assert inst.name == "R101"
+    assert inst.vehicles == 25 and inst.capacity == 200
+    assert inst.n == 2 and inst.depot == (35.0, 35.0)
+    # 230 abstract units rescale to a 10 hour day
+    assert inst.horizon == pytest.approx(10.0)
+    assert inst.customers[0].ready == pytest.approx(161.0 * 10.0 / 230.0)
