@@ -3,25 +3,30 @@ Static instances -- median over seeds, all solvers scored by the same simulation
 
  size solver                  cost  spoilage%  on-time%  runtime s  feasible
 ----------------------------------------------------------------------------
-    8 ortools-cost             687       7.19     100.0      5.002 6/6      
-    8 ortools-spoilage         698       7.56     100.0      5.002 6/6      
-    8 qubo                     725       7.27      93.8      0.160 6/6      
+    8 ortools-cost             705       7.70     100.0      5.003 6/6      
+    8 ortools-spoilage         719       8.31     100.0      5.002 6/6      
+    8 qubo                     733       7.67      93.8      0.509 6/6      
 
-   12 ortools-cost             953       7.11     100.0      5.001 5/6      
-   12 ortools-spoilage        1006       7.27     100.0      5.001 5/6      
-   12 qubo                    1011       7.48      75.0      0.503 5/6      
+   12 ortools-cost             985       7.90     100.0      5.001 6/6      
+   12 ortools-spoilage        1001       8.43     100.0      5.001 6/6      
+   12 qubo                    1011       7.84      75.0      0.745 3/6      
 
-   16 ortools-cost            1500       7.87      56.2      0.000 0/6      
-   16 ortools-spoilage        1557       7.97      43.8      0.000 0/6      
-   16 qubo                    1216       7.16      65.6      0.970 2/6      
+   16 ortools-cost            1217       8.19      96.9      5.003 2/6      
+   16 ortools-spoilage        1234       8.06     100.0      5.003 3/6      
+   16 qubo                    1290       8.45      68.8      1.941 1/6      
+
+   20 ortools-cost            1468       8.28      80.0      5.002 0/6      
+   20 ortools-spoilage        1482       8.28      82.5      5.002 0/6      
+   20 qubo                    1648       8.77      67.5      4.361 0/6      
 
 QUBO cost gap vs best classical baseline (negative = QUBO cheaper)
 
-  n=8   median   +4.4%   best   +4.1%   worst  +13.2%
-  n=12  median   +2.2%   best   -4.5%   worst  +17.9%
-  n=16  median  -12.8%   best  -26.2%   worst  -12.7%
+  n=8   median   +0.7%   best   -0.6%   worst   +2.0%
+  n=12  median   +5.5%   best   +0.5%   worst   +6.1%
+  n=16  median   +7.4%   best   -1.7%   worst  +16.4%
+  n=20  median   +5.7%   best   +5.0%   worst  +22.1%
 
 Disruption response -- QUBO plan, held vs re-optimized
 
-  traffic    held     1083  ->  replanned     1061   improved in 6/18 cases   median replan 0.45s
-  breakdown  held     2024  ->  replanned     1240   improved in 16/18 cases   median replan 0.38s
+  traffic    held     1392  ->  replanned     1364   improved in 6/24 cases   median replan 1.71s
+  breakdown  held     2546  ->  replanned     1667   improved in 16/24 cases   median replan 1.04s

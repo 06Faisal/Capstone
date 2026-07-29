@@ -100,18 +100,42 @@ and re-solve warm-started. This is worth roughly 15% on total cost.
 
 ## Honest results
 
-Numbers come from `results/benchmark.csv`; regenerate with the command above.
+From `results/benchmark.csv` — 24 instances, R and C classes, 3 seeds each,
+medians. Regenerate with the command above.
 
-- On small instances (n ≤ 12) the QUBO trails OR-Tools by a few percent while
-  planning in a fraction of the time.
-- The gap narrows as instances grow, and the crossover point is reported as a
-  finding rather than hidden.
-- Re-planning after a **vehicle breakdown** is where the system clearly wins:
-  spoilage drops by more than half in under a second, warm-started from the plan
-  already on the road.
-- For milder disruptions the re-solve usually finds nothing better than the plan
-  already running, and keeps it. That is the correct answer, and it is reported as
-  such rather than dressed up as a response.
+**Cost gap, QUBO vs the better classical baseline** (negative means QUBO cheaper):
+
+| n | median | best | worst |
+|---|---|---|---|
+| 8 | +0.7% | −0.6% | +2.0% |
+| 12 | +5.5% | +0.5% | +6.1% |
+| 16 | +7.4% | −1.7% | +16.4% |
+| 20 | +5.7% | +5.0% | +22.1% |
+
+**The QUBO does not beat OR-Tools, and the gap widens with instance size.** This is
+the expected result and it matches what the QUBO routing literature reports —
+Drexler (2023) finds the same degradation, for the same reason: the variable count
+grows as `n × vehicles × positions`, and annealing quality falls with it. What the
+formulation buys is speed (0.5–4.4 s against a 5 s classical budget) and a spoilage
+term that costs no extra variables.
+
+Where the system does win is **disruption response**, which is the capability the
+classical baselines do not have at all:
+
+| Event | Plan held | Re-planned | Improved in | Median re-plan |
+|---|---|---|---|---|
+| Vehicle breakdown | 2546 | 1667 | 16 of 24 | 1.04 s |
+| Traffic surge | 1392 | 1364 | 6 of 24 | 1.71 s |
+
+For milder disruptions the re-solve usually finds nothing better than the plan
+already running and keeps it. That is the correct answer, and it is reported as such
+rather than dressed up as a response.
+
+One caveat visible in the table: the feasible count falls at larger `n` for *every*
+solver, including both classical baselines — generated instances get tight enough
+that some route overruns the working day. That is instance difficulty, not solver
+failure, but it means feasibility rates at n ≥ 16 should not be read as a solver
+comparison.
 
 Known limitations, all disclosed in code comments and in the design spec:
 

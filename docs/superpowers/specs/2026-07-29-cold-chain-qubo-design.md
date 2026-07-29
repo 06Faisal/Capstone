@@ -1,7 +1,7 @@
 # Design Spec — AI-Driven Cold-Chain Optimization with QUBO-Based Routing and Scheduling
 
 Date: 2026-07-29
-Status: awaiting review
+Status: implemented — see Section 12 for where the build departed from this plan
 
 ## 1. Purpose
 
@@ -283,7 +283,62 @@ Not tested: plotting, formatting, the web page's CSS.
 - Leaflet.js — map, loaded in a single static HTML page, no build step
 - `pytest`
 
-## 12. Open questions
+## 12. Where the build departed from this plan
+
+Recorded so the write-up describes the system that exists, not the one specified.
+
+**Phasing collapsed.** Phases 0–7 were built in one pass rather than sequentially,
+because the demonstration was needed early. Every phase's deliverable exists.
+
+**Elapsed-time refinement was added (not in the original plan).** `tau[t]` proved to
+be the formulation's dominant error source. `solve()` now runs a self-consistency
+loop: solve, simulate exactly, replace `tau` with observed mean arrival per position,
+rebuild and re-solve warm-started. Worth roughly 15% on total cost, and it costs no
+extra variables. This is a genuine addition to the formulation, not tuning.
+
+**A horizon term was added to the QUBO.** Nothing else in the model knew the working
+day ends, so single vehicles were being loaded past the depot closing time. A stop is
+now charged for the overrun it implies once the return leg is included.
+
+**Feasibility repair got a horizon rebalance.** Applied once to the winning
+candidate, not per read — running it per read cost hundreds of simulations per
+anneal for candidates that were discarded anyway. It only relocates stops from routes
+that finish late, and only when the exact simulation agrees the move helps.
+
+**Re-optimization commits only on improvement.** The first version returned whatever
+the re-solve produced, which was worse than doing nothing for 3 of 5 disruption
+types. Keeping the incumbent is now an explicit, reported outcome.
+
+**The classical baseline had to be made soft-horizon.** With a hard horizon,
+OR-Tools returned nothing on tight instances and the run silently degraded to the
+greedy fallback — which briefly looked like the QUBO winning at n=16 when in fact the
+baseline never ran. Caught during benchmarking; the baseline now uses the same soft
+horizon the QUBO and the metric use.
+
+**Thermal model reworked for real ambient sensitivity.** As first written, a working
+refrigeration unit held its setpoint regardless of outside temperature, so dispatch
+hour and city climate had *no effect at all* on spoilage. Two physical corrections:
+door openings admit a share of the box-to-ambient gap, and the unit has a finite
+pull-down capacity beyond which it loses ground. Shift start and ambient temperature
+are now genuine inputs, which the demo depends on.
+
+**Operator-facing inputs replaced benchmark parameters.** The interface asks for
+depot city, shift start and length, orders, product mix, trucks, and pallet capacity.
+Solver settings are a priority (cost / balanced / freshness) and a planning time
+(quick / standard / thorough); the mapping to annealing parameters lives in
+`api/server.py`, so the UI never mentions reads or sweeps.
+
+**Weather moved forward from Phase 6.** Open-Meteo needs no API key, which made it
+cheap to include immediately. Cached to disk, falls back to a synthetic diurnal curve
+offline, and the source is always displayed so a reviewer can tell which was used.
+
+**The learned spoilage surrogate (`predict/model.py`) and feedback loop
+(`control/feedback.py`) are not built.** The kinetic model is fast enough to call
+directly, so the surrogate has no current purpose; building it would be speculation.
+The urgency scoring it was meant to feed exists and works. This is the one part of
+Section 3 that is deferred rather than delivered.
+
+## 13. Open questions
 
 1. Product mix — should instances be single-product or mixed-perishability per vehicle?
    Mixed is more realistic and makes urgency prioritization matter more; assumed mixed unless told otherwise.
