@@ -471,6 +471,11 @@ def health() -> dict:
     return {"ok": True, "ortools": HAVE_ORTOOLS, "sessions": len(SESSIONS)}
 
 
+from .planner import router as planner_router  # noqa: E402  (avoids a circular import)
+
+app.include_router(planner_router)
+
+
 if WEB_DIR.exists():
     app.mount("/static", StaticFiles(directory=WEB_DIR), name="static")
 

@@ -131,7 +131,8 @@ def assess(
         reasons.append(f"{overrun:.1f} h past depot close across the fleet")
 
     if after.unserved and not before.unserved:
-        reasons.append(f"{len(after.unserved)} stops can no longer be reached")
+        n = len(after.unserved)
+        reasons.append(f"{n} stop{'s' if n != 1 else ''} can no longer be reached")
 
     severity = "none"
     if reasons:

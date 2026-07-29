@@ -3,383 +3,416 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Cold Chain Dispatch — QUBO Routing</title>
+<title>Coldline — cold chain dispatch planning</title>
 <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css"
       integrity="sha256-p4NxAoJBhIIN+hmNHrzRCf9tD/miZyoHS5obTRR9BMY="
       crossorigin="anonymous">
 <style>
-/* The palette is the instrument it imitates: a reefer telemetry panel read in a
-   dim depot office at 5am. Cold blue through amber to red is the quality scale
-   itself, used identically on the map, the shift trace, and the manifest, so a
-   colour means one thing everywhere on the page. */
+/* ---------------------------------------------------------------------------
+   Palette. Temperature is the only chromatic system on the page: cold blue
+   through amber to red, used identically on product chips, the truck ladder,
+   and delivered-quality readouts. The interaction accent sits deliberately
+   OUTSIDE that ramp (deep green) so "this is clickable" can never be confused
+   with "this is cold".
+
+   Shape rule, applied everywhere: containers and inputs 8px, chips full pill,
+   nothing else.
+   --------------------------------------------------------------------------- */
 :root{
-  --ink:#0A1219;
-  --panel:#101C25;
-  --raised:#16262F;
-  --line:#20353F;
-  --line-soft:rgba(32,53,63,.55);
-  --frost:#E8F2F6;
-  --dim:#7C96A3;
-  --dimmer:#4E6874;
-  --cold:#3FC1E0;
-  --mid:#F0A63C;
-  --hot:#E2503F;
-  --good:#4FCFA0;
+  --paper:#EFF3F4;
+  --card:#FFFFFF;
+  --sunk:#E4EAEC;
+  --line:#D2DBDE;
+  --line-soft:#E3E9EB;
+  --ink:#101619;
+  --ink-2:#4A5B62;
+  --ink-3:#7C8E96;
+  --accent:#0F6B58;
+  --accent-soft:#E2F0EC;
+  --cold:#2E6FD8;
+  --cool:#4FA8C7;
+  --warm:#E08A16;
+  --hot:#C93B2B;
+  --ok:#0F6B58;
+  --radius:8px;
   --mono:"Cascadia Mono","Consolas","SF Mono",ui-monospace,monospace;
-  --display:"Bahnschrift","DIN Alternate","Oswald","Arial Narrow",system-ui,sans-serif;
-  --body:"Segoe UI",system-ui,-apple-system,sans-serif;
+  --sans:"Segoe UI Variable Text","Segoe UI",system-ui,-apple-system,"Helvetica Neue",sans-serif;
+  --display:"Segoe UI Variable Display","Segoe UI Semibold","Segoe UI",system-ui,sans-serif;
+  --shadow:0 1px 2px rgba(16,22,25,.05), 0 8px 24px -12px rgba(16,22,25,.18);
+}
+@media (prefers-color-scheme: dark){
+  :root{
+    --paper:#0D1417; --card:#141D21; --sunk:#101A1E; --line:#25343A; --line-soft:#1D292E;
+    --ink:#E7EFF1; --ink-2:#9FB2B9; --ink-3:#6C828B; --accent:#3FBFA1; --accent-soft:#12312B;
+    --shadow:0 1px 2px rgba(0,0,0,.4), 0 8px 24px -12px rgba(0,0,0,.6);
+  }
 }
 *{box-sizing:border-box}
 html,body{height:100%}
-body{margin:0;background:var(--ink);color:var(--frost);font-family:var(--body);font-size:14px;line-height:1.45;-webkit-font-smoothing:antialiased}
-h1,h2,h3{font-family:var(--display);font-weight:600;margin:0}
-button,input,select{font:inherit;color:inherit}
-:focus-visible{outline:2px solid var(--cold);outline-offset:2px}
-
-/* ---------- shell ---------- */
-.shell{display:grid;grid-template-columns:352px 1fr;grid-template-rows:auto 1fr;height:100vh}
-
-header{
-  grid-column:1/-1;display:flex;align-items:baseline;gap:14px;
-  padding:11px 20px;background:var(--panel);border-bottom:1px solid var(--line);
+body{
+  margin:0;background:var(--paper);color:var(--ink);font-family:var(--sans);
+  font-size:14px;line-height:1.5;-webkit-font-smoothing:antialiased;
 }
-header h1{font-size:17px;letter-spacing:.16em;text-transform:uppercase}
-header .tag{font-size:11px;color:var(--dimmer);letter-spacing:.08em}
-header .spacer{flex:1}
-.readout{display:flex;gap:0;align-items:stretch}
-.readout div{
-  padding:2px 14px;border-left:1px solid var(--line);text-align:right;
-}
-.readout .k{font-size:9px;letter-spacing:.16em;text-transform:uppercase;color:var(--dimmer);display:block}
-.readout .v{font-family:var(--mono);font-size:13px;color:var(--frost)}
-.readout .v.on{color:var(--cold)}
+h1,h2,h3{font-family:var(--display);font-weight:600;margin:0;letter-spacing:-.01em}
+button,input,select,textarea{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent);outline-offset:2px;border-radius:2px}
+::selection{background:var(--accent-soft)}
 
-aside{background:var(--panel);border-right:1px solid var(--line);overflow-y:auto}
-main{overflow-y:auto;padding:14px;display:flex;flex-direction:column;gap:14px}
+/* ---------- app frame ---------- */
+.app{display:grid;grid-template-columns:352px minmax(0,1fr);grid-template-rows:auto minmax(0,1fr);height:100dvh}
 
-/* ---------- workflow steps ----------
-   Numbered because dispatch genuinely is a sequence: you cannot route orders you
-   have not loaded, or respond to a disruption before a plan exists. The numbers
-   encode the dependency, and each step unlocks the next. */
-.step{border-bottom:1px solid var(--line);padding:14px 18px 16px}
-.step > header{
-  display:flex;align-items:center;gap:9px;padding:0;background:none;border:none;margin-bottom:12px;
+.topbar{
+  grid-column:1/-1;display:flex;align-items:center;gap:18px;padding:0 20px;height:60px;
+  background:var(--card);border-bottom:1px solid var(--line);
 }
-.step .num{
-  font-family:var(--mono);font-size:10px;width:19px;height:19px;flex:none;
-  display:grid;place-items:center;border:1px solid var(--line);border-radius:50%;color:var(--dimmer);
-}
-.step.active .num{border-color:var(--cold);color:var(--cold)}
-.step.done .num{border-color:var(--good);color:var(--good)}
-.step h3{font-size:11.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--dim)}
-.step.active h3{color:var(--frost)}
-.step[data-locked="true"]{opacity:.4;pointer-events:none}
+.brand{display:flex;align-items:baseline;gap:10px}
+.brand h1{font-size:18px;letter-spacing:-.02em}
+.brand span{font-size:12px;color:var(--ink-3)}
+.topbar .grow{flex:1}
+.stat{display:flex;flex-direction:column;line-height:1.25;padding-left:18px;border-left:1px solid var(--line-soft)}
+.stat b{font-family:var(--mono);font-size:14px;font-weight:600}
+.stat i{font-style:normal;font-size:10.5px;color:var(--ink-3);text-transform:uppercase;letter-spacing:.08em}
 
-.row{display:grid;grid-template-columns:1fr auto;align-items:center;gap:10px;margin-bottom:8px}
-.row label{font-size:12.5px;color:var(--dim)}
-.row label small{display:block;font-size:10.5px;color:var(--dimmer);letter-spacing:0}
-.row input,.row select{
-  background:var(--ink);border:1px solid var(--line);border-radius:2px;
-  padding:5px 7px;width:132px;font-family:var(--mono);font-size:12px;
-}
-.row input[type=number]{width:74px;text-align:right}
-.row .pair{display:flex;gap:6px;align-items:center}
+.rail{background:var(--card);border-right:1px solid var(--line);overflow-y:auto;padding:18px 18px 40px}
+.work{overflow-y:auto;padding:18px;display:flex;flex-direction:column;gap:18px}
 
-/* segmented control -- a policy is a choice between named stances, not a number */
-.seg{display:flex;border:1px solid var(--line);border-radius:2px;overflow:hidden}
-.seg button{
-  flex:1;margin:0;padding:6px 4px;border:none;border-right:1px solid var(--line);
-  background:var(--ink);font-family:var(--display);font-size:11px;letter-spacing:.07em;
-  text-transform:uppercase;color:var(--dim);cursor:pointer;transition:background .12s,color .12s;
+/* ---------- forms ---------- */
+.block{margin-bottom:24px}
+.block > h2{
+  font-size:12px;letter-spacing:.1em;text-transform:uppercase;color:var(--ink-3);
+  margin-bottom:12px;
 }
-.seg button:last-child{border-right:none}
-.seg button[aria-pressed="true"]{background:#123A4E;color:var(--cold)}
-.seg button:hover:not([aria-pressed="true"]){background:var(--raised);color:var(--frost)}
-.seg-label{font-size:12.5px;color:var(--dim);margin-bottom:6px;display:block}
-.seg-label small{color:var(--dimmer);font-size:10.5px}
-
-button.act{
-  width:100%;padding:9px;margin-top:10px;cursor:pointer;background:var(--raised);
-  border:1px solid var(--line);border-radius:2px;font-family:var(--display);
-  font-size:12.5px;letter-spacing:.1em;text-transform:uppercase;transition:background .14s,border-color .14s;
+.field{margin-bottom:11px}
+.field label{display:block;font-size:12.5px;color:var(--ink-2);margin-bottom:4px}
+.field label .hint{color:var(--ink-3);font-size:11.5px}
+input,select,textarea{
+  width:100%;background:var(--sunk);border:1px solid var(--line);border-radius:var(--radius);
+  padding:7px 10px;transition:border-color .15s, background .15s;
 }
-button.act:hover:not(:disabled){background:#1C3442;border-color:var(--cold)}
-button.act:disabled{opacity:.35;cursor:not-allowed}
-button.act.go{background:#0F4560;border-color:#1B6B8F;color:#CDEEFA}
-button.act.go:hover:not(:disabled){background:#155F82}
-button.act.alarm{background:#48281E;border-color:#7A4433;color:#F3CDBF}
-button.act.alarm:hover:not(:disabled){background:#5D3527}
-.btn-pair{display:grid;grid-template-columns:1fr 1fr;gap:8px}
-.btn-pair button.act{margin-top:10px}
+input:hover,select:hover{border-color:var(--ink-3)}
+input[type=number]{font-family:var(--mono)}
+.two{display:grid;grid-template-columns:1fr 1fr;gap:10px}
+.three{display:grid;grid-template-columns:1fr 1fr 1fr;gap:8px}
 
-/* ---------- map ---------- */
-#map{height:400px;border:1px solid var(--line);border-radius:3px;background:#08111A}
-.leaflet-container{background:#08111A;font-family:var(--body)}
-.leaflet-popup-content-wrapper,.leaflet-popup-tip{background:var(--raised);color:var(--frost);border-radius:2px}
-.leaflet-popup-content{margin:10px 12px;font-size:12px;line-height:1.55}
-.leaflet-popup-content b{font-family:var(--display);letter-spacing:.04em}
-.leaflet-control-attribution{background:rgba(10,18,25,.85)!important;color:var(--dimmer)!important}
-.leaflet-control-attribution a{color:var(--dimmer)!important}
-.stop-marker{border-radius:50%;border:2px solid rgba(255,255,255,.7);box-shadow:0 0 0 1px rgba(0,0,0,.55)}
-.depot-marker{width:15px;height:15px;background:var(--frost);transform:rotate(45deg);border:2px solid var(--ink)}
+.choice{display:flex;border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--sunk)}
+.choice button{
+  flex:1;border:0;background:transparent;padding:7px 6px;cursor:pointer;font-size:12.5px;
+  color:var(--ink-2);transition:background .15s,color .15s;
+}
+.choice button[aria-pressed="true"]{background:var(--accent);color:#fff;font-weight:600}
+.choice button:hover:not([aria-pressed="true"]){background:var(--line-soft);color:var(--ink)}
+
+button.action{
+  width:100%;padding:10px 14px;border-radius:var(--radius);border:1px solid transparent;
+  background:var(--accent);color:#fff;font-weight:600;cursor:pointer;
+  transition:transform .08s ease, filter .15s;
+}
+button.action:hover:not(:disabled){filter:brightness(1.08)}
+button.action:active:not(:disabled){transform:translateY(1px)}
+button.action:disabled{opacity:.45;cursor:not-allowed}
+button.ghost{background:transparent;border-color:var(--line);color:var(--ink-2);font-weight:500}
+button.ghost:hover:not(:disabled){background:var(--sunk);color:var(--ink)}
+button.tiny{
+  width:auto;padding:4px 9px;font-size:12px;font-weight:500;border-radius:999px;
+  background:transparent;border:1px solid var(--line);color:var(--ink-2);cursor:pointer;
+}
+button.tiny:hover{background:var(--sunk);color:var(--ink)}
+button.tiny.danger:hover{border-color:var(--hot);color:var(--hot);background:transparent}
 
 /* ---------- panels ---------- */
-.panel{background:var(--panel);border:1px solid var(--line);border-radius:3px;padding:14px 16px}
-.panel > h2{font-size:11.5px;letter-spacing:.16em;text-transform:uppercase;color:var(--dim);margin-bottom:12px}
-.panel > h2 span{color:var(--dimmer);letter-spacing:.02em;text-transform:none;font-family:var(--body);font-size:11px}
-
-/* ---------- signature: the shift trace ----------
-   A chart-recorder strip. One lane per truck across the working day, each delivery
-   marked at its simulated arrival and coloured by the quality that actually
-   arrived. Behind it runs the ambient temperature the cargo was exposed to -- the
-   two together are the whole argument for scheduling by spoilage risk. */
-.trace{position:relative}
-.ambient{
-  position:absolute;inset:0 0 22px 66px;pointer-events:none;opacity:.5;
+.panel{background:var(--card);border:1px solid var(--line);border-radius:var(--radius);box-shadow:var(--shadow)}
+.panel > header{
+  display:flex;align-items:center;gap:12px;padding:13px 16px;border-bottom:1px solid var(--line-soft);
 }
-.ambient svg{width:100%;height:100%}
-.lanes{position:relative;display:flex;flex-direction:column;gap:7px}
-.lane{display:grid;grid-template-columns:66px 1fr;align-items:center;gap:10px}
-.lane .name{font-family:var(--mono);font-size:10.5px;color:var(--dim);letter-spacing:.04em}
-.track{
-  position:relative;height:25px;border:1px solid var(--line);border-radius:2px;
-  background:repeating-linear-gradient(90deg,transparent 0,transparent calc(10% - 1px),rgba(255,255,255,.05) calc(10% - 1px),rgba(255,255,255,.05) 10%);
+.panel > header h2{font-size:14px}
+.panel > header p{margin:0;font-size:12.5px;color:var(--ink-3)}
+.panel > header .grow{flex:1}
+.panel .body{padding:16px}
+
+/* ---------- map ---------- */
+#map{height:340px;border-radius:var(--radius) var(--radius) 0 0;background:var(--sunk)}
+.leaflet-container{font:inherit;background:var(--sunk)}
+.leaflet-popup-content-wrapper{border-radius:var(--radius);box-shadow:var(--shadow)}
+.leaflet-popup-content{margin:10px 13px;font-size:12.5px}
+.pin{
+  width:14px;height:14px;border-radius:50%;border:2.5px solid var(--card);
+  box-shadow:0 0 0 1px rgba(16,22,25,.25);
 }
-.tick{position:absolute;top:3px;width:11px;height:17px;border-radius:2px;transform:translateX(-5.5px);border:1px solid rgba(0,0,0,.5);cursor:pointer}
-.tick.late{box-shadow:0 0 0 2px var(--hot)}
-.axis{display:grid;grid-template-columns:66px 1fr;gap:10px;margin-top:5px}
-.axis .marks{display:flex;justify-content:space-between;font-family:var(--mono);font-size:10px;color:var(--dimmer)}
-.legend{display:flex;align-items:center;gap:9px;font-size:11px;color:var(--dimmer);margin-top:11px}
-.scale{height:7px;flex:1;border-radius:1px;background:linear-gradient(90deg,var(--hot),var(--mid),var(--cold))}
-.note{color:var(--dimmer);font-size:11.5px;line-height:1.55;margin:10px 0 0}
+.pin-depot{
+  width:16px;height:16px;background:var(--ink);border:3px solid var(--card);border-radius:3px;
+  box-shadow:0 0 0 1px rgba(16,22,25,.3);
+}
 
-/* ---------- metrics ---------- */
-.metrics{display:grid;grid-template-columns:repeat(auto-fit,minmax(118px,1fr));gap:1px;background:var(--line)}
-.metric{background:var(--panel);padding:11px 13px}
-.metric .k{font-size:9.5px;letter-spacing:.15em;text-transform:uppercase;color:var(--dimmer)}
-.metric .v{font-family:var(--mono);font-size:20px;line-height:1.3;margin-top:2px}
-.metric .d{font-family:var(--mono);font-size:11px}
-.up{color:var(--hot)} .down{color:var(--good)} .flat{color:var(--dimmer)}
+/* ---------- product chips ----------
+   The chip carries the product's temperature band as a gradient bar. The band is
+   the thing that decides which truck it can ride on, so it belongs on the chip
+   rather than buried in a tooltip. */
+.chip{
+  display:inline-flex;align-items:center;gap:7px;padding:4px 11px 4px 8px;border-radius:999px;
+  background:var(--sunk);border:1px solid var(--line);font-size:12.5px;white-space:nowrap;
+}
+.chip .band{width:22px;height:5px;border-radius:999px;flex:none}
+.chip b{font-weight:600;font-family:var(--mono);font-size:12px}
 
-/* ---------- tables ---------- */
-table{width:100%;border-collapse:collapse;font-size:12px}
-th{text-align:left;font-family:var(--display);font-weight:600;font-size:10.5px;letter-spacing:.11em;text-transform:uppercase;color:var(--dimmer);padding:6px 8px;border-bottom:1px solid var(--line)}
-td{padding:5px 8px;border-bottom:1px solid var(--line-soft);font-family:var(--mono);font-size:12px}
-tr:hover td{background:rgba(63,193,224,.05)}
-td.num,th.num{text-align:right}
-.bar{height:5px;border-radius:1px;min-width:2px}
+/* ---------- destinations ---------- */
+.dest{
+  border:1px solid var(--line);border-radius:var(--radius);margin-bottom:12px;background:var(--card);
+  overflow:hidden;
+}
+.dest > .head{display:flex;align-items:center;gap:10px;padding:10px 12px;background:var(--sunk)}
+.dest > .head input{background:transparent;border:1px solid transparent;font-weight:600;padding:4px 6px}
+.dest > .head input:hover,.dest > .head input:focus{background:var(--card);border-color:var(--line)}
+.dest > .head .coords{font-family:var(--mono);font-size:11.5px;color:var(--ink-3);white-space:nowrap}
+.dest > .lines{padding:8px 12px 12px}
+.line-row{display:grid;grid-template-columns:1fr 88px 104px auto;gap:8px;align-items:center;margin-bottom:8px}
+.line-row .qty,.line-row select{margin:0}
+.warn{
+  display:flex;gap:8px;align-items:flex-start;margin:2px 12px 12px;padding:8px 10px;
+  background:var(--accent-soft);border-radius:var(--radius);font-size:12px;color:var(--ink-2);
+}
+.warn b{color:var(--ink);font-weight:600}
 
-/* The monitor's verdict. Colour carries the severity, but the reasons carry the
-   argument -- an alert a dispatcher cannot interrogate gets ignored. */
-.verdict{margin-top:12px;border:1px solid var(--line);border-left-width:3px;border-radius:2px;padding:9px 11px;background:var(--ink)}
-.verdict.watch{border-left-color:var(--mid)}
-.verdict.act{border-left-color:var(--hot)}
-.verdict.none{border-left-color:var(--good)}
-.verdict-head{display:flex;align-items:center;gap:7px;font-family:var(--display);font-size:11.5px;letter-spacing:.09em;text-transform:uppercase}
-.verdict .dot{width:7px;height:7px;border-radius:50%;background:var(--dimmer);flex:none}
-.verdict.watch .dot{background:var(--mid)}
-.verdict.act .dot{background:var(--hot)}
-.verdict.none .dot{background:var(--good)}
-.verdict ul{margin:7px 0 0;padding-left:16px;font-size:11.5px;color:var(--dim);line-height:1.55}
-.verdict li{margin-bottom:2px}
+.empty{padding:34px 20px;text-align:center;color:var(--ink-3)}
+.empty h3{font-size:15px;color:var(--ink);margin-bottom:6px}
+.empty p{margin:0 auto 16px;max-width:44ch;font-size:13px}
 
-.log{font-family:var(--mono);font-size:11px;color:var(--dimmer);max-height:96px;overflow-y:auto;margin-top:4px}
-.log div{padding:2px 0;border-bottom:1px solid var(--line-soft)}
-.log .t{color:var(--cold)}
-.err{color:var(--hot)}
-.hint{font-size:11.5px;color:var(--dimmer);line-height:1.5;margin:8px 0 0}
+/* ---------- signature: the temperature ladder ----------
+   One vertical axis in degrees. Each truck sits at the temperature it is actually
+   set to, carrying its products. Two trucks far apart on the ladder is the visual
+   fact that explains why the load had to be split at all. */
+.ladder{display:grid;grid-template-columns:54px minmax(0,1fr);gap:0;padding:4px 0 8px}
+.scale{position:relative;border-right:1px solid var(--line)}
+.scale span{
+  position:absolute;right:9px;transform:translateY(-50%);font-family:var(--mono);
+  font-size:11px;color:var(--ink-3);
+}
+.scale span::after{
+  content:"";position:absolute;right:-9px;top:50%;width:5px;height:1px;background:var(--line);
+}
+.rungs{position:relative}
+.rung{
+  position:absolute;left:0;right:0;transform:translateY(-50%);
+  display:flex;align-items:center;gap:10px;padding-left:14px;
+}
+.rung .dot{width:9px;height:9px;border-radius:50%;flex:none}
+.rung .who{font-family:var(--mono);font-size:12px;font-weight:600;white-space:nowrap}
+.rung .chips{display:flex;gap:5px;flex-wrap:wrap}
+.rung .chip{padding:2px 9px 2px 6px;font-size:11.5px}
 
-@media (prefers-reduced-motion:no-preference){
-  .route-line{stroke-dasharray:1600;stroke-dashoffset:1600;animation:draw .8s ease-out forwards}
+/* ---------- truck cards ---------- */
+.trucks{display:grid;grid-template-columns:repeat(auto-fit,minmax(288px,1fr));gap:14px}
+.truck{border:1px solid var(--line);border-radius:var(--radius);overflow:hidden;background:var(--card)}
+.truck > .head{padding:12px 14px;border-bottom:1px solid var(--line-soft);display:flex;align-items:center;gap:10px}
+.truck .temp{
+  font-family:var(--mono);font-size:19px;font-weight:600;padding:3px 10px;border-radius:var(--radius);
+  color:#fff;
+}
+.truck .who{flex:1}
+.truck .who b{display:block;font-family:var(--display);font-size:14px}
+.truck .who span{font-size:11.5px;color:var(--ink-3);font-family:var(--mono)}
+.truck .load{height:4px;background:var(--line-soft);border-radius:999px;overflow:hidden;margin:0 14px}
+.truck .load > i{display:block;height:100%;background:var(--accent);border-radius:999px;transition:width .5s cubic-bezier(.16,1,.3,1)}
+.truck .cargo{display:flex;flex-wrap:wrap;gap:6px;padding:12px 14px 4px}
+.truck ol{list-style:none;margin:0;padding:4px 14px 14px}
+.truck ol li{
+  display:grid;grid-template-columns:34px 1fr auto;gap:10px;align-items:baseline;
+  padding:7px 0;border-top:1px solid var(--line-soft);
+}
+.truck ol li:first-child{border-top:0}
+.truck .when{font-family:var(--mono);font-size:12px;color:var(--ink-2)}
+.truck .what b{font-weight:600}
+.truck .what span{display:block;font-size:11.5px;color:var(--ink-3)}
+.truck .qual{font-family:var(--mono);font-size:12px;text-align:right}
+.truck .late{color:var(--hot)}
+.truck.unused{opacity:.55}
+.truck.unused .head{color:var(--ink-3)}
+
+/* ---------- results summary ---------- */
+.figures{display:grid;grid-template-columns:repeat(auto-fit,minmax(126px,1fr));gap:1px;background:var(--line-soft)}
+.figures > div{background:var(--card);padding:13px 15px}
+.figures i{font-style:normal;font-size:10.5px;letter-spacing:.09em;text-transform:uppercase;color:var(--ink-3)}
+.figures b{display:block;font-family:var(--mono);font-size:21px;font-weight:600;margin-top:3px}
+.figures small{font-family:var(--mono);font-size:11.5px}
+.up{color:var(--hot)} .down{color:var(--ok)}
+
+.note{font-size:12.5px;color:var(--ink-3);margin:12px 0 0;line-height:1.55}
+.flag{
+  display:flex;gap:9px;padding:11px 13px;border-radius:var(--radius);font-size:12.5px;
+  border:1px solid var(--line);background:var(--sunk);
+}
+.flag.act{border-color:var(--hot);background:color-mix(in srgb, var(--hot) 7%, transparent)}
+.flag.watch{border-color:var(--warm);background:color-mix(in srgb, var(--warm) 8%, transparent)}
+.flag ul{margin:5px 0 0;padding-left:17px;color:var(--ink-2)}
+.flag b{display:block}
+
+.busy{display:none}
+.busy[data-on="1"]{display:block}
+.skeleton{
+  height:112px;border-radius:var(--radius);
+  background:linear-gradient(90deg,var(--sunk) 25%,var(--line-soft) 37%,var(--sunk) 63%);
+  background-size:400% 100%;animation:shimmer 1.3s ease-in-out infinite;
+}
+@keyframes shimmer{0%{background-position:100% 0}100%{background-position:0 0}}
+
+/* Motion earns its place: results enter in sequence so the eye lands on the
+   trucks in the order they were planned, and the route lines draw so the reader
+   can see which truck went where. Nothing loops. */
+@media (prefers-reduced-motion: no-preference){
+  .enter{animation:rise .45s cubic-bezier(.16,1,.3,1) backwards}
+  @keyframes rise{from{opacity:0;transform:translateY(9px)}to{opacity:1;transform:none}}
+  .route-line{stroke-dasharray:2000;stroke-dashoffset:2000;animation:draw 1s ease-out forwards}
   @keyframes draw{to{stroke-dashoffset:0}}
 }
-@media (max-width:960px){
-  .shell{grid-template-columns:1fr;grid-template-rows:auto auto 1fr}
-  aside{border-right:none;border-bottom:1px solid var(--line)}
-  #map{height:300px}
-  .readout{display:none}
+
+@media (max-width:1000px){
+  .app{grid-template-columns:1fr;grid-template-rows:auto auto minmax(0,1fr)}
+  .rail{border-right:0;border-bottom:1px solid var(--line)}
+  .topbar{height:auto;padding:10px 16px;flex-wrap:wrap;gap:10px}
+  .stat{padding-left:0;border-left:0}
+  #map{height:260px}
+  .line-row{grid-template-columns:1fr 1fr;gap:6px}
 }
 </style>
 </head>
 <body>
-<div class="shell">
-  <header>
-    <h1>Cold Chain Dispatch</h1>
-    <span class="tag">QUBO routing · spoilage-priority scheduling</span>
-    <span class="spacer"></span>
-    <div class="readout">
-      <div><span class="k">Depot</span><span class="v" id="rd-city">—</span></div>
-      <div><span class="k">Shift</span><span class="v" id="rd-shift">—</span></div>
-      <div><span class="k">Ambient high</span><span class="v" id="rd-temp">—</span></div>
-      <div><span class="k">Cargo value</span><span class="v" id="rd-value">—</span></div>
-      <div><span class="k">Status</span><span class="v on" id="rd-status">idle</span></div>
-    </div>
-  </header>
+<div class="app">
+  <div class="topbar">
+    <div class="brand"><h1>Coldline</h1><span>cold chain dispatch planning</span></div>
+    <div class="grow"></div>
+    <div class="stat"><i>Order lines</i><b id="s-lines">0</b></div>
+    <div class="stat"><i>Pallets</i><b id="s-pallets">0</b></div>
+    <div class="stat"><i>Outside</i><b id="s-weather">-</b></div>
+    <div class="stat"><i>Cargo value</i><b id="s-value">-</b></div>
+  </div>
 
-  <aside>
-    <!-- 1 -->
-    <section class="step active" id="step-1">
-      <header><span class="num">1</span><h3>Shift &amp; order book</h3></header>
-
-      <div class="row">
-        <label for="city">Depot city<small>Sets ambient temperature</small></label>
+  <aside class="rail">
+    <div class="block">
+      <h2>Depot and shift</h2>
+      <div class="field">
+        <label for="depot-name">Depot name</label>
+        <input id="depot-name" value="Al Quoz Cold Store">
+      </div>
+      <div class="field">
+        <label for="city">Location <span class="hint">sets the weather</span></label>
         <select id="city">
-          <option value="dubai">Dubai</option>
-          <option value="karachi">Karachi</option>
-          <option value="nairobi">Nairobi</option>
-          <option value="sao_paulo">São Paulo</option>
-          <option value="rotterdam">Rotterdam</option>
+          <option value="25.2048,55.2708">Dubai</option>
+          <option value="24.8607,67.0011">Karachi</option>
+          <option value="-1.2921,36.8219">Nairobi</option>
+          <option value="-23.5505,-46.6333">Sao Paulo</option>
+          <option value="51.9244,4.4777">Rotterdam</option>
         </select>
       </div>
-      <div class="row">
-        <label for="weather">Weather<small>Live forecast, or set it yourself</small></label>
-        <select id="weather"><option value="live">Live forecast</option><option value="manual">Enter high</option></select>
+      <div class="two">
+        <div class="field"><label for="start">Leaves at</label><input id="start" type="number" value="6" min="0" max="23"></div>
+        <div class="field"><label for="hours">Shift hours</label><input id="hours" type="number" value="10" min="2" max="16"></div>
       </div>
-      <div class="row" id="row-high" hidden>
-        <label for="high">Forecast high</label>
-        <div class="pair"><input id="high" type="number" value="37" min="-10" max="55"><span style="color:var(--dimmer)">°C</span></div>
+      <div class="field">
+        <label for="weather-mode">Outside temperature</label>
+        <select id="weather-mode"><option value="live">Live forecast</option><option value="manual">Set it myself</option></select>
       </div>
-      <div class="row">
-        <label for="start">Shift starts<small>Earlier beats the afternoon heat</small></label>
-        <div class="pair"><input id="start" type="number" value="6" min="0" max="22"><span style="color:var(--dimmer)">:00</span></div>
+      <div class="field" id="high-field" hidden>
+        <label for="high">Today's high, °C</label><input id="high" type="number" value="38">
       </div>
-      <div class="row">
-        <label for="hours">Shift length</label>
-        <div class="pair"><input id="hours" type="number" value="10" min="4" max="16"><span style="color:var(--dimmer)">h</span></div>
-      </div>
-      <div class="row">
-        <label for="orders">Orders to deliver</label>
-        <input id="orders" type="number" value="14" min="4" max="30">
-      </div>
-      <div class="row">
-        <label for="mix">Product mix</label>
-        <select id="mix">
-          <option value="mixed">Mixed cold chain</option>
-          <option value="produce">Fruit &amp; veg</option>
-          <option value="dairy">Dairy &amp; meat</option>
-          <option value="pharma">Pharma</option>
-        </select>
-      </div>
-      <div class="row">
-        <label for="area">Service area</label>
-        <select id="area">
-          <option value="C">Dense city rounds</option>
-          <option value="R">Spread out / rural</option>
-          <option value="RC">City plus outlying</option>
-        </select>
-      </div>
-      <div class="row">
-        <label for="trucks">Reefer trucks</label>
-        <input id="trucks" type="number" value="3" min="1" max="6">
-      </div>
-      <div class="row">
-        <label for="pallets">Pallets per truck</label>
-        <input id="pallets" type="number" value="200" min="40" max="600" step="20">
-      </div>
-      <div class="row">
-        <label for="book">Order book<small>Same number reloads the same day</small></label>
-        <input id="book" type="number" value="1" min="0" max="999">
-      </div>
-      <button class="act" id="btn-load">Load shift</button>
-    </section>
+    </div>
 
-    <!-- 2 -->
-    <section class="step" id="step-2" data-locked="true">
-      <header><span class="num">2</span><h3>Plan the round</h3></header>
-
-      <span class="seg-label">Priority<small> — what to protect when they conflict</small></span>
-      <div class="seg" id="seg-policy" role="group" aria-label="Priority">
-        <button data-v="cost" aria-pressed="false">Cost</button>
-        <button data-v="balanced" aria-pressed="true">Balanced</button>
-        <button data-v="freshness" aria-pressed="false">Freshness</button>
+    <div class="block">
+      <h2>Fleet</h2>
+      <div class="two">
+        <div class="field"><label for="trucks">Reefer trucks</label><input id="trucks" type="number" value="3" min="1" max="10"></div>
+        <div class="field"><label for="pallets">Pallets each</label><input id="pallets" type="number" value="180" min="10" max="2000" step="10"></div>
       </div>
-
-      <span class="seg-label" style="margin-top:12px">Planning time</span>
-      <div class="seg" id="seg-effort" role="group" aria-label="Planning time">
-        <button data-v="quick" aria-pressed="false">Quick</button>
-        <button data-v="balanced" aria-pressed="true">Standard</button>
-        <button data-v="thorough" aria-pressed="false">Thorough</button>
+      <div class="field">
+        <label for="speed">Average speed, km/h <span class="hint">including city traffic</span></label>
+        <input id="speed" type="number" value="34" min="6" max="120">
       </div>
+    </div>
 
-      <div class="row" style="margin-top:12px">
+    <div class="block">
+      <h2>Planning priority</h2>
+      <div class="field">
+        <label>What to protect when they conflict</label>
+        <div class="choice" id="policy" role="group" aria-label="Planning priority">
+          <button data-v="cost" aria-pressed="false">Cost</button>
+          <button data-v="balanced" aria-pressed="true">Balanced</button>
+          <button data-v="freshness" aria-pressed="false">Freshness</button>
+        </div>
+      </div>
+      <div class="field">
+        <label>How long the planner may search</label>
+        <div class="choice" id="effort" role="group" aria-label="Planning time">
+          <button data-v="quick" aria-pressed="false">Quick</button>
+          <button data-v="balanced" aria-pressed="true">Standard</button>
+          <button data-v="thorough" aria-pressed="false">Thorough</button>
+        </div>
+      </div>
+      <div class="field">
         <label for="solver">Planner</label>
         <select id="solver">
           <option value="qubo">Quantum-inspired (QUBO)</option>
-          <option value="ortools-spoilage">Classical + spoilage</option>
+          <option value="ortools-spoilage">Classical, spoilage-aware</option>
           <option value="ortools-cost">Classical, cost only</option>
         </select>
       </div>
+    </div>
 
-      <button class="act go" id="btn-plan">Build dispatch plan</button>
-      <button class="act" id="btn-compare">Benchmark all three planners</button>
+    <div class="block">
+      <h2>Add your own product</h2>
+      <div class="field"><label for="np-name">Name</label><input id="np-name" placeholder="mangoes"></div>
+      <div class="three">
+        <div class="field"><label for="np-min">Min °C</label><input id="np-min" type="number" value="10"></div>
+        <div class="field"><label for="np-max">Max °C</label><input id="np-max" type="number" value="14"></div>
+        <div class="field"><label for="np-life">Shelf life, h</label><input id="np-life" type="number" value="120"></div>
+      </div>
+      <div class="two">
+        <div class="field"><label for="np-value">Value per pallet</label><input id="np-value" type="number" value="9"></div>
+        <div class="field"><label for="np-k">Decay rate <span class="hint">per h</span></label><input id="np-k" type="number" value="0.03" step="0.005"></div>
+      </div>
+      <button class="action ghost" id="add-product">Add to catalogue</button>
+      <p class="note">Carriage limits and shelf life are physical facts the planner needs. It cannot guess them for a product it has never seen.</p>
+    </div>
+  </aside>
+
+  <main class="work">
+    <section class="panel">
+      <div id="map"></div>
+      <header>
+        <div>
+          <h2>Destinations</h2>
+          <p id="map-hint">Click anywhere on the map to add a delivery address.</p>
+        </div>
+        <div class="grow"></div>
+        <button class="tiny" id="load-sample">Load a sample round</button>
+        <button class="tiny danger" id="clear-all">Clear all</button>
+      </header>
+      <div class="body" id="dest-list"></div>
     </section>
 
-    <!-- 3 -->
-    <section class="step" id="step-3" data-locked="true">
-      <header><span class="num">3</span><h3>Day in progress</h3></header>
+    <section class="panel">
+      <header>
+        <div><h2>Dispatch plan</h2><p id="plan-sub">Nothing planned yet.</p></div>
+        <div class="grow"></div>
+        <button class="action" id="plan-btn" style="width:auto" disabled>Plan the round</button>
+      </header>
+      <div class="body">
+        <div class="busy" id="busy"><div class="skeleton"></div></div>
+        <div id="results"></div>
+      </div>
+    </section>
 
-      <div class="row">
-        <label for="dkind">What went wrong</label>
-        <select id="dkind">
+    <section class="panel" id="event-panel" hidden>
+      <header>
+        <div><h2>Something went wrong</h2><p>See what it costs, and what re-planning recovers.</p></div>
+        <div class="grow"></div>
+        <select id="event-kind" style="width:auto">
           <option value="traffic">City-wide traffic</option>
           <option value="zone">Road closed</option>
           <option value="reefer">Fridge unit failed</option>
           <option value="breakdown">Truck broke down</option>
           <option value="delays">Held at loading docks</option>
         </select>
-      </div>
-      <div class="row">
-        <label for="progress">Round progress<small>How far in when it hit</small></label>
-        <div class="pair">
-          <input id="progress" type="range" min="0" max="0.75" step="0.25" value="0.25" style="width:88px">
-          <span class="v" style="font-family:var(--mono);font-size:12px;color:var(--cold);width:32px;text-align:right" id="progress-val">25%</span>
-        </div>
-      </div>
-      <div class="btn-pair">
-        <button class="act alarm" id="btn-disrupt">Report event</button>
-        <button class="act" id="btn-replan" disabled>Re-plan now</button>
-      </div>
-      <div class="verdict" id="verdict" hidden>
-        <div class="verdict-head"><span class="dot"></span><span id="verdict-title"></span></div>
-        <ul id="verdict-reasons"></ul>
-      </div>
-      <p class="hint" id="hint-3">Report an event to see what it costs the plan already on the road, then re-plan the unfinished stops.</p>
-    </section>
-
-    <section class="step">
-      <header><span class="num">·</span><h3>Activity</h3></header>
-      <div class="log" id="log"></div>
-    </section>
-  </aside>
-
-  <main>
-    <div id="map"></div>
-
-    <section class="panel">
-      <h2>Shift trace <span id="trace-sub"></span></h2>
-      <div class="trace">
-        <div class="ambient" id="ambient"></div>
-        <div class="lanes" id="lanes"></div>
-      </div>
-      <div class="axis"><span></span><div class="marks" id="axis-marks"></div></div>
-      <div class="legend"><span>spoiled</span><div class="scale"></div><span>fresh on arrival</span></div>
-      <p class="note" id="trace-note">Load a shift and build a plan to trace each truck's day.</p>
-    </section>
-
-    <section class="panel">
-      <h2 id="metrics-title">Plan outcome</h2>
-      <div class="metrics" id="metrics"></div>
-      <p class="note" id="metrics-note"></p>
-    </section>
-
-    <section class="panel" id="compare-panel" hidden>
-      <h2>Planner benchmark <span>— same shift, same simulation</span></h2>
-      <div id="compare"></div>
-    </section>
-
-    <section class="panel">
-      <h2>Manifest</h2>
-      <div style="overflow-x:auto"><table id="table"></table></div>
+        <button class="action ghost" id="event-btn" style="width:auto">Report it</button>
+      </header>
+      <div class="body" id="event-results"></div>
     </section>
   </main>
 </div>
@@ -388,342 +421,392 @@ td.num,th.num{text-align:right}
         integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo="
         crossorigin="anonymous"></script>
 <script>
-const S = {session:null, instance:null, plan:null, weather:null, policy:'balanced', effort:'balanced'};
 const $ = id => document.getElementById(id);
+const S = {catalogue:[], compatible:{}, dests:[], session:null, plan:null, policy:'balanced', effort:'balanced', seq:1};
 
-/* One quality scale for the whole page. */
-function qColor(q){
-  const stops=[[0,[226,80,63]],[0.55,[240,166,60]],[1,[63,193,224]]];
+/* Temperature to colour, the page's only chromatic system. -2 C reads cold blue,
+   18 C reads warm amber. Used for truck setpoints and product bands alike. */
+function tempColor(c){
+  const stops=[[-2,[46,111,216]],[6,[79,168,199]],[13,[224,138,22]],[20,[201,59,43]]];
+  c=Math.max(-2,Math.min(20,c));
+  for(let i=0;i<stops.length-1;i++){
+    const [a,ca]=stops[i],[b,cb]=stops[i+1];
+    if(c<=b){const t=(c-a)/(b-a);return `rgb(${ca.map((v,j)=>Math.round(v+(cb[j]-v)*t)).join(',')})`;}
+  }
+  return 'rgb(201,59,43)';
+}
+function qualityColor(q){
+  const stops=[[0,[201,59,43]],[0.6,[224,138,22]],[1,[15,107,88]]];
   q=Math.max(0,Math.min(1,q));
   for(let i=0;i<stops.length-1;i++){
     const [a,ca]=stops[i],[b,cb]=stops[i+1];
-    if(q<=b){const t=(q-a)/(b-a);return `rgb(${ca.map((c,j)=>Math.round(c+(cb[j]-c)*t)).join(',')})`;}
+    if(q<=b){const t=(q-a)/(b-a);return `rgb(${ca.map((v,j)=>Math.round(v+(cb[j]-v)*t)).join(',')})`;}
   }
-  return 'rgb(63,193,224)';
+  return 'rgb(15,107,88)';
 }
-/* Elapsed hours -> wall clock, because a dispatcher reads 14:20, not 8.3h. */
+const prod = k => S.catalogue.find(p=>p.key===k);
 function clock(h){
-  if(h==null) return '—';
-  const t=(S.instance.dispatch_hour+h)%24;
+  if(h==null) return '-';
+  const base=+$('start').value||0, t=(base+h)%24;
   const hh=Math.floor(t), mm=Math.round((t-hh)*60);
-  return `${String(hh).padStart(2,'0')}:${String(mm%60).padStart(2,'0')}`;
+  return `${String(hh).padStart(2,'0')}:${String(mm===60?0:mm).padStart(2,'0')}`;
 }
+function bandBar(p){
+  return `<i class="band" style="background:linear-gradient(90deg,${tempColor(p.temp_min)},${tempColor(p.temp_max)})"></i>`;
+}
+function chip(key, qty){
+  const p=prod(key); if(!p) return '';
+  return `<span class="chip">${bandBar(p)}${p.label}${qty!=null?` <b>${qty}</b>`:''}</span>`;
+}
+function title(s){ return s.replace(/_/g,' ').replace(/\b\w/g, m=>m.toUpperCase()); }
 
-function log(msg,cls=''){
-  const el=document.createElement('div');
-  el.innerHTML=`<span class="t">${new Date().toLocaleTimeString([], {hour12:false})}</span> <span class="${cls}">${msg}</span>`;
-  $('log').prepend(el);
-}
-function status(t){ $('rd-status').textContent=t; }
-function stepState(n, state){
-  const el=$('step-'+n);
-  el.classList.toggle('active', state==='active');
-  el.classList.toggle('done', state==='done');
-  if(state!=='locked') el.dataset.locked='false';
-}
-
-async function api(path, body){
-  const res=await fetch(path,{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+async function api(path, body, method='POST'){
+  const res = await fetch(path, method==='GET'?{}:{method,headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
   if(!res.ok){ const d=await res.json().catch(()=>({detail:res.statusText})); throw new Error(d.detail||res.statusText); }
   return res.json();
 }
 
 /* ---------- map ---------- */
-let map, layers={};
+let map, pinLayer, routeLayer;
 function initMap(){
-  map=L.map('map').setView([25.2,55.27],11);
-  L.tileLayer('https://{s}.basemaps.cartocdn.com/dark_all/{z}/{x}/{y}{r}.png',
-    {attribution:'&copy; OpenStreetMap, &copy; CARTO', subdomains:'abcd', maxZoom:19}).addTo(map);
-  layers.routes=L.layerGroup().addTo(map);
-  layers.stops=L.layerGroup().addTo(map);
-  layers.zone=L.layerGroup().addTo(map);
+  const [lat,lon]=$('city').value.split(',').map(Number);
+  map = L.map('map',{zoomControl:true}).setView([lat,lon],11);
+  L.tileLayer('https://{s}.basemaps.cartocdn.com/rastertiles/voyager/{z}/{x}/{y}{r}.png',
+    {attribution:'&copy; OpenStreetMap, &copy; CARTO',subdomains:'abcd',maxZoom:19}).addTo(map);
+  routeLayer=L.layerGroup().addTo(map);
+  pinLayer=L.layerGroup().addTo(map);
+  map.on('click', e => addDestination(e.latlng.lat, e.latlng.lng));
+  drawPins();
 }
-const TRUCK_COLORS=['#3FC1E0','#9B8BF4','#4FCFA0','#F0A63C','#E86FA9','#8FD14F'];
+const TRUCK_COLORS=['#0F6B58','#2E6FD8','#B4531E','#7A4BC4','#0E7490','#9A1750'];
 
-function depotMarker(){
-  const i=S.instance;
-  return L.marker([i.depot.lat,i.depot.lon],{icon:L.divIcon({className:'',html:'<div class="depot-marker"></div>',iconSize:[15,15]})})
-    .bindPopup('<b>Depot</b><br>Loading and return');
-}
+function depotLatLon(){ return $('city').value.split(',').map(Number); }
 
-function drawOrders(inst){
-  layers.stops.clearLayers(); layers.routes.clearLayers(); layers.zone.clearLayers();
-  depotMarker().addTo(layers.stops);
-  inst.customers.forEach(c=>{
-    const size=9+c.urgency*9;
-    L.marker([c.lat,c.lon],{icon:L.divIcon({className:'',
-      html:`<div class="stop-marker" style="width:${size}px;height:${size}px;background:${qColor(1-c.urgency)}"></div>`,iconSize:[size,size]})})
-      .bindPopup(`<b>Order ${c.id} — ${c.product.replace('_',' ')}</b><br>`+
-        `${c.demand} pallets · carry at ${c.band[0]}–${c.band[1]} °C<br>`+
-        `window ${clock(c.ready)}–${clock(c.due)}<br>`+
-        `${c.shelf_life_left_h} h shelf life left · risk ${(c.urgency*100).toFixed(0)}%`)
-      .addTo(layers.stops);
-  });
-  map.fitBounds(L.latLngBounds(inst.customers.map(c=>[c.lat,c.lon]).concat([[inst.depot.lat,inst.depot.lon]])).pad(.12));
-}
+function drawPins(){
+  pinLayer.clearLayers();
+  const [dlat,dlon]=depotLatLon();
+  L.marker([dlat,dlon],{icon:L.divIcon({className:'',html:'<div class="pin-depot"></div>',iconSize:[16,16]})})
+    .bindPopup(`<b>${$('depot-name').value||'Depot'}</b><br>Loading and return`).addTo(pinLayer);
 
-function drawPlan(plan){
-  layers.routes.clearLayers(); layers.stops.clearLayers();
-  depotMarker().addTo(layers.stops);
-  const byId=Object.fromEntries(S.instance.customers.map(c=>[c.id,c]));
-
-  plan.routes.forEach(r=>{
-    const color=TRUCK_COLORS[r.vehicle%TRUCK_COLORS.length];
-    L.polyline(r.path.map(p=>[p.lat,p.lon]),{color,weight:2.5,opacity:.85,className:'route-line'})
-      .bindPopup(`<b>Truck ${r.vehicle+1}</b><br>${r.stops.length} drops · ${r.load} pallets<br>`+
-        `carried at ${r.setpoint_c} °C${r.thermal_conflict?' · <span style="color:#E2503F">incompatible load</span>':''}<br>`+
-        `back at depot ${clock(r.finish_h)}`)
-      .addTo(layers.routes);
-
-    r.detail.forEach((d,i)=>{
-      const c=byId[d.customer]; if(!c) return;
-      const size=10+(c.urgency||0)*8;
-      L.marker([c.lat,c.lon],{icon:L.divIcon({className:'',
-        html:`<div class="stop-marker" style="width:${size}px;height:${size}px;background:${qColor(d.quality)};${d.late_h>0?'box-shadow:0 0 0 3px rgba(226,80,63,.75)':''}"></div>`,
-        iconSize:[size,size]})})
-        .bindPopup(`<b>Order ${c.id} — ${c.product.replace('_',' ')}</b><br>`+
-          `truck ${r.vehicle+1}, drop ${i+1} of ${r.detail.length}<br>`+
-          `arrives ${clock(d.arrival_h)}${d.late_h>0?` · <span style="color:#E2503F">${d.late_h} h late</span>`:' · on time'}<br>`+
-          `quality ${(d.quality*100).toFixed(0)}% · box ${d.temp_c} °C<br>`+
-          `write-off ${d.spoil_value}`)
-        .addTo(layers.stops);
-    });
+  S.dests.forEach(d=>{
+    const first=d.lines[0] && prod(d.lines[0].product);
+    const colour = first ? tempColor(first.setpoint) : '#7C8E96';
+    L.marker([d.lat,d.lon],{icon:L.divIcon({className:'',
+      html:`<div class="pin" style="background:${colour}"></div>`,iconSize:[14,14]})})
+      .bindPopup(`<b>${d.name}</b><br>${d.lines.length} order line${d.lines.length===1?'':'s'}`)
+      .addTo(pinLayer);
   });
 }
 
-function drawZone(z){
-  layers.zone.clearLayers();
-  if(!z) return;
-  L.circle([z.lat,z.lon],{radius:z.radius_m,color:'#E2503F',weight:1,fillColor:'#E2503F',fillOpacity:.12,dashArray:'4 4'})
-    .bindPopup('Closed / congested area').addTo(layers.zone);
-}
-
-/* ---------- shift trace ---------- */
-function drawAmbient(){
-  const w=S.weather; if(!w||!w.hourly) return;
-  const inst=S.instance, span=inst.horizon, start=inst.dispatch_hour;
-  const temps=[]; for(let i=0;i<=span;i++) temps.push(w.hourly[Math.floor(start+i)%24]);
-  const lo=Math.min(...temps)-1, hi=Math.max(...temps)+1;
-  const pts=temps.map((t,i)=>`${(100*i/span).toFixed(2)},${(100-100*(t-lo)/(hi-lo)).toFixed(2)}`).join(' ');
-  $('ambient').innerHTML=
-    `<svg viewBox="0 0 100 100" preserveAspectRatio="none">
-       <polyline points="${pts}" fill="none" stroke="#F0A63C" stroke-width="0.7" vector-effect="non-scaling-stroke"/>
-     </svg>`;
-  $('trace-sub').textContent = `— ambient ${w.low_c}–${w.high_c} °C, ${w.source}`;
-}
-
-function drawTrace(plan){
-  const lanes=$('lanes'); lanes.innerHTML='';
-  const horizon=S.instance.horizon;
-
-  plan.routes.forEach(r=>{
-    const lane=document.createElement('div'); lane.className='lane';
-    lane.innerHTML=`<span class="name">TRUCK ${r.vehicle+1}</span>`;
-    const track=document.createElement('div'); track.className='track';
-    r.detail.forEach(d=>{
-      if(d.arrival_h==null) return;
-      const tick=document.createElement('div');
-      tick.className='tick'+(d.late_h>0?' late':'');
-      tick.style.left=`${Math.min(99,100*d.arrival_h/horizon)}%`;
-      tick.style.background=qColor(d.quality);
-      tick.title=`Order ${d.customer} · ${clock(d.arrival_h)} · quality ${(d.quality*100).toFixed(0)}%`+(d.late_h>0?` · ${d.late_h} h late`:'');
-      track.appendChild(tick);
-    });
-    lane.appendChild(track); lanes.appendChild(lane);
+function drawRoutes(trucks){
+  routeLayer.clearLayers();
+  trucks.forEach(t=>{
+    if(t.empty||!t.path) return;
+    const colour=TRUCK_COLORS[(t.truck-1)%TRUCK_COLORS.length];
+    L.polyline(t.path.map(p=>[p.lat,p.lon]),
+      {color:colour,weight:3,opacity:.85,className:'route-line'})
+      .bindPopup(`<b>Truck ${t.truck}</b><br>held at ${t.setpoint_c} °C<br>${t.distance_km} km`)
+      .addTo(routeLayer);
   });
-
-  const marks=$('axis-marks'); marks.innerHTML='';
-  const stepH=Math.max(1,Math.round(horizon/5));
-  for(let h=0;h<=horizon;h+=stepH){
-    const s=document.createElement('span'); s.textContent=clock(h); marks.appendChild(s);
-  }
-  drawAmbient();
-  $('trace-note').textContent='Each mark is a delivery at its simulated arrival time, coloured by the quality that arrived. Red outline means the customer’s window had already closed. The amber line is the ambient temperature the cargo was hauled through.';
+  const pts=trucks.flatMap(t=>(t.path||[]).map(p=>[p.lat,p.lon]));
+  if(pts.length) map.fitBounds(L.latLngBounds(pts).pad(.15));
 }
 
-/* ---------- metrics ---------- */
-const METRICS=[
-  ['spoilage_rate_pct','Spoilage', v=>v.toFixed(2)+'%', true],
-  ['spoilage_value','Written off', v=>Math.round(v).toLocaleString(), true],
-  ['total_cost','Total cost', v=>Math.round(v).toLocaleString(), true],
-  ['on_time_pct','On time', v=>v.toFixed(0)+'%', false],
-  ['late_hours','Late hours', v=>v.toFixed(1), true],
-  ['runtime_s','Planning', v=>v.toFixed(2)+'s', true],
+/* ---------- destinations ---------- */
+const SAMPLE = [
+  {name:'Mirdif Grocers',      lat:25.2160, lon:55.4180, lines:[['bananas',40,.5],['dairy',30,.5]]},
+  {name:'Marina Fresh Market', lat:25.0800, lon:55.1400, lines:[['berries',25,.9]]},
+  {name:'Deira Community Clinic', lat:25.2710, lon:55.3170, lines:[['pharma',12,1]]},
+  {name:'Jebel Ali Wholesale', lat:25.0100, lon:55.1000, lines:[['meat',35,.4],['leafy_greens',20,.6]]},
+  {name:'Al Barsha Restaurant Group', lat:25.1120, lon:55.1960, lines:[['leafy_greens',18,.7],['bananas',15,.3]]},
 ];
-function drawMetrics(now, before){
-  const el=$('metrics'); el.innerHTML='';
-  METRICS.forEach(([k,label,fmt,lowerBetter])=>{
-    const v=now[k]??0; let delta='';
-    if(before&&before[k]!=null){
-      const d=v-before[k];
-      const cls=Math.abs(d)<1e-9?'flat':((d<0)===lowerBetter?'down':'up');
-      delta=`<div class="d ${cls}">${Math.abs(d)<1e-9?'no change':(d>0?'+':'')+fmt(d)}</div>`;
-    }
-    el.insertAdjacentHTML('beforeend',`<div class="metric"><div class="k">${label}</div><div class="v">${fmt(v)}</div>${delta}</div>`);
+
+function addDestination(lat, lon, name, lines){
+  const id='d'+(S.seq++);
+  S.dests.push({
+    id, name: name || `Stop ${S.dests.length+1}`,
+    lat:+lat.toFixed(5), lon:+lon.toFixed(5),
+    lines: lines || [{product:S.catalogue[0]?.key||'dairy', quantity:20, priority:.5}],
   });
+  renderDests(); drawPins();
 }
 
-function drawTable(plan){
-  const byId=Object.fromEntries(S.instance.customers.map(c=>[c.id,c]));
-  const rows=[];
-  plan.routes.forEach(r=>r.detail.forEach((d,i)=>rows.push({...d,...byId[d.customer],vehicle:r.vehicle,drop:i+1})));
-  rows.sort((a,b)=>(a.arrival_h??99)-(b.arrival_h??99));
-  $('table').innerHTML=
-    `<tr><th>Order</th><th>Product</th><th>Truck</th><th class="num">Pallets</th><th class="num">Window</th>
-     <th class="num">Arrives</th><th class="num">Quality</th><th class="num">Box °C</th><th class="num">Write-off</th></tr>`+
-    rows.map(r=>`<tr>
-      <td>${r.id}</td><td>${r.product.replace('_',' ')}</td><td>${r.vehicle+1}.${r.drop}</td>
-      <td class="num">${r.demand}</td>
-      <td class="num">${clock(r.ready)}–${clock(r.due)}</td>
-      <td class="num" style="${r.late_h>0?'color:var(--hot)':''}">${clock(r.arrival_h)}</td>
-      <td class="num"><div style="display:flex;align-items:center;gap:6px;justify-content:flex-end">
-        <div class="bar" style="width:${Math.max(3,r.quality*44)}px;background:${qColor(r.quality)}"></div>${(r.quality*100).toFixed(0)}%</div></td>
-      <td class="num">${r.temp_c??'—'}</td><td class="num">${r.spoil_value??'—'}</td></tr>`).join('');
+function renderDests(){
+  const host=$('dest-list');
+  if(!S.dests.length){
+    host.innerHTML = `<div class="empty">
+      <h3>No destinations yet</h3>
+      <p>Click the map to drop a delivery address, then add what it ordered. Or start from a sample round and edit it.</p>
+      <button class="tiny" onclick="document.getElementById('load-sample').click()">Load a sample round</button>
+    </div>`;
+    updateTotals(); return;
+  }
+
+  host.innerHTML = S.dests.map((d,di)=>{
+    const opts = S.catalogue.map(p=>`<option value="${p.key}">${title(p.label)}</option>`).join('');
+    const rows = d.lines.map((ln,li)=>`
+      <div class="line-row">
+        <select data-d="${di}" data-l="${li}" data-k="product">${opts}</select>
+        <input class="qty" type="number" min="1" max="2000" value="${ln.quantity}" data-d="${di}" data-l="${li}" data-k="quantity" aria-label="Pallets">
+        <select data-d="${di}" data-l="${li}" data-k="priority" aria-label="Urgency">
+          <option value="0.25">Routine</option>
+          <option value="0.5">Normal</option>
+          <option value="0.75">Urgent</option>
+          <option value="1">Critical</option>
+        </select>
+        <button class="tiny danger" data-remove-line="${di}:${li}" aria-label="Remove line">Remove</button>
+      </div>`).join('');
+
+    const groups = splitByTemperature(d.lines.map(l=>l.product));
+    const warn = groups.length > 1 ? `<div class="warn">
+        <b>${groups.length} trucks</b>
+        <span>This address ordered products that cannot share a compartment
+        (${groups.map(g=>g.map(k=>title(prod(k).label)).join(' + ')).join(' vs ')}).
+        The planner will send separate trucks.</span>
+      </div>` : '';
+
+    return `<div class="dest">
+      <div class="head">
+        <input value="${d.name.replace(/"/g,'&quot;')}" data-d="${di}" data-k="name" aria-label="Destination name">
+        <span class="coords">${d.lat.toFixed(3)}, ${d.lon.toFixed(3)}</span>
+        <button class="tiny danger" data-remove-dest="${di}">Remove</button>
+      </div>
+      <div class="lines">${rows}
+        <button class="tiny" data-add-line="${di}">Add another product</button>
+      </div>${warn}
+    </div>`;
+  }).join('');
+
+  // selects cannot carry a value through innerHTML, so set them after render
+  host.querySelectorAll('select[data-k=product]').forEach(el=>{
+    el.value = S.dests[+el.dataset.d].lines[+el.dataset.l].product;
+  });
+  host.querySelectorAll('select[data-k=priority]').forEach(el=>{
+    el.value = String(S.dests[+el.dataset.d].lines[+el.dataset.l].priority);
+  });
+  updateTotals();
 }
 
-function drawCompare(results){
-  const best=Math.min(...results.map(r=>r.total_cost));
-  const label={'ortools-cost':'Classical, cost only','ortools-spoilage':'Classical + spoilage','qubo':'Quantum-inspired (QUBO)'};
-  $('compare').innerHTML=
-    `<table><tr><th>Planner</th><th class="num">Total cost</th><th class="num">Spoilage</th><th class="num">On time</th>
-     <th class="num">Distance</th><th class="num">Planning</th><th>Deliverable</th></tr>`+
-    results.map(r=>`<tr style="${r.total_cost===best?'background:rgba(79,207,160,.08)':''}">
-      <td>${label[r.name]||r.name}</td><td class="num">${Math.round(r.total_cost).toLocaleString()}</td>
-      <td class="num">${r.spoilage_rate_pct}%</td><td class="num">${r.on_time_pct}%</td>
-      <td class="num">${Math.round(r.distance)}</td><td class="num">${r.runtime_s}s</td>
-      <td style="color:${r.feasible?'var(--good)':'var(--hot)'}">${r.feasible?'yes':'no'}</td></tr>`).join('')+
-    `</table><p class="note">All three planners are scored by the same simulation of the same shift.
-     The classical planner that also knows about spoilage is the honest comparison: beating only the
-     cost-only planner would show that caring about freshness helps, not that this formulation does.</p>`;
-  $('compare-panel').hidden=false;
+/* Group a destination's products into sets that can legally share a compartment.
+   Greedy is exact enough here: bands are intervals, so a product either fits the
+   running intersection or it starts a new group. */
+function splitByTemperature(keys){
+  const groups=[];
+  [...new Set(keys)].forEach(k=>{
+    const p=prod(k); if(!p) return;
+    const g = groups.find(g => Math.max(g.lo,p.temp_min) <= Math.min(g.hi,p.temp_max));
+    if(g){ g.lo=Math.max(g.lo,p.temp_min); g.hi=Math.min(g.hi,p.temp_max); g.keys.push(k); }
+    else groups.push({lo:p.temp_min,hi:p.temp_max,keys:[k]});
+  });
+  return groups.map(g=>g.keys);
 }
 
-/* ---------- monitor verdict ---------- */
-const VERDICT_TITLE={act:'Re-plan recommended',watch:'Worth watching',none:'Plan still holds'};
-function drawVerdict(a){
-  const el=$('verdict');
-  el.hidden=false;
-  el.className='verdict '+a.severity;
-  $('verdict-title').textContent=VERDICT_TITLE[a.severity]||a.severity;
-  $('verdict-reasons').innerHTML = a.reasons.length
-    ? a.reasons.map(r=>`<li>${r}</li>`).join('')
-    : '<li>Every threshold still within tolerance.</li>';
+function updateTotals(){
+  const lines=S.dests.reduce((n,d)=>n+d.lines.length,0);
+  const pallets=S.dests.reduce((n,d)=>n+d.lines.reduce((m,l)=>m+(+l.quantity||0),0),0);
+  const value=S.dests.reduce((n,d)=>n+d.lines.reduce((m,l)=>{
+    const p=prod(l.product); return m+(p?p.unit_value*(+l.quantity||0):0);},0),0);
+  $('s-lines').textContent=lines;
+  $('s-pallets').textContent=pallets;
+  $('s-value').textContent=value?Math.round(value).toLocaleString():'-';
+  $('plan-btn').disabled = lines===0;
 }
 
-/* ---------- segmented controls ---------- */
-function wireSeg(id, key){
-  $(id).addEventListener('click', e=>{
+/* ---------- results ---------- */
+function renderPlan(d){
+  S.plan=d;
+  const temps=d.trucks.filter(t=>!t.empty).map(t=>t.setpoint_c);
+  const lo=Math.min(...temps,2)-3, hi=Math.max(...temps,8)+3;
+  const pos=c=>`${(1-(c-lo)/(hi-lo))*100}%`;
+
+  const marks=[];
+  for(let c=Math.ceil(lo/2)*2;c<=hi;c+=2) marks.push(`<span style="top:${pos(c)}">${c}°</span>`);
+
+  const rungs=d.trucks.filter(t=>!t.empty).map(t=>`
+    <div class="rung" style="top:${pos(t.setpoint_c)}">
+      <span class="dot" style="background:${tempColor(t.setpoint_c)}"></span>
+      <span class="who">Truck ${t.truck} · ${t.setpoint_c}°C</span>
+      <span class="chips">${t.products.map(p=>chip(p.key,p.quantity)).join('')}</span>
+    </div>`).join('');
+
+  const trucks=d.trucks.map((t,i)=>{
+    if(t.empty) return `<div class="truck unused enter" style="animation-delay:${i*60}ms">
+      <div class="head"><div class="who"><b>Truck ${t.truck}</b><span>not needed today</span></div></div></div>`;
+    const fill=Math.min(100,100*t.load/t.capacity);
+    return `<div class="truck enter" style="animation-delay:${i*60}ms">
+      <div class="head">
+        <span class="temp" style="background:${tempColor(t.setpoint_c)}">${t.setpoint_c}°</span>
+        <div class="who"><b>Truck ${t.truck}</b>
+          <span>${t.load}/${t.capacity} pallets · ${t.distance_km} km · back ${clock(t.returns_h)}</span></div>
+      </div>
+      <div class="load"><i style="width:${fill}%"></i></div>
+      <div class="cargo">${t.products.map(p=>chip(p.key,p.quantity)).join('')}</div>
+      <ol>${t.stops.map(s=>`<li>
+        <span class="when ${s.late_h>0?'late':''}">${clock(s.arrival_h)}</span>
+        <span class="what"><b>${s.destination}</b><span>${title(s.product)} · ${s.quantity} pallets · box ${s.temp_c}°C</span></span>
+        <span class="qual" style="color:${qualityColor(s.quality)}">${Math.round(s.quality*100)}%</span>
+      </li>`).join('')}</ol>
+    </div>`;
+  }).join('');
+
+  const m=d.metrics;
+  $('results').innerHTML = `
+    <div class="ladder enter">
+      <div class="scale" style="height:${Math.max(120,temps.length*54)}px">${marks.join('')}</div>
+      <div class="rungs" style="height:${Math.max(120,temps.length*54)}px">${rungs}</div>
+    </div>
+    <p class="note">Each truck sits at the temperature it is actually set to. Trucks far apart on this scale are carrying products that cannot legally share a compartment.</p>
+
+    <div class="figures enter" style="margin:18px 0;animation-delay:80ms">
+      <div><i>Spoilage</i><b>${m.spoilage_rate_pct}%</b></div>
+      <div><i>Written off</i><b>${Math.round(m.spoilage_value).toLocaleString()}</b></div>
+      <div><i>Total cost</i><b>${Math.round(m.total_cost).toLocaleString()}</b></div>
+      <div><i>On time</i><b>${m.on_time_pct}%</b></div>
+      <div><i>Distance</i><b>${Math.round(m.distance)}<small> km</small></b></div>
+      <div><i>Planned in</i><b>${m.runtime_s}<small> s</small></b></div>
+    </div>
+
+    <div class="trucks">${trucks}</div>
+    ${d.violations.length?`<div class="flag act" style="margin-top:14px"><div><b>Plan has problems</b>
+      <ul>${d.violations.map(v=>`<li>${v}</li>`).join('')}</ul></div></div>`:''}`;
+
+  const model=d.model||{};
+  $('plan-sub').textContent = model.variables_built
+    ? `${d.trucks.filter(t=>!t.empty).length} trucks · ${model.variables_built} binary variables annealed in ${model.anneal_s}s`
+    : `${d.trucks.filter(t=>!t.empty).length} trucks planned in ${d.wall_s}s`;
+  $('s-weather').textContent = `${d.weather.high_c}°C`;
+  $('event-panel').hidden=false;
+  drawRoutes(d.trucks);
+}
+
+function renderEvent(d){
+  const a=d.assessment;
+  const delta=(k,lower=true)=>{
+    const before=d.held[k], after=d.replanned[k], diff=after-before;
+    if(Math.abs(diff)<1e-9) return '<small>no change</small>';
+    return `<small class="${(diff<0)===lower?'down':'up'}">${diff>0?'+':''}${Math.round(diff).toLocaleString()}</small>`;
+  };
+  $('event-results').innerHTML = `
+    <div class="flag ${a.severity} enter"><div>
+      <b>${a.severity==='act'?'Re-planning recommended':a.severity==='watch'?'Worth watching':'The plan still holds'}</b>
+      ${a.reasons.length?`<ul>${a.reasons.map(r=>`<li>${r}</li>`).join('')}</ul>`:'<span>Every threshold is still within tolerance.</span>'}
+    </div></div>
+    <div class="figures enter" style="margin:16px 0;animation-delay:60ms">
+      <div><i>Spoilage held</i><b>${d.held.spoilage_rate_pct}%</b></div>
+      <div><i>Spoilage replanned</i><b>${d.replanned.spoilage_rate_pct}%</b></div>
+      <div><i>Cost held</i><b>${Math.round(d.held.total_cost).toLocaleString()}</b></div>
+      <div><i>Cost replanned</i><b>${Math.round(d.replanned.total_cost).toLocaleString()}${delta('total_cost')}</b></div>
+      <div><i>Re-planned in</i><b>${d.replan_s}<small> s</small></b></div>
+    </div>
+    <p class="note">${d.committed
+      ? 'The new plan was better under these conditions, so it replaced the old one. Trucks and temperatures below are the revised round.'
+      : 'Nothing better than the round already on the road was found, so it stands. Not changing a working plan is a valid answer.'}</p>`;
+  drawRoutes(d.trucks);
+}
+
+/* ---------- wiring ---------- */
+function wireChoice(id,key){
+  $(id).addEventListener('click',e=>{
     const b=e.target.closest('button'); if(!b) return;
-    [...$(id).children].forEach(x=>x.setAttribute('aria-pressed', String(x===b)));
+    [...$(id).children].forEach(x=>x.setAttribute('aria-pressed',String(x===b)));
     S[key]=b.dataset.v;
   });
 }
-wireSeg('seg-policy','policy');
-wireSeg('seg-effort','effort');
+wireChoice('policy','policy'); wireChoice('effort','effort');
 
-$('weather').onchange=e=>{ $('row-high').hidden = e.target.value!=='manual'; };
-$('progress').oninput=e=>$('progress-val').textContent=Math.round(e.target.value*100)+'%';
+$('weather-mode').onchange=e=>{ $('high-field').hidden = e.target.value!=='manual'; };
+$('city').onchange=()=>{ const [la,lo]=depotLatLon(); map.setView([la,lo],11); drawPins(); };
+$('depot-name').oninput=drawPins;
 
-/* ---------- actions ---------- */
-$('btn-load').onclick=async()=>{
-  status('loading');
-  try{
-    const d=await api('/api/scenario',{
-      orders:+$('orders').value, trucks:+$('trucks').value,
-      pallets_per_truck:+$('pallets').value, shift_start:+$('start').value,
-      shift_hours:+$('hours').value, service_area:$('area').value,
-      product_mix:$('mix').value, city:$('city').value,
-      use_live_weather:$('weather').value==='live',
-      forecast_high_c:+$('high').value, order_book:+$('book').value
-    });
-    S.session=d.session; S.instance=d.instance; S.weather=d.weather; S.plan=null;
-    drawOrders(d.instance);
-    $('lanes').innerHTML=''; $('ambient').innerHTML=''; $('metrics').innerHTML='';
-    $('table').innerHTML=''; $('compare-panel').hidden=true;
-    $('trace-note').textContent='Build a plan to trace each truck’s day.';
-
-    $('rd-city').textContent=$('city').selectedOptions[0].textContent;
-    $('rd-shift').textContent=d.weather.shift;
-    $('rd-temp').textContent=`${d.weather.high_c} °C`;
-    $('rd-value').textContent=d.instance.cargo_value.toLocaleString();
-
-    stepState(1,'done'); stepState(2,'active'); $('step-2').dataset.locked='false';
-    $('step-3').dataset.locked='true'; $('btn-replan').disabled=true;
-    log(`Shift loaded: ${d.instance.customers.length} orders, ${d.instance.total_pallets} pallets, ${d.instance.vehicles} trucks · weather ${d.weather.source}`);
-    if(d.weather.source==='fallback') log('Weather service unreachable — using the modelled temperature curve','err');
-    status('ready');
-  }catch(e){ log(e.message,'err'); status('failed'); }
-};
-
-$('btn-plan').onclick=async()=>{
-  status('planning'); $('btn-plan').disabled=true;
-  try{
-    const d=await api('/api/optimize',{session:S.session,solver:$('solver').value,policy:S.policy,effort:S.effort});
-    S.plan=d.plan;
-    drawPlan(d.plan); drawTrace(d.plan); drawMetrics(d.plan.metrics,null); drawTable(d.plan); drawZone(null);
-    $('metrics-title').textContent='Plan outcome';
-    const x=d.solver_detail;
-    $('metrics-note').textContent = x.variables
-      ? `${x.variables} binary variables annealed, ${x.feasible_read_pct}% of samples decoded without repair, ${x.anneal_s}s in the sampler.`
-      : 'Classical planner — no QUBO model built.';
-    stepState(2,'done'); stepState(3,'active'); $('step-3').dataset.locked='false';
-    $('verdict').hidden=true; $('btn-replan').disabled=true;
-    log(`${d.plan.solver}: cost ${Math.round(d.plan.metrics.total_cost)}, spoilage ${d.plan.metrics.spoilage_rate_pct}%, ${d.wall_s}s`);
-    status('planned');
-  }catch(e){ log(e.message,'err'); status('failed'); }
-  $('btn-plan').disabled=false;
-};
-
-$('btn-compare').onclick=async()=>{
-  status('benchmarking'); $('btn-compare').disabled=true;
-  try{
-    const d=await api('/api/compare',{session:S.session,policy:S.policy,effort:S.effort});
-    drawCompare(d.results); log('Benchmarked all three planners on this shift'); status('ready');
-  }catch(e){ log(e.message,'err'); status('failed'); }
-  $('btn-compare').disabled=false;
-};
-
-$('btn-disrupt').onclick=async()=>{
-  status('re-simulating');
-  try{
-    const d=await api('/api/disrupt',{session:S.session,kind:$('dkind').value,seed:Math.floor(Math.random()*900)});
-    drawPlan(d.plan); drawTrace(d.plan); drawZone(d.disruption.zone_map);
-    drawMetrics(d.impact.after,d.impact.before); drawTable(d.plan);
-    $('metrics-title').textContent=`Under disruption — ${d.disruption.label}`;
-    $('metrics-note').textContent='Same plan, changed conditions. Deltas are against the plan as dispatched.';
-    $('btn-replan').disabled=false;
-    drawVerdict(d.assessment);
-    $('hint-3').textContent = d.assessment.replan
-      ? 'Thresholds breached. Re-planning rebuilds only the stops not yet delivered, starting from the plan already on the road.'
-      : 'The monitor does not think this warrants a re-plan. You can still force one.';
-    if(d.assessment.replan) log(`Monitor: re-plan recommended — ${d.assessment.reasons[0]}`,'err');
-    log(`${d.disruption.label}: cost ${Math.round(d.impact.before.total_cost)} → ${Math.round(d.impact.after.total_cost)}`);
-    status('disrupted');
-  }catch(e){ log(e.message,'err'); status('failed'); }
-};
-
-$('btn-replan').onclick=async()=>{
-  status('re-planning'); $('btn-replan').disabled=true;
-  try{
-    const d=await api('/api/replan',{session:S.session,completed_fraction:+$('progress').value});
-    drawPlan(d.plan); drawTrace(d.plan); drawMetrics(d.impact.after,d.impact.before); drawTable(d.plan);
-    $('metrics-title').textContent=d.committed?'After re-planning':'Re-plan: original kept';
-    $('metrics-note').textContent=d.committed
-      ? `Rebuilt ${S.instance.customers.length-d.completed.length} undelivered stops in ${d.solver_detail.anneal_s}s, starting from the plan already running.`
-      : 'Nothing better than the plan already on the road was found, so it stands. Not changing a working plan is a valid answer.';
-    log(d.committed?`Re-planned: ${Math.round(d.impact.before.total_cost)} → ${Math.round(d.impact.after.total_cost)}`:'Re-plan found no improvement; original kept');
-    const v=await api('/api/monitor',{session:S.session,kind:'traffic'});
-    drawVerdict(v);
-    status('re-planned');
-  }catch(e){ log(e.message,'err'); status('failed'); }
-  $('btn-replan').disabled=false;
-};
-
-initMap();
-log('Console ready. Load a shift to begin.');
-fetch('/api/health').then(r=>r.json()).then(h=>{
-  if(!h.ortools) log('OR-Tools unavailable — the classical planner falls back to a greedy heuristic','err');
+$('dest-list').addEventListener('input', e=>{
+  const t=e.target, di=+t.dataset.d;
+  if(Number.isNaN(di)) return;
+  if(t.dataset.k==='name'){ S.dests[di].name=t.value; drawPins(); return; }
+  const li=+t.dataset.l, key=t.dataset.k;
+  if(Number.isNaN(li)) return;
+  S.dests[di].lines[li][key] = key==='product' ? t.value : +t.value;
+  if(key==='product'){ renderDests(); drawPins(); } else updateTotals();
 });
+
+$('dest-list').addEventListener('click', e=>{
+  const b=e.target.closest('button'); if(!b) return;
+  if(b.dataset.addLine!=null){
+    S.dests[+b.dataset.addLine].lines.push({product:S.catalogue[0].key,quantity:20,priority:.5});
+    renderDests();
+  } else if(b.dataset.removeLine){
+    const [di,li]=b.dataset.removeLine.split(':').map(Number);
+    S.dests[di].lines.splice(li,1);
+    if(!S.dests[di].lines.length) S.dests.splice(di,1);
+    renderDests(); drawPins();
+  } else if(b.dataset.removeDest!=null){
+    S.dests.splice(+b.dataset.removeDest,1); renderDests(); drawPins();
+  }
+});
+
+$('load-sample').onclick=()=>{
+  S.dests=[]; S.seq=1;
+  SAMPLE.forEach(s=>addDestination(s.lat,s.lon,s.name,
+    s.lines.map(([product,quantity,priority])=>({product,quantity,priority}))));
+  const pts=S.dests.map(d=>[d.lat,d.lon]).concat([depotLatLon()]);
+  map.fitBounds(L.latLngBounds(pts).pad(.15));
+};
+$('clear-all').onclick=()=>{ S.dests=[]; routeLayer.clearLayers(); $('results').innerHTML='';
+  $('event-panel').hidden=true; $('plan-sub').textContent='Nothing planned yet.'; renderDests(); drawPins(); };
+
+$('add-product').onclick=async()=>{
+  const name=$('np-name').value.trim().toLowerCase().replace(/\s+/g,'_');
+  if(!name){ $('np-name').focus(); return; }
+  const p={key:name,label:name.replace(/_/g,' '),
+    temp_min:+$('np-min').value, temp_max:+$('np-max').value,
+    setpoint:+$('np-min').value, shelf_life_h:+$('np-life').value,
+    unit_value:+$('np-value').value, k_ref:+$('np-k').value, t_ref:+$('np-min').value+2, q10:3.0};
+  if(p.temp_min>p.temp_max){ alert('Minimum carriage temperature must be below the maximum.'); return; }
+  S.catalogue.push(p);
+  S.custom=(S.custom||[]); S.custom.push(p);
+  $('np-name').value='';
+  renderDests();
+};
+
+$('plan-btn').onclick=async()=>{
+  $('busy').dataset.on='1'; $('results').innerHTML=''; $('plan-btn').disabled=true;
+  const [lat,lon]=depotLatLon();
+  try{
+    const d=await api('/api/plan',{
+      depot_lat:lat, depot_lon:lon, depot_name:$('depot-name').value||'Depot',
+      trucks:+$('trucks').value, pallets_per_truck:+$('pallets').value,
+      shift_start:+$('start').value, shift_hours:+$('hours').value, speed_kmh:+$('speed').value,
+      policy:S.policy, effort:S.effort, solver:$('solver').value,
+      use_live_weather:$('weather-mode').value==='live', forecast_high_c:+$('high').value,
+      custom_products:(S.custom||[]).map(p=>({key:p.key,temp_min:p.temp_min,temp_max:p.temp_max,
+        setpoint:p.setpoint,shelf_life_h:p.shelf_life_h,unit_value:p.unit_value,k_ref:p.k_ref,
+        t_ref:p.t_ref,q10:p.q10})),
+      destinations:S.dests.map(d=>({id:d.id,name:d.name,lat:d.lat,lon:d.lon,
+        lines:d.lines.map(l=>({product:l.product,quantity:+l.quantity,priority:+l.priority}))})),
+    });
+    S.session=d.session; renderPlan(d); $('event-results').innerHTML='';
+  }catch(err){
+    $('results').innerHTML=`<div class="flag act"><div><b>Could not plan the round</b><span>${err.message}</span></div></div>`;
+  }
+  $('busy').dataset.on='0'; $('plan-btn').disabled=false;
+};
+
+$('event-btn').onclick=async()=>{
+  if(!S.session) return;
+  $('event-btn').disabled=true;
+  $('event-results').innerHTML='<div class="skeleton"></div>';
+  try{
+    renderEvent(await api(`/api/plan/${S.session}/event`,{kind:$('event-kind').value,seed:Math.floor(Math.random()*900)}));
+  }catch(err){
+    $('event-results').innerHTML=`<div class="flag act"><div><b>Could not apply the event</b><span>${err.message}</span></div></div>`;
+  }
+  $('event-btn').disabled=false;
+};
+
+(async function start(){
+  const cat=await api('/api/catalogue',null,'GET');
+  S.catalogue=cat.products; S.compatible=cat.compatible;
+  initMap(); renderDests();
+})();
 </script>
 </body>
 </html>

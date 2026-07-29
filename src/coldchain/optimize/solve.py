@@ -164,7 +164,7 @@ def _solve_once(
     anneal_s = time.perf_counter() - t1
 
     best: Solution | None = None
-    best_score = float("inf")
+    best_score: tuple[int, float] = (2, float("inf"))
     feasible_reads = 0
     best_repaired = False
 
@@ -180,7 +180,10 @@ def _solve_once(
             energy=float(record.energy),
             repaired=repaired or not clean,
         )
-        score = simulate(instance, candidate, disruption).total_cost
+        # A cheap plan that cannot legally be driven is not a better plan. Rank on
+        # feasibility first, cost second, so a violation can never win on price.
+        result = simulate(instance, candidate, disruption)
+        score = (0 if result.feasible else 1, result.total_cost)
         if score < best_score:
             best_score, best, best_repaired = score, candidate, candidate.repaired
 
@@ -252,6 +255,15 @@ def repair(instance: Instance, routes: list[Route]) -> tuple[list[Route], bool]:
             stops.append(cid)
         cleaned.append(Route(vehicle=r.vehicle, stops=stops))
 
+    # An annealed sample can put thermally incompatible products in one compartment.
+    # Evicting the clashing minority is repair, not optimization: the load is
+    # undeliverable as built, and no visit order fixes it. Evicted lines fall through
+    # to the insertion pass below, which places them somewhere legal.
+    cleaned, evicted = _evict_incompatible(instance, cleaned)
+    if evicted:
+        changed = True
+        seen -= set(evicted)
+
     while len(cleaned) < instance.vehicles:
         cleaned.append(Route(vehicle=len(cleaned), stops=[]))
 
@@ -293,6 +305,39 @@ def repair(instance: Instance, routes: list[Route]) -> tuple[list[Route], bool]:
             loads[r.vehicle] += demand
 
     return cleaned, changed
+
+
+def _evict_incompatible(
+    instance: Instance, routes: list[Route]
+) -> tuple[list[Route], list[int]]:
+    """Remove the smallest set of lines that makes each compartment carriable.
+
+    Products are grouped by their permitted temperature band. The group holding the
+    most pallets stays, since it is the most expensive to move; everything whose band
+    conflicts with it is evicted for reinsertion elsewhere. Ties break on pallet
+    count, so the result does not depend on dictionary ordering.
+    """
+    by_id = {c.id: c for c in instance.customers}
+    evicted: list[int] = []
+
+    for r in routes:
+        if compatible([by_id[c].product for c in r.stops]):
+            continue
+
+        keep: list[int] = []
+        # seed with the heaviest single product, then admit whatever still fits
+        by_weight = sorted(
+            r.stops, key=lambda c: (-by_id[c].demand, by_id[c].product, c)
+        )
+        for cid in by_weight:
+            if compatible([by_id[c].product for c in keep] + [by_id[cid].product]):
+                keep.append(cid)
+            else:
+                evicted.append(cid)
+        # preserve the annealer's visit order among the lines that stayed
+        r.stops = [c for c in r.stops if c in set(keep)]
+
+    return routes, evicted
 
 
 def rebalance_horizon(

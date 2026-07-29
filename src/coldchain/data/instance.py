@@ -32,6 +32,14 @@ class Customer:
     product: str = "leafy_greens"
     priority: float = 0.5
     """Customer-declared order urgency in [0, 1], independent of perishability."""
+    dest_id: str = ""
+    """Which destination this line belongs to.
+
+    One destination can order several products, and thermally incompatible ones
+    must ride on different trucks. Splitting a destination into one Customer per
+    product line lets the optimizer do exactly that, while the interface still
+    groups them back under one address."""
+    dest_name: str = ""
     age_at_load_h: float = 0.0
     """Hours of shelf life already consumed before the truck leaves the depot."""
 
@@ -61,6 +69,13 @@ class Instance:
     ambient: list[float] | None = None
     """24 hourly ambient temperatures, from the weather service. None falls back to
     the synthetic diurnal curve so offline runs stay reproducible."""
+
+    real_coords: bool = False
+    """True when x and y are already kilometres east and north of the depot.
+
+    Benchmark instances use abstract Solomon coordinates that get projected onto a
+    map for display. Operator-entered destinations came *from* the map, so their
+    projection must invert exactly or every marker drifts."""
 
     _dist: np.ndarray | None = field(default=None, repr=False, compare=False)
 
@@ -99,12 +114,17 @@ class Instance:
         city-scale distances without pretending the benchmark is real geography.
         """
         x, y = self.points[idx]
+        lon_km_per_deg = 111.320 * math.cos(math.radians(self.lat0))
+        if self.real_coords:
+            return (self.lat0 + y / 110.574, self.lon0 + x / lon_km_per_deg)
+        # Solomon coordinates are abstract units on a 0-100 plane; scaling them to
+        # roughly a 40 km box gives believable city-scale distances without
+        # pretending the benchmark is real geography
         km_per_unit = 0.4
-        lat = self.lat0 + (y - 50.0) * km_per_unit / 110.574
-        lon = self.lon0 + (x - 50.0) * km_per_unit / (
-            111.320 * math.cos(math.radians(self.lat0))
+        return (
+            self.lat0 + (y - 50.0) * km_per_unit / 110.574,
+            self.lon0 + (x - 50.0) * km_per_unit / lon_km_per_deg,
         )
-        return lat, lon
 
     def subset(self, ids: list[int], name: str | None = None) -> Instance:
         """A new instance keeping only the named customers.
@@ -125,6 +145,7 @@ class Instance:
             lon0=self.lon0,
             dispatch_hour=self.dispatch_hour,
             ambient=self.ambient,
+            real_coords=self.real_coords,
         )
 
 

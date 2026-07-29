@@ -80,11 +80,21 @@ class Disruption:
 NONE = Disruption()
 
 
-def random_disruption(instance, seed: int = 0, kind: str | None = None) -> Disruption:
-    """Generate a plausible disruption for the demo and the benchmark matrix."""
+def random_disruption(
+    instance, seed: int = 0, kind: str | None = None, span_h: float | None = None
+) -> Disruption:
+    """Generate a plausible disruption.
+
+    `span_h` is how long the round actually takes. Onset is drawn from the first
+    half of it, because an event that lands after every truck is already home is
+    not a disruption -- it silently produces a no-op and makes the response look
+    like it did nothing. Falls back to the shift horizon when the caller does not
+    know the round length yet.
+    """
     rng = random.Random(seed)
     kind = kind or rng.choice(["traffic", "zone", "reefer", "breakdown", "delays"])
-    onset = round(rng.uniform(0.5, 2.5), 2)
+    span = span_h if span_h and span_h > 0.5 else instance.horizon
+    onset = round(rng.uniform(0.15, 0.5) * span, 2)
 
     if kind == "traffic":
         return Disruption(
