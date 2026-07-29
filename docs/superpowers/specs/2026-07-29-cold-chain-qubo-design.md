@@ -332,6 +332,19 @@ Solver settings are a priority (cost / balanced / freshness) and a planning time
 cheap to include immediately. Cached to disk, falls back to a synthetic diurnal curve
 offline, and the source is always displayed so a reviewer can tell which was used.
 
+**Thermal co-loading constraint added (not in the original plan).** The spec priced
+temperature but never constrained it, so the optimizer could load bananas with meat —
+a load no route ordering can save. Products now carry permitted bands, incompatible
+pairs are forbidden in the QUBO by a pairwise same-vehicle penalty, OR-Tools gets the
+equivalent `VehicleVar` constraint, and chilling injury is modelled separately from
+spoilage kinetics. This closes the "routing under temperature constraints" half of
+the brief, which the original design only half satisfied.
+
+**Re-plan triggering added (`control/monitor.py`).** The spec named monitor.py but
+described only re-optimization. Deciding *when* to re-plan is the other half of
+real-time decision support: the monitor compares projected outcome against what was
+promised at dispatch and returns none/watch/act with reasons in operational units.
+
 **The learned spoilage surrogate (`predict/model.py`) and feedback loop
 (`control/feedback.py`) are not built.** The kinetic model is fast enough to call
 directly, so the surrogate has no current purpose; building it would be speculation.

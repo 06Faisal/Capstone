@@ -29,15 +29,39 @@ class ProductClass:
     """Target container temperature, degrees C."""
     unit_value: float
     """Economic value per unit of demand, used to price spoilage."""
+    temp_min: float = -30.0
+    temp_max: float = 30.0
+    """Permitted carriage temperature band, degrees C.
+
+    This is the actual regulatory and practical constraint on co-loading, and it is
+    not symmetric with spoilage: too cold is a real failure, not a safe margin.
+    Bananas and many vegetables suffer chilling injury below about 8 C, and a
+    vaccine held below 2 C is destroyed outright. Two products can only share a
+    compartment if their bands overlap.
+    """
+
+    @property
+    def band(self) -> tuple[float, float]:
+        return (self.temp_min, self.temp_max)
 
 
 PRODUCTS = {
-    "leafy_greens": ProductClass("leafy_greens", 0.030, 4.0, 3.0, 72.0, 2.0, 8.0),
-    "berries": ProductClass("berries", 0.045, 4.0, 3.2, 48.0, 1.0, 14.0),
-    "dairy": ProductClass("dairy", 0.012, 4.0, 2.5, 240.0, 4.0, 6.0),
-    "meat": ProductClass("meat", 0.020, 2.0, 2.8, 120.0, 0.0, 20.0),
-    "pharma": ProductClass("pharma", 0.008, 5.0, 4.0, 360.0, 5.0, 60.0),
+    # bands follow common carriage practice: chilled produce 0-8, frozen-adjacent
+    # meat -1 to 4, and pharma the narrow 2-8 cold chain that cannot be violated
+    # in either direction
+    "leafy_greens": ProductClass("leafy_greens", 0.030, 4.0, 3.0, 72.0, 2.0, 8.0, 0.0, 8.0),
+    "berries": ProductClass("berries", 0.045, 4.0, 3.2, 48.0, 1.0, 14.0, 0.0, 6.0),
+    "bananas": ProductClass("bananas", 0.034, 13.0, 3.0, 96.0, 13.0, 7.0, 12.0, 16.0),
+    "dairy": ProductClass("dairy", 0.012, 4.0, 2.5, 240.0, 4.0, 6.0, 0.0, 7.0),
+    "meat": ProductClass("meat", 0.020, 2.0, 2.8, 120.0, 0.0, 20.0, -1.0, 4.0),
+    "pharma": ProductClass("pharma", 0.008, 5.0, 4.0, 360.0, 5.0, 60.0, 2.0, 8.0),
 }
+
+CHILLING_INJURY_RATE = 0.09
+"""Quality loss per hour per degree below a product's permitted band.
+
+Cold damage is not spoilage kinetics running backwards -- it is separate physical
+injury, so it is modelled as its own term rather than folded into the Q10 rule."""
 
 # --- Container thermal model -------------------------------------------------
 # First-order lag toward the refrigeration setpoint, with a step warm-up each time

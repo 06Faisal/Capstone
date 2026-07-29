@@ -27,6 +27,7 @@ from ..data.instance import Instance, Route, Solution
 from ..data.solomon import generate, instance_class
 from ..data.weather import describe, fetch_profile, synthetic_profile
 from ..evaluate.metrics import Evaluation, compare, simulate
+from ..control.monitor import Thresholds, assess
 from ..optimize.baseline import solve_baseline
 from ..optimize.qubo import build, variable_report
 from ..optimize.solve import reoptimize, solve
@@ -146,6 +147,7 @@ def instance_payload(inst: Instance) -> dict:
                 "urgency": round(urg[c.id], 3),
                 "shelf_life_left_h": round(remaining_shelf_life_h(c), 1),
                 "setpoint": PRODUCTS[c.product].setpoint,
+                "band": list(PRODUCTS[c.product].band),
                 "value": round(c.demand * PRODUCTS[c.product].unit_value, 2),
             }
             for i, c in enumerate(inst.customers)
@@ -173,6 +175,8 @@ def plan_payload(inst: Instance, sol: Solution, ev: Evaluation) -> dict:
                 "load": round(rr.load, 1) if rr else 0.0,
                 "distance": round(rr.distance, 1) if rr else 0.0,
                 "finish_h": round(rr.finish_h, 2) if rr else 0.0,
+                "setpoint_c": rr.setpoint_c if rr else None,
+                "thermal_conflict": rr.thermal_conflict if rr else False,
                 "detail": [
                     {
                         "customer": cid,
@@ -225,7 +229,14 @@ def create_scenario(req: ScenarioRequest) -> dict:
     inst.lat0, inst.lon0 = lat, lon
 
     sid = uuid.uuid4().hex[:12]
-    SESSIONS[sid] = {"instance": inst, "plan": None, "disruption": NONE, "history": []}
+    SESSIONS[sid] = {
+        "instance": inst,
+        "plan": None,
+        "dispatched": None,
+        "disruption": NONE,
+        "assessment": None,
+        "history": [],
+    }
 
     qb = build(inst)
     return {
@@ -278,6 +289,7 @@ def optimize(req: OptimizeRequest) -> dict:
 
     ev = simulate(inst, sol)
     state["plan"] = sol
+    state["dispatched"] = ev
     state["disruption"] = NONE
     state["history"].append({"stage": "plan", "metrics": ev.summary()})
 
@@ -355,6 +367,9 @@ def disrupt(req: DisruptRequest) -> dict:
         lat, lon = tmp.latlon(0)
         zone = {"lat": lat, "lon": lon, "radius_m": dis.zone_radius * 400}
 
+    verdict = assess(inst, sol, dis, dispatched=state.get("dispatched") or before)
+    state["assessment"] = verdict
+
     return {
         "disruption": {**dis.to_dict(), "zone_map": zone},
         "impact": {
@@ -362,6 +377,7 @@ def disrupt(req: DisruptRequest) -> dict:
             "after": after.summary(),
             "delta": compare(before, after),
         },
+        "assessment": verdict.summary(),
         "plan": plan_payload(inst, sol, after),
     }
 
@@ -410,6 +426,27 @@ def replan(req: ReplanRequest) -> dict:
             "wall_s": round(wall, 3),
         },
     }
+
+
+@app.post("/api/monitor")
+def monitor(req: DisruptRequest) -> dict:
+    """Ask whether the plan on the road still deserves to be followed.
+
+    Separate from /api/disrupt so it can be polled on a timer as conditions drift,
+    which is what a live deployment would do with position updates arriving from
+    drivers' phones.
+    """
+    state = _session(req.session)
+    inst: Instance = state["instance"]
+    sol: Solution | None = state["plan"]
+    if sol is None:
+        raise HTTPException(400, "no plan to monitor")
+
+    verdict = assess(
+        inst, sol, state["disruption"], dispatched=state.get("dispatched")
+    )
+    state["assessment"] = verdict
+    return verdict.summary()
 
 
 @app.get("/api/session/{sid}")

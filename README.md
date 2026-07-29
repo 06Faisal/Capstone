@@ -54,6 +54,47 @@ binary variables — which matters, because variable count is what limits anneal
 quality, and a formulation that bought spoilage awareness with extra qubits would be
 unusable at any interesting size.
 
+## Temperature is a constraint, not just a cost
+
+A compartment has one thermostat, and permitted carriage bands do not all overlap.
+Bananas suffer chilling injury below about 12 °C; meat needs −1 to 4 °C; pharma is
+destroyed on either side of 2–8 °C. **No route ordering rescues a load that should
+never have been built**, so this is a hard constraint, not a penalty:
+
+```
+P_thermal = W * sum over incompatible (i,j), all k, all t, t'   x[i,k,t] * x[j,k,t']
+```
+
+Compatibility is a property of the *set* assigned to a vehicle, independent of visit
+order — so the penalty runs over position pairs and adds no variables. The classical
+baselines get the same constraint (`VehicleVar(i) != VehicleVar(j)`); letting
+OR-Tools build illegal loads it was never told about would make the comparison
+meaningless.
+
+Cold damage is modelled as its own term rather than folded into the Q10 curve.
+Treating cold as merely "slower spoilage" would teach the optimizer that the coldest
+truck is always safest, which is the exact mistake the constraint exists to prevent.
+
+In practice both solvers converge on the same real-world answer: bananas get their
+own truck at 12 °C.
+
+## Deciding *when* to re-plan
+
+A disruption is not a trigger. Re-planning constantly costs the crews' trust, so
+`control/monitor.py` compares the plan's projected outcome against what was promised
+at dispatch and returns `none` / `watch` / `act` with reasons in operational units:
+
+> Re-plan recommended
+> · projected spoilage up 22.5 points (8.8% to 31.3%)
+> · projected cost up 113.6%
+> · 6 urgent shipments now projected to miss: [3, 6, 11, 13, 15, 16]
+> · 6 stops can no longer be reached
+
+Thresholds (`Thresholds`) are stated in money, percentage points of cargo, and hours
+late — things a depot manager can argue with — not solver quantities. Refrigeration
+failure typically reads `none`: it raises box temperature, but no re-route recovers
+it, so alerting would be noise.
+
 ## How it works
 
 ```
@@ -78,9 +119,10 @@ exact forward simulation  ->  spoilage %, cost, on-time %, runtime
 | Layer | Module | Job |
 |---|---|---|
 | Data | `data/solomon.py`, `data/weather.py`, `data/disruption.py` | Instances, live ambient temperature, disruption events |
-| Prediction | `predict/decay.py`, `predict/urgency.py` | Q10 kinetics, thermal model, urgency scoring |
+| Prediction | `predict/decay.py`, `predict/urgency.py` | Q10 kinetics, chilling injury, thermal model, urgency scoring |
 | Optimization | `optimize/encoding.py`, `qubo.py`, `solve.py` | Encoding, BQM construction, annealing, repair |
 | Baseline | `optimize/baseline.py` | OR-Tools VRPTW, cost-only and spoilage-aware |
+| Control | `control/monitor.py` | Decides when the plan on the road is no longer worth following |
 | Evaluation | `evaluate/metrics.py`, `experiment.py` | Exact simulation, shared metrics, benchmark matrix |
 | Interface | `api/server.py`, `web/index.html` | Dispatch console |
 
@@ -146,8 +188,14 @@ Known limitations, all disclosed in code comments and in the design spec:
   over-charging vehicles that use fewer stops.
 - Instances are generated in Solomon's style by default. Drop real Solomon `.txt`
   files into `data/` and the loader uses them with no code change.
-- Spoilage kinetics use typical literature ranges per product class, not values
-  from one sourced study. They live in `config.py` for exactly that reason.
+- Spoilage kinetics and carriage bands use typical literature/practice ranges per
+  product class, not values from one sourced study. They live in `config.py` for
+  exactly that reason.
+- The compartment is single-zone. Multi-temperature trailers with bulkheads would
+  relax the co-loading constraint and are not modelled.
+- Vehicle positions are simulated, not streamed. The monitor is polled through
+  `/api/monitor`; a live deployment would drive the same call from drivers' phone
+  GPS instead of from a button.
 
 ## Inputs are operational, not academic
 

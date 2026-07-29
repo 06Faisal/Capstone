@@ -22,7 +22,13 @@ from ..config import (
 )
 from ..data.disruption import NONE, Disruption
 from ..data.instance import Instance, Solution
-from ..predict.decay import Container, ambient_c, quality_from, rate_k
+from ..predict.decay import (
+    Container,
+    ambient_c,
+    choose_setpoint,
+    quality_from,
+    rate_k,
+)
 
 _STEP_H = 0.05
 
@@ -52,6 +58,8 @@ class RouteResult:
     finish_h: float = 0.0
     load: float = 0.0
     overload: float = 0.0
+    setpoint_c: float = 4.0
+    thermal_conflict: bool = False
 
 
 @dataclass
@@ -163,7 +171,21 @@ def simulate(
                 f"vehicle {route.vehicle} carries {rr.load:.0f} over capacity {instance.capacity:.0f}"
             )
 
-        setpoint = min(PRODUCTS[c.product].setpoint for c in cargo)
+        # One thermostat per compartment. A load whose permitted bands do not
+        # overlap cannot be carried correctly at any temperature -- the setpoint
+        # that does least damage is used and the violation is recorded.
+        setpoint, bands_ok = choose_setpoint(
+            [c.product for c in cargo],
+            [c.demand * PRODUCTS[c.product].unit_value for c in cargo],
+        )
+        if not bands_ok:
+            clash = sorted({c.product for c in cargo})
+            violations.append(
+                f"vehicle {route.vehicle} carries thermally incompatible products: "
+                f"{', '.join(clash)}"
+            )
+        rr.setpoint_c = round(setpoint, 1)
+        rr.thermal_conflict = not bands_ok
         container = Container(temp_c=setpoint, setpoint_c=setpoint)
         onboard = {c.id: 0.0 for c in cargo}
         products = {c.id: c.product for c in cargo}

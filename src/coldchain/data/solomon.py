@@ -102,9 +102,11 @@ def load(path: str | Path, n: int | None = None, day_hours: float = DEFAULT_DAY_
 
 
 PRODUCT_MIXES = {
-    "produce": ["leafy_greens", "leafy_greens", "berries", "berries", "dairy"],
+    "produce": ["leafy_greens", "leafy_greens", "berries", "bananas", "bananas", "dairy"],
     "dairy": ["dairy", "dairy", "dairy", "meat"],
     "pharma": ["pharma", "pharma", "dairy"],
+    # `mixed` deliberately spans incompatible bands (bananas at 12-16 C against
+    # meat at -1 to 4 C) so the co-loading constraint is exercised, not decorative
     "mixed": list(PRODUCTS),
 }
 """Order books a real depot actually loads. Weighted by repetition rather than by a

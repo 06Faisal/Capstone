@@ -38,6 +38,7 @@ import dimod
 
 from ..config import COST_PER_DISTANCE, COST_PER_LATE_HOUR
 from ..data.instance import Instance
+from ..predict.decay import compatible
 from ..predict.urgency import urgency_scores
 from .encoding import Encoding
 
@@ -218,6 +219,9 @@ def build(
     # --- P_capacity ----------------------------------------------------------
     _add_capacity(bqm, instance, enc, allowed_set, penalty, capacity_slack_bits)
 
+    # --- P_thermal: co-loading constraint ------------------------------------
+    _add_thermal_compatibility(bqm, instance, enc, allowed_set, penalty)
+
     return QuboBuild(
         bqm=bqm,
         encoding=enc,
@@ -296,6 +300,64 @@ def _add_capacity(
         bqm.offset += norm * Q * Q
 
 
+def _add_thermal_compatibility(
+    bqm: dimod.BinaryQuadraticModel,
+    instance: Instance,
+    enc: Encoding,
+    allowed_set: set,
+    weight: float,
+) -> None:
+    """Forbid loading thermally incompatible products onto the same vehicle.
+
+    This is the "routing under temperature constraints" part of the problem, and it
+    is the one constraint that cannot be expressed as a cost: bananas at 2 C and
+    meat at 13 C are both ruined, so no route ordering rescues the load. A
+    compartment has one thermostat, so compatibility is a property of the *set* of
+    shipments assigned to a vehicle, independent of visit order.
+
+    The penalty is therefore over every pair of incompatible customers sharing a
+    vehicle, summed across all position pairs:
+
+        P_thermal = W * sum over incompatible (i,j), all k, all t, t'
+                      x[i,k,t] * x[j,k,t']
+
+    It adds no variables. Cost is quadratic in positions but only over incompatible
+    pairs, which are a small minority of any realistic order book.
+    """
+    products = [c.product for c in instance.customers]
+    clashes = [
+        (i, j)
+        for i in range(enc.n)
+        for j in range(i + 1, enc.n)
+        if not compatible([products[i], products[j]])
+    ]
+    if not clashes:
+        return
+
+    for i, j in clashes:
+        for k in range(enc.vehicles):
+            for t in range(enc.positions):
+                if (i, k, t) not in allowed_set:
+                    continue
+                for u in range(enc.positions):
+                    if t == u or (j, k, u) not in allowed_set:
+                        continue
+                    # each unordered pair of slots is visited twice; halve so the
+                    # effective penalty per co-load is exactly `weight`
+                    bqm.add_quadratic((i, k, t), (j, k, u), 0.5 * weight)
+
+
+def thermal_clash_count(instance: Instance) -> int:
+    """How many customer pairs cannot share a truck. Reported with the model size."""
+    products = [c.product for c in instance.customers]
+    return sum(
+        1
+        for i in range(len(products))
+        for j in range(i + 1, len(products))
+        if not compatible([products[i], products[j]])
+    )
+
+
 def variable_report(build: QuboBuild) -> dict:
     """Model size and calibration facts, for the report and the API."""
     enc = build.encoding
@@ -312,6 +374,7 @@ def variable_report(build: QuboBuild) -> dict:
         "penalty": round(build.penalty, 2),
         "max_objective": round(build.max_objective, 2),
         "calibrated": build.calibrated(),
+        "thermal_clashes": thermal_clash_count(build.encoding.instance),
         "density": round(
             2 * len(build.bqm.quadratic) / max(1, build.num_vars * (build.num_vars - 1)), 4
         ),

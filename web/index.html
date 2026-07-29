@@ -169,6 +169,20 @@ tr:hover td{background:rgba(63,193,224,.05)}
 td.num,th.num{text-align:right}
 .bar{height:5px;border-radius:1px;min-width:2px}
 
+/* The monitor's verdict. Colour carries the severity, but the reasons carry the
+   argument -- an alert a dispatcher cannot interrogate gets ignored. */
+.verdict{margin-top:12px;border:1px solid var(--line);border-left-width:3px;border-radius:2px;padding:9px 11px;background:var(--ink)}
+.verdict.watch{border-left-color:var(--mid)}
+.verdict.act{border-left-color:var(--hot)}
+.verdict.none{border-left-color:var(--good)}
+.verdict-head{display:flex;align-items:center;gap:7px;font-family:var(--display);font-size:11.5px;letter-spacing:.09em;text-transform:uppercase}
+.verdict .dot{width:7px;height:7px;border-radius:50%;background:var(--dimmer);flex:none}
+.verdict.watch .dot{background:var(--mid)}
+.verdict.act .dot{background:var(--hot)}
+.verdict.none .dot{background:var(--good)}
+.verdict ul{margin:7px 0 0;padding-left:16px;font-size:11.5px;color:var(--dim);line-height:1.55}
+.verdict li{margin-bottom:2px}
+
 .log{font-family:var(--mono);font-size:11px;color:var(--dimmer);max-height:96px;overflow-y:auto;margin-top:4px}
 .log div{padding:2px 0;border-bottom:1px solid var(--line-soft)}
 .log .t{color:var(--cold)}
@@ -325,6 +339,10 @@ td.num,th.num{text-align:right}
         <button class="act alarm" id="btn-disrupt">Report event</button>
         <button class="act" id="btn-replan" disabled>Re-plan now</button>
       </div>
+      <div class="verdict" id="verdict" hidden>
+        <div class="verdict-head"><span class="dot"></span><span id="verdict-title"></span></div>
+        <ul id="verdict-reasons"></ul>
+      </div>
       <p class="hint" id="hint-3">Report an event to see what it costs the plan already on the road, then re-plan the unfinished stops.</p>
     </section>
 
@@ -436,7 +454,7 @@ function drawOrders(inst){
     L.marker([c.lat,c.lon],{icon:L.divIcon({className:'',
       html:`<div class="stop-marker" style="width:${size}px;height:${size}px;background:${qColor(1-c.urgency)}"></div>`,iconSize:[size,size]})})
       .bindPopup(`<b>Order ${c.id} — ${c.product.replace('_',' ')}</b><br>`+
-        `${c.demand} pallets · keep at ${c.setpoint} °C<br>`+
+        `${c.demand} pallets · carry at ${c.band[0]}–${c.band[1]} °C<br>`+
         `window ${clock(c.ready)}–${clock(c.due)}<br>`+
         `${c.shelf_life_left_h} h shelf life left · risk ${(c.urgency*100).toFixed(0)}%`)
       .addTo(layers.stops);
@@ -452,7 +470,9 @@ function drawPlan(plan){
   plan.routes.forEach(r=>{
     const color=TRUCK_COLORS[r.vehicle%TRUCK_COLORS.length];
     L.polyline(r.path.map(p=>[p.lat,p.lon]),{color,weight:2.5,opacity:.85,className:'route-line'})
-      .bindPopup(`<b>Truck ${r.vehicle+1}</b><br>${r.stops.length} drops · ${r.load} pallets<br>back at depot ${clock(r.finish_h)}`)
+      .bindPopup(`<b>Truck ${r.vehicle+1}</b><br>${r.stops.length} drops · ${r.load} pallets<br>`+
+        `carried at ${r.setpoint_c} °C${r.thermal_conflict?' · <span style="color:#E2503F">incompatible load</span>':''}<br>`+
+        `back at depot ${clock(r.finish_h)}`)
       .addTo(layers.routes);
 
     r.detail.forEach((d,i)=>{
@@ -578,6 +598,18 @@ function drawCompare(results){
   $('compare-panel').hidden=false;
 }
 
+/* ---------- monitor verdict ---------- */
+const VERDICT_TITLE={act:'Re-plan recommended',watch:'Worth watching',none:'Plan still holds'};
+function drawVerdict(a){
+  const el=$('verdict');
+  el.hidden=false;
+  el.className='verdict '+a.severity;
+  $('verdict-title').textContent=VERDICT_TITLE[a.severity]||a.severity;
+  $('verdict-reasons').innerHTML = a.reasons.length
+    ? a.reasons.map(r=>`<li>${r}</li>`).join('')
+    : '<li>Every threshold still within tolerance.</li>';
+}
+
 /* ---------- segmented controls ---------- */
 function wireSeg(id, key){
   $(id).addEventListener('click', e=>{
@@ -635,6 +667,7 @@ $('btn-plan').onclick=async()=>{
       ? `${x.variables} binary variables annealed, ${x.feasible_read_pct}% of samples decoded without repair, ${x.anneal_s}s in the sampler.`
       : 'Classical planner — no QUBO model built.';
     stepState(2,'done'); stepState(3,'active'); $('step-3').dataset.locked='false';
+    $('verdict').hidden=true; $('btn-replan').disabled=true;
     log(`${d.plan.solver}: cost ${Math.round(d.plan.metrics.total_cost)}, spoilage ${d.plan.metrics.spoilage_rate_pct}%, ${d.wall_s}s`);
     status('planned');
   }catch(e){ log(e.message,'err'); status('failed'); }
@@ -659,7 +692,11 @@ $('btn-disrupt').onclick=async()=>{
     $('metrics-title').textContent=`Under disruption — ${d.disruption.label}`;
     $('metrics-note').textContent='Same plan, changed conditions. Deltas are against the plan as dispatched.';
     $('btn-replan').disabled=false;
-    $('hint-3').textContent='Re-plan to rebuild only the stops not yet delivered, starting from the plan already on the road.';
+    drawVerdict(d.assessment);
+    $('hint-3').textContent = d.assessment.replan
+      ? 'Thresholds breached. Re-planning rebuilds only the stops not yet delivered, starting from the plan already on the road.'
+      : 'The monitor does not think this warrants a re-plan. You can still force one.';
+    if(d.assessment.replan) log(`Monitor: re-plan recommended — ${d.assessment.reasons[0]}`,'err');
     log(`${d.disruption.label}: cost ${Math.round(d.impact.before.total_cost)} → ${Math.round(d.impact.after.total_cost)}`);
     status('disrupted');
   }catch(e){ log(e.message,'err'); status('failed'); }
@@ -675,6 +712,8 @@ $('btn-replan').onclick=async()=>{
       ? `Rebuilt ${S.instance.customers.length-d.completed.length} undelivered stops in ${d.solver_detail.anneal_s}s, starting from the plan already running.`
       : 'Nothing better than the plan already on the road was found, so it stands. Not changing a working plan is a valid answer.';
     log(d.committed?`Re-planned: ${Math.round(d.impact.before.total_cost)} → ${Math.round(d.impact.after.total_cost)}`:'Re-plan found no improvement; original kept');
+    const v=await api('/api/monitor',{session:S.session,kind:'traffic'});
+    drawVerdict(v);
     status('re-planned');
   }catch(e){ log(e.message,'err'); status('failed'); }
   $('btn-replan').disabled=false;

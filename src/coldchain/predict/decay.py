@@ -29,6 +29,7 @@ from dataclasses import dataclass
 
 from ..config import (
     AMBIENT_MEAN_C,
+    CHILLING_INJURY_RATE,
     AMBIENT_PEAK_HOUR,
     AMBIENT_SWING_C,
     DOOR_OPEN_GAP_FRACTION,
@@ -59,9 +60,64 @@ def ambient_c(hour_of_day: float, profile: list[float] | None = None) -> float:
 
 
 def rate_k(product: str, temp_c: float) -> float:
-    """Quality-loss rate constant at `temp_c`, per hour."""
+    """Total quality-loss rate at `temp_c`, per hour.
+
+    Two separate physical mechanisms, not one curve:
+
+    - Above the product's reference temperature, Q10 spoilage kinetics.
+    - Below the product's permitted band, chilling injury. Cold damage is not
+      spoilage running backwards; bananas held at 2 C are ruined while staying
+      microbiologically fine, and a vaccine frozen below 2 C is destroyed. Modelling
+      cold as merely "slower spoilage" would make the optimizer believe the coldest
+      truck is always the safest, which is wrong and is exactly the mistake this
+      term exists to prevent.
+    """
     p = PRODUCTS[product]
-    return p.k_ref * p.q10 ** ((temp_c - p.t_ref) / 10.0)
+    spoilage = p.k_ref * p.q10 ** ((temp_c - p.t_ref) / 10.0)
+    chilling = CHILLING_INJURY_RATE * p.k_ref * max(0.0, p.temp_min - temp_c)
+    return spoilage + chilling
+
+
+def compatible(products: list[str]) -> bool:
+    """True if these products can legally share one refrigerated compartment."""
+    if not products:
+        return True
+    lo = max(PRODUCTS[p].temp_min for p in products)
+    hi = min(PRODUCTS[p].temp_max for p in products)
+    return lo <= hi
+
+
+def choose_setpoint(products: list[str], values: list[float] | None = None) -> tuple[float, bool]:
+    """Pick one carriage temperature for a mixed load, and say if it is legal.
+
+    A compartment has one thermostat. When the cargo's permitted bands overlap, any
+    temperature in the overlap works and the coldest is best, since spoilage slows
+    with temperature. When they do not overlap the load should never have been built
+    -- but a dispatcher still has to drive it, so the setpoint that minimises
+    value-weighted damage is chosen and the violation is reported rather than hidden.
+
+    Returns (setpoint, bands_overlap).
+    """
+    if not products:
+        return 4.0, True
+
+    values = values or [1.0] * len(products)
+    lo = max(PRODUCTS[p].temp_min for p in products)
+    hi = min(PRODUCTS[p].temp_max for p in products)
+
+    if lo <= hi:
+        return lo, True
+
+    # Bands conflict. Every band edge is a candidate; the damage function is
+    # piecewise monotonic between them, so the optimum is always at an edge.
+    candidates = sorted(
+        {PRODUCTS[p].temp_min for p in products} | {PRODUCTS[p].temp_max for p in products}
+    )
+    best = min(
+        candidates,
+        key=lambda t: sum(rate_k(p, t) * v for p, v in zip(products, values)),
+    )
+    return best, False
 
 
 def decay_limit(product: str) -> float:

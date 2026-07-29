@@ -20,6 +20,7 @@ from __future__ import annotations
 import time
 
 from ..data.instance import Instance, Route, Solution
+from ..predict.decay import compatible
 from ..predict.urgency import urgency_scores
 
 try:  # pragma: no cover - exercised by absence, not by tests
@@ -116,6 +117,21 @@ def solve_baseline(
         weight = 50 if variant != "spoilage" else int(round(50 + 400 * urgency[c.id]))
         time_dim.SetCumulVarSoftUpperBound(idx, int(round(c.due * TIME_SCALE)), weight)
 
+    # --- thermal co-loading ---------------------------------------------------
+    # The same constraint the QUBO carries: products whose permitted carriage bands
+    # do not overlap cannot ride in one compartment. Given to *both* baselines, not
+    # just the spoilage-aware one -- letting the classical solver build illegal
+    # loads it is not told about would make the comparison meaningless.
+    solver = routing.solver()
+    products = [c.product for c in instance.customers]
+    for a in range(n):
+        for b in range(a + 1, n):
+            if not compatible([products[a], products[b]]):
+                solver.Add(
+                    routing.VehicleVar(manager.NodeToIndex(a + 1))
+                    != routing.VehicleVar(manager.NodeToIndex(b + 1))
+                )
+
     if variant == "spoilage":
         for v in range(instance.vehicles):
             time_dim.SetSpanCostCoefficientForVehicle(2, v)
@@ -173,7 +189,12 @@ def nearest_neighbour(instance: Instance, variant: str = "cost") -> Solution:
         load = 0.0
         node = 0
         while unassigned and len(stops) < per_vehicle:
-            options = [c for c in unassigned if load + by_id[c].demand <= instance.capacity]
+            options = [
+                c
+                for c in unassigned
+                if load + by_id[c].demand <= instance.capacity
+                and compatible([by_id[s].product for s in stops] + [by_id[c].product])
+            ]
             if not options:
                 break
             if variant == "spoilage":
@@ -188,9 +209,15 @@ def nearest_neighbour(instance: Instance, variant: str = "cost") -> Solution:
             unassigned.remove(pick)
         routes.append(Route(vehicle=v, stops=stops))
 
-    # anything left over goes on the emptiest vehicle; capacity is checked by the metric
+    # anything left over goes on the emptiest vehicle it can legally ride in;
+    # capacity and thermal violations are both caught by the metric
     for cid in unassigned:
-        r = min(routes, key=lambda rr: sum(by_id[c].demand for c in rr.stops))
+        legal = [
+            r
+            for r in routes
+            if compatible([by_id[c].product for c in r.stops] + [by_id[cid].product])
+        ]
+        r = min(legal or routes, key=lambda rr: sum(by_id[c].demand for c in rr.stops))
         r.stops.append(cid)
 
     return Solution(

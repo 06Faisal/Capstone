@@ -21,6 +21,7 @@ import neal
 from ..data.disruption import NONE, Disruption
 from ..data.instance import Instance, Route, Solution
 from ..evaluate.metrics import simulate
+from ..predict.decay import compatible
 from .encoding import Encoding
 from .qubo import QuboBuild, build
 
@@ -267,14 +268,23 @@ def repair(instance: Instance, routes: list[Route]) -> tuple[list[Route], bool]:
         for r in cleaned:
             if loads[r.vehicle] + demand > instance.capacity + 1e-9:
                 continue
+            # never insert a shipment into a compartment it cannot legally share
+            if not compatible([by_id[c].product for c in r.stops] + [by_id[cid].product]):
+                continue
             for pos in range(len(r.stops) + 1):
                 prev = 0 if pos == 0 else idx_of[r.stops[pos - 1]]
                 nxt = 0 if pos == len(r.stops) else idx_of[r.stops[pos]]
                 delta = d[prev, node] + d[node, nxt] - d[prev, nxt]
                 if best is None or delta < best[0]:
                     best = (delta, r, pos)
-        if best is None:  # every vehicle full: put it on the emptiest one anyway
-            r = min(cleaned, key=lambda rr: loads[rr.vehicle])
+        if best is None:
+            # No legal home: prefer a truck it is at least thermally compatible
+            # with, and only then the emptiest. Overload is caught by the metric.
+            legal = [
+                r for r in cleaned
+                if compatible([by_id[c].product for c in r.stops] + [by_id[cid].product])
+            ]
+            r = min(legal or cleaned, key=lambda rr: loads[rr.vehicle])
             r.stops.append(cid)
             loads[r.vehicle] += demand
         else:
@@ -310,9 +320,16 @@ def rebalance_horizon(
         source = next(r for r in routes if r.vehicle == worst.vehicle)
         best = None
 
+        by_id = {c.id: c for c in instance.customers}
         for cid in list(source.stops):
             for target in routes:
                 if target.vehicle == source.vehicle:
+                    continue
+                # Relieving an overrun must not create an illegal load: a truck that
+                # gets home on time with ruined cargo is not an improvement.
+                if not compatible(
+                    [by_id[c].product for c in target.stops] + [by_id[cid].product]
+                ):
                     continue
                 for pos in range(len(target.stops) + 1):
                     trial = [

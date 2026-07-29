@@ -23,7 +23,8 @@ import pytest
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / "src"))
 
 from coldchain.config import PRODUCTS  # noqa: E402
-from coldchain.data.disruption import Disruption, random_disruption  # noqa: E402
+from coldchain.control.monitor import Thresholds, assess  # noqa: E402
+from coldchain.data.disruption import NONE, Disruption, random_disruption  # noqa: E402
 from coldchain.data.instance import Route, Solution  # noqa: E402
 from coldchain.data.solomon import generate, load  # noqa: E402
 from coldchain.evaluate.metrics import is_feasible, simulate  # noqa: E402
@@ -34,6 +35,8 @@ from coldchain.optimize.solve import reoptimize, repair, solve  # noqa: E402
 from coldchain.predict.decay import (  # noqa: E402
     Container,
     ambient_c,
+    choose_setpoint,
+    compatible,
     quality_at_constant_temp,
     rate_k,
 )
@@ -353,6 +356,113 @@ def test_reoptimization_returns_a_full_day_plan(inst):
     dis = random_disruption(inst, seed=4, kind="breakdown")
     new, _ = reoptimize(inst, sol, dis, completed=done, reads=40, sweeps=600)
     assert done.issubset(set(new.served))
+
+
+# --------------------------------------------------------------------------- #
+# temperature constraints
+# --------------------------------------------------------------------------- #
+
+def test_incompatible_products_are_recognised():
+    """Bananas suffer chilling injury below ~12 C; meat must ride near zero."""
+    assert not compatible(["bananas", "meat"])
+    assert not compatible(["bananas", "berries"])
+    assert compatible(["dairy", "leafy_greens", "pharma"])
+    assert compatible(["bananas"])
+    assert compatible([])
+
+
+def test_cold_damages_products_below_their_band():
+    """Cold is not simply slower spoilage -- that mistake makes the coldest truck
+    look safest, which is the error the chilling term exists to prevent."""
+    at_band = rate_k("bananas", 13.0)
+    too_cold = rate_k("bananas", 2.0)
+    assert too_cold > at_band
+
+
+def test_setpoint_is_coldest_legal_temperature_for_a_valid_load():
+    sp, ok = choose_setpoint(["dairy", "leafy_greens"])
+    assert ok
+    assert sp == max(PRODUCTS[p].temp_min for p in ("dairy", "leafy_greens"))
+
+
+def test_conflicting_load_is_flagged_not_hidden():
+    sp, ok = choose_setpoint(["bananas", "meat"])
+    assert not ok
+    assert PRODUCTS["meat"].temp_min <= sp <= PRODUCTS["bananas"].temp_max
+
+
+def test_solvers_do_not_build_thermally_illegal_loads():
+    """Both the QUBO and the classical baseline must respect co-loading."""
+    inst = generate(n=16, kind="C", vehicles=3, seed=3, product_mix="mixed")
+    by_id = {c.id: c for c in inst.customers}
+
+    plans = {
+        "qubo": solve(inst, reads=60, sweeps=1200, rounds=2)[0],
+        "ortools": solve_baseline(inst, variant="cost", time_limit_s=4),
+    }
+    for name, sol in plans.items():
+        for r in sol.routes:
+            products = [by_id[c].product for c in r.stops]
+            assert compatible(products), f"{name} loaded {sorted(set(products))} together"
+
+
+def test_thermal_conflict_is_reported_when_one_is_forced():
+    """A hand-built illegal load must be caught by the metric, not smoothed over."""
+    inst = generate(n=16, kind="C", vehicles=3, seed=3, product_mix="mixed")
+    by_p = {}
+    for c in inst.customers:
+        by_p.setdefault(c.product, []).append(c.id)
+    if "bananas" not in by_p or "meat" not in by_p:
+        pytest.skip("instance lacks an incompatible pair")
+
+    forced = [by_p["bananas"][0], by_p["meat"][0]]
+    rest = [c.id for c in inst.customers if c.id not in forced]
+    sol = Solution(routes=[Route(0, forced), Route(1, rest), Route(2, [])], solver="t")
+
+    ev = simulate(inst, sol)
+    assert any("incompatible" in v for v in ev.violations)
+    assert ev.routes[0].thermal_conflict
+
+
+# --------------------------------------------------------------------------- #
+# monitoring: deciding when to re-plan
+# --------------------------------------------------------------------------- #
+
+def test_monitor_stays_quiet_when_nothing_changed(inst):
+    sol, _, _ = solve(inst, reads=40, sweeps=800, rounds=1)
+    verdict = assess(inst, sol, NONE)
+    assert not verdict.replan
+    assert verdict.severity == "none"
+    assert verdict.reasons == []
+
+
+def test_monitor_escalates_on_a_breakdown(inst):
+    """Stranded cargo is the clearest possible case for re-planning."""
+    sol, _, _ = solve(inst, reads=40, sweeps=800, rounds=1)
+    dis = random_disruption(inst, seed=7, kind="breakdown")
+    verdict = assess(inst, sol, dis)
+    assert verdict.replan and verdict.severity == "act"
+    assert verdict.reasons
+
+
+def test_monitor_names_the_shipments_at_risk(inst):
+    """A reason a dispatcher can act on beats a percentage."""
+    sol, _, _ = solve(inst, reads=40, sweeps=800, rounds=1)
+    dis = Disruption(onset_h=0.0, traffic_factor=2.5, label="gridlock")
+    verdict = assess(inst, sol, dis)
+    if verdict.at_risk:
+        assert any(str(verdict.at_risk[0]) in r for r in verdict.reasons)
+
+
+def test_monitor_thresholds_are_adjustable(inst):
+    """A depot that tolerates more should be alerted less."""
+    sol, _, _ = solve(inst, reads=40, sweeps=800, rounds=1)
+    dis = random_disruption(inst, seed=7, kind="traffic")
+    strict = assess(inst, sol, dis, Thresholds(cost_pct=0.1, late_hours=0.01))
+    lax = assess(inst, sol, dis, Thresholds(cost_pct=500.0, late_hours=500.0,
+                                            spoilage_points=100.0, urgent_at_risk=99,
+                                            horizon_overrun_h=100.0))
+    assert len(strict.reasons) >= len(lax.reasons)
 
 
 # --------------------------------------------------------------------------- #
