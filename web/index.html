@@ -232,14 +232,17 @@ button.btn-danger {
 button.btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
 
 /* Leaflet Map */
-#map { height: 400px; width: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg-sunk); }
-.leaflet-container { font-family: var(--font-sans); }
+.leaflet-container { font-family: var(--font-sans); background: var(--bg-graphite) !important; }
 .leaflet-popup-content-wrapper {
-  background: rgba(13, 20, 36, 0.95); backdrop-filter: blur(16px);
-  border: 1px dashed var(--border-stitch-cyan); color: var(--ink-primary);
-  border-radius: var(--radius-md); box-shadow: 0 8px 32px rgba(0,0,0,0.6);
+  background: var(--bg-drawer); backdrop-filter: blur(16px);
+  border: 1px solid var(--border-hairline-strong); color: var(--ink-primary);
+  border-radius: var(--radius-tight); box-shadow: var(--shadow-panel);
 }
-.leaflet-popup-tip { background: rgba(13, 20, 36, 0.95); }
+.leaflet-popup-tip { background: var(--bg-drawer); }
+.leaflet-control-zoom a {
+  background: var(--bg-drawer) !important; color: var(--ink-primary) !important;
+  border: 1px solid var(--border-hairline) !important;
+}
 
 /* Delivery Order Manifest Cards */
 .dest-card {
