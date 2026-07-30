@@ -162,6 +162,7 @@ def truck_payload(inst: Instance, sol: Solution, ev: Evaluation) -> list[dict]:
                         "quality": detail[cid].quality if cid in detail else 0.0,
                         "temp_c": detail[cid].temp_c if cid in detail else None,
                         "spoil_value": detail[cid].spoil_value if cid in detail else None,
+                        "deadline_h": detail[cid].deadline_h if cid in detail else None,
                     }
                     for cid in r.stops
                 ],

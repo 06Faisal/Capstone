@@ -19,6 +19,7 @@ from ..config import (
     COST_PER_LATE_HOUR,
     COST_PER_VEHICLE,
     PRODUCTS,
+    QUALITY_WARNING_FLOOR,
 )
 from ..data.disruption import NONE, Disruption
 from ..data.instance import Instance, Solution
@@ -26,6 +27,7 @@ from ..predict.decay import (
     Container,
     ambient_c,
     choose_setpoint,
+    hours_until_floor,
     quality_from,
     rate_k,
 )
@@ -48,6 +50,11 @@ class StopResult:
     temp_c: float
     spoil_value: float
     product: str
+    deadline_h: float | None = None
+    """Hours from dispatch before this item's quality would cross
+    QUALITY_WARNING_FLOOR if held continuously at the truck's setpoint. None
+    when the item rides at (or colder than) its own ideal band -- no risk to
+    report."""
 
 
 @dataclass
@@ -231,6 +238,12 @@ def simulate(
 
             quality = quality_from(cust.product, onboard[cid], cust.age_at_load_h)
             value = cust.demand * PRODUCTS[cust.product].unit_value
+            deadline_h = None
+            band = PRODUCTS[cust.product]
+            if rr.setpoint_c < band.temp_min or rr.setpoint_c > band.temp_max:
+                deadline_h = hours_until_floor(
+                    cust.product, rr.setpoint_c, QUALITY_WARNING_FLOOR, cust.age_at_load_h
+                )
 
             rr.stops.append(
                 StopResult(
@@ -245,6 +258,7 @@ def simulate(
                     temp_c=round(container.temp_c, 2),
                     spoil_value=round((1.0 - quality) * value, 2),
                     product=cust.product,
+                    deadline_h=round(deadline_h, 2) if deadline_h is not None else None,
                 )
             )
             del onboard[cid]

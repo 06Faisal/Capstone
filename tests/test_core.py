@@ -498,6 +498,41 @@ def test_repair_does_not_evict_same_destination_mix():
     assert vehicle_of[1] == vehicle_of[2], "same-destination mix must not be split by repair"
 
 
+def test_stop_result_carries_deadline_for_off_setpoint_item():
+    from coldchain.data.instance import Customer, Instance, Route, Solution
+    from coldchain.evaluate.metrics import simulate
+
+    inst = Instance(
+        name="t", depot=(0.0, 0.0), vehicles=1, capacity=100.0, horizon=10.0,
+        customers=[
+            Customer(id=1, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="bananas", dest_id="destA"),
+            Customer(id=2, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="dairy", dest_id="destA"),
+        ],
+    )
+    sol = Solution(routes=[Route(vehicle=0, stops=[1, 2])], solver="t")
+    ev = simulate(inst, sol)
+    off_setpoint_count = sum(1 for s in ev.stops if s.deadline_h is not None)
+    assert off_setpoint_count >= 1
+
+
+def test_stop_result_has_no_deadline_when_on_setpoint():
+    from coldchain.data.instance import Customer, Instance, Route, Solution
+    from coldchain.evaluate.metrics import simulate
+
+    inst = Instance(
+        name="t", depot=(0.0, 0.0), vehicles=1, capacity=100.0, horizon=10.0,
+        customers=[
+            Customer(id=1, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="dairy", dest_id="destA"),
+        ],
+    )
+    sol = Solution(routes=[Route(vehicle=0, stops=[1])], solver="t")
+    ev = simulate(inst, sol)
+    assert ev.stops[0].deadline_h is None
+
+
 def test_cold_damages_products_below_their_band():
     """Cold is not simply slower spoilage -- that mistake makes the coldest truck
     look safest, which is the error the chilling term exists to prevent."""
