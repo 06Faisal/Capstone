@@ -38,7 +38,7 @@ import dimod
 
 from ..config import COST_PER_DISTANCE, COST_PER_LATE_HOUR
 from ..data.instance import Instance
-from ..predict.decay import compatible
+from ..predict.decay import thermally_forbidden
 from ..predict.urgency import urgency_scores
 from .encoding import Encoding
 
@@ -325,11 +325,12 @@ def _add_thermal_compatibility(
     pairs, which are a small minority of any realistic order book.
     """
     products = [c.product for c in instance.customers]
+    dest_ids = [c.dest_id for c in instance.customers]
     clashes = [
         (i, j)
         for i in range(enc.n)
         for j in range(i + 1, enc.n)
-        if not compatible([products[i], products[j]])
+        if thermally_forbidden(products[i], dest_ids[i], products[j], dest_ids[j])
     ]
     if not clashes:
         return
@@ -350,11 +351,12 @@ def _add_thermal_compatibility(
 def thermal_clash_count(instance: Instance) -> int:
     """How many customer pairs cannot share a truck. Reported with the model size."""
     products = [c.product for c in instance.customers]
+    dest_ids = [c.dest_id for c in instance.customers]
     return sum(
         1
         for i in range(len(products))
         for j in range(i + 1, len(products))
-        if not compatible([products[i], products[j]])
+        if thermally_forbidden(products[i], dest_ids[i], products[j], dest_ids[j])
     )
 
 

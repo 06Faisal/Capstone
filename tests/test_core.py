@@ -415,6 +415,38 @@ def test_hours_until_floor_zero_when_already_past_floor_at_load():
     assert hours == 0.0
 
 
+def test_qubo_does_not_penalise_same_destination_clash():
+    from coldchain.data.instance import Customer, Instance
+    from coldchain.optimize.qubo import thermal_clash_count
+
+    inst = Instance(
+        name="t", depot=(0.0, 0.0), vehicles=1, capacity=100.0, horizon=10.0,
+        customers=[
+            Customer(id=1, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="bananas", dest_id="destA"),
+            Customer(id=2, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="dairy", dest_id="destA"),
+        ],
+    )
+    assert thermal_clash_count(inst) == 0
+
+
+def test_qubo_still_penalises_cross_destination_clash():
+    from coldchain.data.instance import Customer, Instance
+    from coldchain.optimize.qubo import thermal_clash_count
+
+    inst = Instance(
+        name="t", depot=(0.0, 0.0), vehicles=1, capacity=100.0, horizon=10.0,
+        customers=[
+            Customer(id=1, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="bananas", dest_id="destA"),
+            Customer(id=2, x=2.0, y=2.0, demand=10, ready=0, due=10, service=0.1,
+                     product="dairy", dest_id="destB"),
+        ],
+    )
+    assert thermal_clash_count(inst) == 1
+
+
 def test_cold_damages_products_below_their_band():
     """Cold is not simply slower spoilage -- that mistake makes the coldest truck
     look safest, which is the error the chilling term exists to prevent."""
