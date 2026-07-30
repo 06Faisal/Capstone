@@ -26,6 +26,7 @@ from ..data.scenario import (
     compatibility_matrix,
     register_products,
 )
+from ..data.geocode import geocode
 from ..data.weather import describe, fetch_profile, synthetic_profile
 from ..evaluate.metrics import Evaluation, simulate
 from ..optimize.baseline import solve_baseline
@@ -179,6 +180,15 @@ def truck_payload(inst: Instance, sol: Solution, ev: Evaluation) -> list[dict]:
 def get_catalogue() -> dict:
     """Products the depot can carry, with the temperature bands that constrain them."""
     return {"products": catalogue(), "compatible": compatibility_matrix()}
+
+
+@router.get("/api/geocode")
+def geocode_city(q: str) -> dict:
+    """Resolve a city name the frontend's bundled list doesn't cover."""
+    result, source = geocode(q)
+    if result is None:
+        raise HTTPException(404, f"could not locate {q!r}")
+    return {**result, "source": source}
 
 
 @router.post("/api/plan")
