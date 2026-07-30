@@ -447,6 +447,38 @@ def test_qubo_still_penalises_cross_destination_clash():
     assert thermal_clash_count(inst) == 1
 
 
+def test_ortools_and_greedy_allow_same_destination_mix():
+    """A third, farther customer at a different destination keeps greedy's
+    per-vehicle round-robin cap (`ceil(n/vehicles)`) from artificially
+    forcing a split between customers 1 and 2 for capacity-balancing reasons
+    unrelated to compatibility -- with only 2 customers and 2 vehicles, that
+    cap alone (not thermal compatibility) would force one-per-vehicle
+    regardless of this relaxation, which would make the test pass or fail
+    for the wrong reason."""
+    from coldchain.data.instance import Customer, Instance
+    from coldchain.optimize.baseline import nearest_neighbour, HAVE_ORTOOLS, solve_baseline
+
+    inst = Instance(
+        name="t", depot=(0.0, 0.0), vehicles=2, capacity=100.0, horizon=10.0,
+        customers=[
+            Customer(id=1, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="bananas", dest_id="destA"),
+            Customer(id=2, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="dairy", dest_id="destA"),
+            Customer(id=3, x=5.0, y=5.0, demand=10, ready=0, due=10, service=0.1,
+                     product="dairy", dest_id="destB"),
+        ],
+    )
+    greedy = nearest_neighbour(inst, variant="cost")
+    vehicle_of = {cid: r.vehicle for r in greedy.routes for cid in r.stops}
+    assert vehicle_of.get(1) == vehicle_of.get(2), "greedy must be allowed to merge same-destination lines"
+
+    if HAVE_ORTOOLS:
+        sol = solve_baseline(inst, variant="cost", time_limit_s=2)
+        vehicle_of2 = {cid: r.vehicle for r in sol.routes for cid in r.stops}
+        assert vehicle_of2.get(1) == vehicle_of2.get(2)
+
+
 def test_cold_damages_products_below_their_band():
     """Cold is not simply slower spoilage -- that mistake makes the coldest truck
     look safest, which is the error the chilling term exists to prevent."""

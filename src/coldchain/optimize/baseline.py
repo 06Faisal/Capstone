@@ -20,7 +20,7 @@ from __future__ import annotations
 import time
 
 from ..data.instance import Instance, Route, Solution
-from ..predict.decay import compatible
+from ..predict.decay import compatible_load, thermally_forbidden
 from ..predict.urgency import urgency_scores
 
 try:  # pragma: no cover - exercised by absence, not by tests
@@ -124,9 +124,10 @@ def solve_baseline(
     # loads it is not told about would make the comparison meaningless.
     solver = routing.solver()
     products = [c.product for c in instance.customers]
+    dest_ids = [c.dest_id for c in instance.customers]
     for a in range(n):
         for b in range(a + 1, n):
-            if not compatible([products[a], products[b]]):
+            if thermally_forbidden(products[a], dest_ids[a], products[b], dest_ids[b]):
                 solver.Add(
                     routing.VehicleVar(manager.NodeToIndex(a + 1))
                     != routing.VehicleVar(manager.NodeToIndex(b + 1))
@@ -193,7 +194,10 @@ def nearest_neighbour(instance: Instance, variant: str = "cost") -> Solution:
                 c
                 for c in unassigned
                 if load + by_id[c].demand <= instance.capacity
-                and compatible([by_id[s].product for s in stops] + [by_id[c].product])
+                and compatible_load(
+                    [(by_id[s].product, by_id[s].dest_id) for s in stops]
+                    + [(by_id[c].product, by_id[c].dest_id)]
+                )
             ]
             if not options:
                 break
@@ -215,7 +219,10 @@ def nearest_neighbour(instance: Instance, variant: str = "cost") -> Solution:
         legal = [
             r
             for r in routes
-            if compatible([by_id[c].product for c in r.stops] + [by_id[cid].product])
+            if compatible_load(
+                [(by_id[c].product, by_id[c].dest_id) for c in r.stops]
+                + [(by_id[cid].product, by_id[cid].dest_id)]
+            )
         ]
         r = min(legal or routes, key=lambda rr: sum(by_id[c].demand for c in rr.stops))
         r.stops.append(cid)
