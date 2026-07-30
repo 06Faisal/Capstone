@@ -87,6 +87,33 @@ def compatible(products: list[str]) -> bool:
     return lo <= hi
 
 
+def thermally_forbidden(product_a: str, dest_a: str, product_b: str, dest_b: str) -> bool:
+    """True if these two order lines cannot legally share one compartment.
+
+    Same-destination lines are exempt: they arrive at the same stop at the
+    same time, so there is no route-dependent exposure window to bound --
+    only a quality-floor question, handled separately as a warning (see
+    `hours_until_floor`), not a hard rule. Cross-destination lines still need
+    overlapping temperature bands, since each could be exposed to the
+    off-setpoint temperature for an unbounded, route-dependent duration.
+
+    A blank `dest_id` (the benchmark generator's default) never exempts --
+    only a real, matching destination id does.
+    """
+    if dest_a and dest_a == dest_b:
+        return False
+    return not compatible([product_a, product_b])
+
+
+def compatible_load(cargo: list[tuple[str, str]]) -> bool:
+    """True if this whole set of (product, dest_id) order lines can share one truck."""
+    return not any(
+        thermally_forbidden(cargo[i][0], cargo[i][1], cargo[j][0], cargo[j][1])
+        for i in range(len(cargo))
+        for j in range(i + 1, len(cargo))
+    )
+
+
 def choose_setpoint(products: list[str], values: list[float] | None = None) -> tuple[float, bool]:
     """Pick one carriage temperature for a mixed load, and say if it is legal.
 
@@ -226,3 +253,29 @@ def quality_at_constant_temp(product: str, temp_c: float, hours: float, age_at_l
     urgency estimate, where simulating a full thermal history would be overkill.
     """
     return quality_from(product, rate_k(product, temp_c) * hours, age_at_load_h)
+
+
+def hours_until_floor(
+    product: str, temp_c: float, floor: float, age_at_load_h: float = 0.0
+) -> float | None:
+    """Hours at a fixed temperature before quality drops to `floor`.
+
+    Closed-form inverse of `quality_at_constant_temp`: quality declines
+    linearly in time at a fixed temperature, so this solves for the hour
+    count directly instead of searching.
+
+    Returns `None` when there is no deadline to report -- `rate_k` is zero or
+    negative at this temperature, so `floor` is never crossed no matter how
+    long the item rides. Returns `0.0` when a deadline exists but has already
+    passed: `age_at_load_h` alone spent the quality budget before transit
+    even started.
+    """
+    rate = rate_k(product, temp_c)
+    if rate <= 0:
+        return None
+    limit = decay_limit(product)
+    spent_at_load = PRODUCTS[product].k_ref * age_at_load_h
+    budget = limit * (1.0 - floor) - spent_at_load
+    if budget <= 0:
+        return 0.0
+    return budget / rate

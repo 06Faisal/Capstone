@@ -37,8 +37,11 @@ from coldchain.predict.decay import (  # noqa: E402
     ambient_c,
     choose_setpoint,
     compatible,
+    compatible_load,
+    hours_until_floor,
     quality_at_constant_temp,
     rate_k,
+    thermally_forbidden,
 )
 from coldchain.predict.urgency import urgency_scores  # noqa: E402
 
@@ -369,6 +372,30 @@ def test_incompatible_products_are_recognised():
     assert compatible(["dairy", "leafy_greens", "pharma"])
     assert compatible(["bananas"])
     assert compatible([])
+
+
+def test_same_destination_pair_is_exempt_from_thermal_forbid():
+    """Two incompatible lines at the same address share one arrival time, so
+    there is no route-dependent exposure window to bound."""
+    assert not thermally_forbidden("bananas", "destA", "dairy", "destA")
+
+
+def test_cross_destination_pair_stays_forbidden():
+    assert thermally_forbidden("bananas", "destA", "dairy", "destB")
+
+
+def test_blank_dest_id_never_exempts():
+    """Benchmark instances (data/solomon.py) leave dest_id at its default ''
+    -- the relaxation must not silently activate there."""
+    assert thermally_forbidden("bananas", "", "dairy", "")
+
+
+def test_compatible_load_allows_mixed_bands_at_one_destination():
+    cargo = [("bananas", "destA"), ("dairy", "destA"), ("meat", "destB")]
+    # bananas/dairy share destA (exempt); dairy/meat and bananas/meat are
+    # cross-destination and both genuinely incompatible -> load is illegal
+    assert not compatible_load(cargo)
+    assert compatible_load([("bananas", "destA"), ("dairy", "destA")])
 
 
 def test_cold_damages_products_below_their_band():

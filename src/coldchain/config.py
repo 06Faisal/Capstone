@@ -104,6 +104,20 @@ URGENCY_WEIGHTS = (0.5, 0.3, 0.2)
 URGENCY_HORIZON_H = 8.0
 """Look-ahead used when projecting quality loss for the urgency score."""
 
+QUALITY_WARNING_FLOOR = 0.85
+"""Quality fraction below which a delivered item is considered at risk.
+
+No prior binary acceptability threshold existed in this codebase before the
+same-destination thermal relaxation -- `spoilage_rate`/`spoilage_value` are
+continuous value-weighted figures, never classified pass/fail. This constant
+exists specifically to drive the "deliver within X hours" warning shown when
+an item rides off its ideal temperature band because it shares a truck with
+an incompatible product at the same destination. 0.85 is a literature-typical
+"still sellable" cutoff for the product classes already modelled here, not a
+measured value -- swap in a sourced figure before publishing numbers, same
+caveat as every other constant in this file.
+"""
+
 # --- Economics ---------------------------------------------------------------
 
 COST_PER_DISTANCE = 1.0
