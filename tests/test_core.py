@@ -479,6 +479,25 @@ def test_ortools_and_greedy_allow_same_destination_mix():
         assert vehicle_of2.get(1) == vehicle_of2.get(2)
 
 
+def test_repair_does_not_evict_same_destination_mix():
+    from coldchain.data.instance import Customer, Instance, Route
+    from coldchain.optimize.solve import repair
+
+    inst = Instance(
+        name="t", depot=(0.0, 0.0), vehicles=2, capacity=100.0, horizon=10.0,
+        customers=[
+            Customer(id=1, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="bananas", dest_id="destA"),
+            Customer(id=2, x=1.0, y=1.0, demand=10, ready=0, due=10, service=0.1,
+                     product="dairy", dest_id="destA"),
+        ],
+    )
+    routes = [Route(vehicle=0, stops=[1, 2]), Route(vehicle=1, stops=[])]
+    cleaned, changed = repair(inst, routes)
+    vehicle_of = {cid: r.vehicle for r in cleaned for cid in r.stops}
+    assert vehicle_of[1] == vehicle_of[2], "same-destination mix must not be split by repair"
+
+
 def test_cold_damages_products_below_their_band():
     """Cold is not simply slower spoilage -- that mistake makes the coldest truck
     look safest, which is the error the chilling term exists to prevent."""

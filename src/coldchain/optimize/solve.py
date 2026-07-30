@@ -21,7 +21,7 @@ import neal
 from ..data.disruption import NONE, Disruption
 from ..data.instance import Instance, Route, Solution
 from ..evaluate.metrics import simulate
-from ..predict.decay import compatible
+from ..predict.decay import compatible_load
 from .encoding import Encoding
 from .qubo import QuboBuild, build
 
@@ -281,7 +281,10 @@ def repair(instance: Instance, routes: list[Route]) -> tuple[list[Route], bool]:
             if loads[r.vehicle] + demand > instance.capacity + 1e-9:
                 continue
             # never insert a shipment into a compartment it cannot legally share
-            if not compatible([by_id[c].product for c in r.stops] + [by_id[cid].product]):
+            if not compatible_load(
+                [(by_id[c].product, by_id[c].dest_id) for c in r.stops]
+                + [(by_id[cid].product, by_id[cid].dest_id)]
+            ):
                 continue
             for pos in range(len(r.stops) + 1):
                 prev = 0 if pos == 0 else idx_of[r.stops[pos - 1]]
@@ -294,7 +297,10 @@ def repair(instance: Instance, routes: list[Route]) -> tuple[list[Route], bool]:
             # with, and only then the emptiest. Overload is caught by the metric.
             legal = [
                 r for r in cleaned
-                if compatible([by_id[c].product for c in r.stops] + [by_id[cid].product])
+                if compatible_load(
+                    [(by_id[c].product, by_id[c].dest_id) for c in r.stops]
+                    + [(by_id[cid].product, by_id[cid].dest_id)]
+                )
             ]
             r = min(legal or cleaned, key=lambda rr: loads[rr.vehicle])
             r.stops.append(cid)
@@ -321,7 +327,7 @@ def _evict_incompatible(
     evicted: list[int] = []
 
     for r in routes:
-        if compatible([by_id[c].product for c in r.stops]):
+        if compatible_load([(by_id[c].product, by_id[c].dest_id) for c in r.stops]):
             continue
 
         keep: list[int] = []
@@ -330,7 +336,10 @@ def _evict_incompatible(
             r.stops, key=lambda c: (-by_id[c].demand, by_id[c].product, c)
         )
         for cid in by_weight:
-            if compatible([by_id[c].product for c in keep] + [by_id[cid].product]):
+            if compatible_load(
+                [(by_id[c].product, by_id[c].dest_id) for c in keep]
+                + [(by_id[cid].product, by_id[cid].dest_id)]
+            ):
                 keep.append(cid)
             else:
                 evicted.append(cid)
@@ -372,8 +381,9 @@ def rebalance_horizon(
                     continue
                 # Relieving an overrun must not create an illegal load: a truck that
                 # gets home on time with ruined cargo is not an improvement.
-                if not compatible(
-                    [by_id[c].product for c in target.stops] + [by_id[cid].product]
+                if not compatible_load(
+                    [(by_id[c].product, by_id[c].dest_id) for c in target.stops]
+                    + [(by_id[cid].product, by_id[cid].dest_id)]
                 ):
                     continue
                 for pos in range(len(target.stops) + 1):
