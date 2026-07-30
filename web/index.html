@@ -244,125 +244,139 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
   border: 1px solid var(--border-hairline) !important;
 }
 
+.side-tabs {
+  display: flex; gap: 2px; padding: 12px; border-bottom: 1px solid var(--border-hairline);
+}
+.side-tab {
+  flex: 1; text-align: center; padding: 8px 10px; border-radius: var(--radius-tight);
+  font-size: 12.5px; font-weight: 600; color: var(--ink-secondary); cursor: pointer;
+  background: transparent; border: none; transition: background 0.2s ease, color 0.2s ease;
+}
+.side-tab[aria-selected="true"] { background: var(--accent-ice-dim); color: var(--accent-ice); }
+.side-tab:hover:not([aria-selected="true"]) { background: var(--bg-glass-hover); color: var(--ink-primary); }
+
+.side-tab-panels { flex: 1; min-height: 0; overflow-y: auto; padding: 18px; }
+.tab-pane { display: none; }
+.tab-pane.active { display: block; }
+
 /* Delivery Order Manifest Cards */
 .dest-card {
-  background: rgba(10, 16, 30, 0.7); border: 1px dashed var(--border-stitch);
-  border-radius: var(--radius-md); margin-bottom: 14px; overflow: hidden;
-  transition: all 0.2s ease;
+  background: var(--bg-glass); border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-soft); margin-bottom: 12px; overflow: hidden;
 }
-.dest-card:hover { border-color: rgba(6, 182, 212, 0.3); background: rgba(14, 22, 42, 0.8); }
 .dest-head {
   display: flex; align-items: center; justify-content: space-between;
-  padding: 12px 16px; background: rgba(255, 255, 255, 0.02);
-  border-bottom: 1px solid rgba(255, 255, 255, 0.04);
+  padding: 12px 14px; border-bottom: 1px solid var(--border-hairline);
 }
 .dest-head input {
-  background: transparent; border: 1px transparent; font-weight: 700; font-size: 14.5px;
-  width: 55%; color: var(--ink-primary); padding: 4px 8px;
+  background: transparent; border: 1px solid transparent; font-weight: 700; font-size: 14px;
+  width: 55%; color: var(--ink-primary); padding: 4px 6px; border-radius: 6px;
 }
 .dest-head input:focus { background: var(--bg-sunk); border-color: var(--border-focus); }
-.dest-coords { font-family: var(--font-mono); font-size: 11.5px; color: var(--ink-muted); }
-.dest-lines { padding: 14px; display: flex; flex-direction: column; gap: 10px; }
-.line-row { display: grid; grid-template-columns: 1.2fr 95px 115px auto; gap: 10px; align-items: center; }
+.dest-coords { font-family: var(--font-mono); font-size: 11px; color: var(--ink-muted); }
+.dest-lines { padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+.line-row { display: grid; grid-template-columns: minmax(0, 1.3fr) 52px minmax(0, 84px) auto; gap: 6px; align-items: center; }
+.line-row select, .line-row input { font-size: 12px; padding: 8px 6px; text-overflow: ellipsis; }
+.line-row .btn-danger { padding: 5px 7px; font-size: 11px; white-space: nowrap; }
 
 /* Product Badges & Chips */
 .chip {
-  display: inline-flex; align-items: center; gap: 8px; padding: 4px 10px; border-radius: 20px;
-  background: rgba(255, 255, 255, 0.04); border: 1px solid var(--border-stitch); font-size: 12px; font-weight: 500;
+  display: inline-flex; align-items: center; gap: 6px; padding: 3px 9px; border-radius: var(--radius-pill);
+  background: var(--bg-glass); border: 1px solid var(--border-hairline); font-size: 11.5px;
 }
-.chip .band { width: 18px; height: 6px; border-radius: 10px; }
-.chip b { font-family: var(--font-mono); font-size: 11px; color: var(--accent-cyan); }
+.chip .band { width: 16px; height: 5px; border-radius: 10px; }
+.chip b { font-family: var(--font-mono); font-size: 10.5px; color: var(--accent-ice); }
 
 /* KPI Telemetry Grid */
-.metrics-grid {
-  display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr));
-  gap: 14px; margin-bottom: 22px;
-}
+.metrics-grid { display: grid; grid-template-columns: repeat(2, 1fr); gap: 10px; margin-bottom: 18px; }
 .metric-card {
-  background: rgba(9, 15, 28, 0.8); border: 1px dashed var(--border-stitch);
-  border-radius: var(--radius-md); padding: 16px; display: flex; flex-direction: column;
-  gap: 4px; transition: transform 0.2s ease, border-color 0.2s ease;
+  padding: 4px 0; display: flex; flex-direction: column; gap: 3px;
+  border-top: 1px solid var(--border-hairline);
 }
-.metric-card:hover { transform: translateY(-2px); border-color: rgba(6, 182, 212, 0.4); }
-.metric-card label { font-size: 10.5px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-muted); font-weight: 700; }
-.metric-card value { font-family: var(--font-mono); font-size: 22px; font-weight: 800; color: var(--ink-primary); }
-.metric-card sub { font-size: 11px; color: var(--ink-secondary); font-style: normal; font-family: var(--font-sans); }
+.metric-card label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.06em; color: var(--ink-muted); font-weight: 700; }
+.metric-card value { font-family: var(--font-mono); font-size: 19px; font-weight: 800; color: var(--ink-primary); }
+.metric-card sub { font-size: 10.5px; color: var(--ink-secondary); font-style: normal; font-family: var(--font-sans); }
 
 /* Signature Temperature Spectrum Ladder */
 .ladder-container {
-  background: rgba(5, 9, 18, 0.9); border-radius: var(--radius-lg);
-  border: 1px dashed var(--border-stitch); padding: 22px; margin-bottom: 22px; position: relative;
+  background: var(--bg-sunk); border-radius: var(--radius-soft);
+  border: 1px solid var(--border-hairline); padding: 16px; margin-bottom: 18px; position: relative;
 }
-.ladder { display: grid; grid-template-columns: 64px minmax(0, 1fr); gap: 0; padding: 10px 0; }
-.scale { position: relative; border-right: 1px dashed var(--border-stitch); }
+.ladder { display: grid; grid-template-columns: 48px minmax(0, 1fr); gap: 0; padding: 10px 0; }
+.scale { position: relative; border-right: 1px solid var(--border-hairline); }
 .scale span {
-  position: absolute; right: 14px; transform: translateY(-50%); font-family: var(--font-mono);
-  font-size: 11px; color: var(--ink-muted); font-weight: 600;
+  position: absolute; right: 10px; transform: translateY(-50%); font-family: var(--font-mono);
+  font-size: 10px; color: var(--ink-muted); font-weight: 600;
 }
-.scale span::after { content: ""; position: absolute; right: -14px; top: 50%; width: 8px; height: 1px; background: var(--border-stitch); }
+.scale span::after { content: ""; position: absolute; right: -10px; top: 50%; width: 8px; height: 1px; background: var(--border-hairline); }
 .rungs { position: relative; }
 .rung {
   position: absolute; left: 0; right: 0; transform: translateY(-50%);
-  display: flex; align-items: center; gap: 12px; padding-left: 18px;
+  display: flex; align-items: center; gap: 8px; padding-left: 14px;
   animation: fadeIn 0.4s ease-out;
 }
-.rung .dot { width: 12px; height: 12px; border-radius: 50%; flex: none; box-shadow: 0 0 12px currentColor; }
-.rung .who { font-family: var(--font-mono); font-size: 13.5px; font-weight: 700; color: var(--ink-primary); }
-.rung .chips { display: flex; gap: 6px; flex-wrap: wrap; }
+.rung .dot { width: 10px; height: 10px; border-radius: 50%; flex: none; box-shadow: 0 0 12px currentColor; }
+.rung .who { font-family: var(--font-mono); font-size: 12px; font-weight: 700; color: var(--ink-primary); }
+.rung .chips { display: flex; gap: 4px; flex-wrap: wrap; }
 
-/* Fleet Truck Cards Grid */
-.trucks-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(320px, 1fr)); gap: 18px; }
+/* Fleet Truck Cards */
+.trucks-grid { display: flex; flex-direction: column; gap: 14px; }
 .truck-card {
-  background: rgba(9, 15, 28, 0.85); border: 1px dashed var(--border-stitch);
-  border-radius: var(--radius-lg); padding: 18px; display: flex; flex-direction: column;
-  gap: 16px; box-shadow: var(--shadow-stitch); animation: slideUp 0.4s ease-out;
+  background: var(--bg-glass); border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-soft); padding: 14px; display: flex; flex-direction: column;
+  gap: 12px; animation: slideUp 0.4s ease-out;
 }
-.truck-head { display: flex; align-items: center; gap: 14px; }
+.truck-head { display: flex; align-items: center; gap: 12px; }
 .truck-temp-badge {
-  width: 48px; height: 48px; border-radius: var(--radius-md); display: flex;
+  width: 40px; height: 40px; border-radius: var(--radius-tight); display: flex;
   align-items: center; justify-content: center; font-family: var(--font-mono);
-  font-size: 17px; font-weight: 800; color: white; box-shadow: 0 4px 16px rgba(0,0,0,0.4);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  font-size: 14px; font-weight: 800; color: var(--bg-graphite);
 }
-.truck-title b { font-size: 15.5px; font-weight: 700; color: var(--ink-primary); display: block; }
-.truck-title span { font-size: 12px; color: var(--ink-secondary); font-family: var(--font-mono); }
+.truck-title b { font-size: 13.5px; font-weight: 700; color: var(--ink-primary); display: block; }
+.truck-title span { font-size: 11px; color: var(--ink-secondary); font-family: var(--font-mono); }
 
-.progress-bar { width: 100%; height: 7px; background: var(--bg-sunk); border-radius: 10px; overflow: hidden; border: 1px solid rgba(255,255,255,0.05); }
-.progress-fill { height: 100%; background: linear-gradient(90deg, var(--accent-cyan), var(--accent-blue)); border-radius: 10px; transition: width 0.6s ease; }
+.progress-bar { width: 100%; height: 6px; background: var(--bg-sunk); border-radius: 10px; overflow: hidden; }
+.progress-fill { height: 100%; background: var(--accent-ice); border-radius: 10px; transition: width 0.6s ease; }
 
-.stop-list { display: flex; flex-direction: column; gap: 8px; }
+.stop-list { display: flex; flex-direction: column; gap: 6px; }
 .stop-item {
-  display: flex; align-items: center; justify-content: space-between; padding: 10px 12px;
-  background: rgba(255, 255, 255, 0.025); border-radius: var(--radius-md); border: 1px solid rgba(255, 255, 255, 0.04);
-  font-size: 12.5px;
+  display: flex; align-items: center; justify-content: space-between; padding: 9px 10px;
+  background: var(--bg-sunk); border-radius: var(--radius-tight);
+  font-size: 12px;
 }
-.stop-time { font-family: var(--font-mono); font-weight: 700; color: var(--accent-cyan); }
+.stop-time { font-family: var(--font-mono); font-weight: 700; color: var(--accent-ice); }
 .stop-time.late { color: var(--accent-rose); }
 .stop-info b { font-weight: 600; color: var(--ink-primary); }
-.stop-info span { font-size: 11px; color: var(--ink-muted); display: block; }
+.stop-info span { font-size: 10.5px; color: var(--ink-muted); display: block; }
 .stop-qual { font-family: var(--font-mono); font-weight: 700; }
 
 /* Disruption Banner */
 .disruption-banner {
-  background: rgba(244, 63, 94, 0.08); border: 1px dashed rgba(244, 63, 94, 0.3);
-  border-radius: var(--radius-lg); padding: 18px; margin-top: 18px;
+  background: rgba(244, 63, 94, 0.06); border: 1px solid rgba(244, 63, 94, 0.25);
+  border-radius: var(--radius-soft); padding: 16px; margin-top: 16px;
 }
-.disruption-banner h4 { color: var(--accent-rose); font-size: 14.5px; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
+.disruption-banner h4 { color: var(--accent-rose); font-size: 13.5px; font-weight: 700; margin-bottom: 10px; display: flex; align-items: center; gap: 8px; }
 
 /* Loading Animations & Scrollbar */
 @keyframes slideUp { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: translateY(0); } }
 @keyframes fadeIn { from { opacity: 0; } to { opacity: 1; } }
 
-.spinner {
-  width: 18px; height: 18px; border: 2px solid rgba(255,255,255,0.3);
-  border-top-color: var(--accent-cyan); border-radius: 50%; animation: spin 0.8s linear infinite;
+.spinner-pulse {
+  width: 16px; height: 16px; border-radius: 50%; background: var(--accent-ice);
+  animation: pulse-ring 1.1s ease-in-out infinite;
 }
-@keyframes spin { to { transform: rotate(360deg); } }
+@keyframes pulse-ring {
+  0%, 100% { transform: scale(0.7); opacity: 0.5; }
+  50% { transform: scale(1); opacity: 1; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .spinner-pulse { animation: none; opacity: 1; transform: scale(1); }
+}
 
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: rgba(255, 255, 255, 0.15); border-radius: 4px; }
-::-webkit-scrollbar-thumb:hover { background: rgba(6, 182, 212, 0.5); }
+::-webkit-scrollbar-thumb { background: var(--border-hairline-strong); border-radius: 4px; }
+::-webkit-scrollbar-thumb:hover { background: var(--accent-ice); }
 </style>
 </head>
 <body>
@@ -413,7 +427,42 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
   </div>
 
   <!-- Side panel: filled in by Task 6 -->
-  <aside class="side-panel" id="side-panel"></aside>
+  <aside class="side-panel" id="side-panel">
+    <div class="side-tabs" role="tablist">
+      <button class="side-tab" data-tab="manifest" aria-selected="true">Manifest</button>
+      <button class="side-tab" data-tab="results" aria-selected="false">Results</button>
+      <button class="side-tab" data-tab="events" aria-selected="false">Events</button>
+    </div>
+    <div class="side-tab-panels">
+      <div class="tab-pane active" data-pane="manifest">
+        <div id="dest-list"></div>
+      </div>
+      <div class="tab-pane" data-pane="results">
+        <div id="busy" data-on="0" style="display:none; align-items:center; gap:8px; font-size:12px; color:var(--accent-ice); margin-bottom:14px;">
+          <div class="spinner-pulse"></div> Annealing BQM Matrix...
+        </div>
+        <div id="results">
+          <div style="text-align:center; padding:32px 12px; color:var(--ink-muted);">
+            <p style="font-size:13px; color:var(--ink-primary); margin-bottom:6px; font-weight:700;">No Active Optimization Run</p>
+            <p style="font-size:12px;">Load a sample shift, then run the optimizer to generate routes.</p>
+          </div>
+        </div>
+      </div>
+      <div class="tab-pane" data-pane="events">
+        <div id="event-panel" class="disruption-banner" hidden>
+          <h4>Simulate Real-Time Operational Disruptions</h4>
+          <div style="display:flex; flex-direction:column; gap:10px;">
+            <select id="event-kind">
+              <option value="traffic">City-Wide Traffic Surge (+60% transit delay)</option>
+              <option value="breakdown">Reefer Truck 1 Compressor Breakdown</option>
+            </select>
+            <button id="event-btn" class="btn-primary" style="margin-top:0;">Trigger Disruption & Re-Plan</button>
+          </div>
+          <div id="event-results" style="margin-top:14px;"></div>
+        </div>
+      </div>
+    </div>
+  </aside>
 </div>
 
 <!-- Config drawer: sits above .console via position:fixed -->
@@ -920,6 +969,16 @@ document.addEventListener('click', e => {
   if (drawer.hidden) return;
   if (drawer.contains(e.target) || e.target.closest('.rail-icon[data-drawer]')) return;
   closeDrawer();
+});
+
+/* Side Panel Tab Wiring */
+function switchTab(name) {
+  document.querySelectorAll('.side-tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
+  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === name));
+}
+document.querySelector('.side-tabs').addEventListener('click', e => {
+  const btn = e.target.closest('.side-tab');
+  if (btn) switchTab(btn.dataset.tab);
 });
 
 (async function start() {
