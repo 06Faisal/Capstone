@@ -668,6 +668,12 @@ function drawRoutes(trucks) {
   });
   const pts = trucks.flatMap(t => (t.path || []).map(p => [p.lat, p.lon]));
   if (pts.length) map.fitBounds(L.latLngBounds(pts).pad(0.15));
+
+  if (!REDUCE_MOTION) {
+    const paths = document.querySelectorAll('.leaflet-overlay-pane path');
+    gsap.set(paths, { opacity: 0 });
+    gsap.to(paths, { opacity: 1, duration: 0.4, stagger: 0.12, delay: 0.3, ease: 'power1.out' });
+  }
 }
 
 /* Sample Shift Data */
@@ -811,7 +817,7 @@ function renderPlan(d) {
   const m = d.metrics;
   $('results').innerHTML = `
     <div class="ladder-container">
-      <h3 style="font-size:12.5px; text-transform:uppercase; letter-spacing:0.1em; color:var(--accent-cyan); margin-bottom:16px; font-weight:700;">Signature Temperature Spectrum Ladder</h3>
+      <h3 style="font-size:12.5px; text-transform:uppercase; letter-spacing:0.1em; color:var(--accent-ice); margin-bottom:16px; font-weight:700;">Signature Temperature Spectrum Ladder</h3>
       <div class="ladder">
         <div class="scale" style="height:${Math.max(140, temps.length * 56)}px">${marks.join('')}</div>
         <div class="rungs" style="height:${Math.max(140, temps.length * 56)}px">${rungs}</div>
@@ -820,18 +826,42 @@ function renderPlan(d) {
     </div>
 
     <div class="metrics-grid">
-      <div class="metric-card"><label>Spoilage Rate</label><value style="color:var(--accent-cyan);">${m.spoilage_rate_pct}%</value><sub>Cargo Quality Loss</sub></div>
+      <div class="metric-card"><label>Spoilage Rate</label><value style="color:var(--accent-ice);">${m.spoilage_rate_pct}%</value><sub>Cargo Quality Loss</sub></div>
       <div class="metric-card"><label>Written Off</label><value style="color:var(--accent-rose);">$${Math.round(m.spoilage_value).toLocaleString()}</value><sub>Economic Loss</sub></div>
       <div class="metric-card"><label>Total Travel Cost</label><value>$${Math.round(m.total_cost).toLocaleString()}</value><sub>Fuel & Ops</sub></div>
       <div class="metric-card"><label>On-Time Delivery</label><value style="color:var(--accent-emerald);">${m.on_time_pct}%</value><sub>Window Success</sub></div>
       <div class="metric-card"><label>Total Transit</label><value>${Math.round(m.distance)}<sub> km</sub></value><sub>Fleet Distance</sub></div>
-      <div class="metric-card"><label>QUBO Time</label><value style="color:var(--accent-purple);">${m.runtime_s}<sub> s</sub></value><sub>Annealer Speed</sub></div>
+      <div class="metric-card"><label>QUBO Time</label><value style="color:var(--accent-violet);">${m.runtime_s}<sub> s</sub></value><sub>Annealer Speed</sub></div>
     </div>
 
     <div class="trucks-grid">${trucks}</div>`;
 
   $('event-panel').hidden = false;
   drawRoutes(d.trucks);
+
+  switchTab('results');
+  animateIn('.ladder-container', { opacity: 0, y: 12 });
+  animateIn('.metric-card', { opacity: 0, y: 10, stagger: 0.05, delay: 0.1 });
+  animateIn('.truck-card', { opacity: 0, y: 16, stagger: 0.08, delay: 0.15 });
+  animateIn('.rung', { opacity: 0, x: -10, stagger: 0.06, delay: 0.2 });
+
+  if (!REDUCE_MOTION) {
+    document.querySelectorAll('.metric-card value').forEach(el => {
+      if (el.children.length > 0) return; // skip values with a nested <sub> unit (e.g. "167<sub> km</sub>") to avoid flattening it
+      const text = el.textContent;
+      const match = text.match(/-?[\d,]+\.?\d*/);
+      if (!match) return;
+      const target = parseFloat(match[0].replace(/,/g, ''));
+      if (Number.isNaN(target)) return;
+      const prefix = text.slice(0, match.index);
+      const suffix = text.slice(match.index + match[0].length);
+      const obj = { v: 0 };
+      gsap.to(obj, {
+        v: target, duration: 0.8, delay: 0.2, ease: 'power2.out',
+        onUpdate: () => { el.textContent = prefix + Math.round(obj.v * 10) / 10 + suffix; }
+      });
+    });
+  }
 }
 
 function renderEvent(d) {
@@ -842,17 +872,24 @@ function renderEvent(d) {
     return `<small style="color:${(diff < 0) === lower ? 'var(--accent-emerald)' : 'var(--accent-rose)'}">${diff > 0 ? '+' : ''}${Math.round(diff).toLocaleString()}</small>`;
   };
   $('event-results').innerHTML = `
-    <div style="padding:14px; border-radius:var(--radius-md); background:rgba(255,255,255,0.03); border:1px dashed var(--border-stitch);">
+    <div style="padding:14px; border-radius:var(--radius-tight); background:rgba(255,255,255,0.03); border:1px solid var(--border-hairline);">
       <h5 style="font-size:13.5px; font-weight:700; color:${a.severity === 'act' ? 'var(--accent-rose)' : 'var(--accent-emerald)'}">
         ${a.severity === 'act' ? '⚠ Re-Planning Recommended' : a.severity === 'watch' ? '👁 Worth Watching' : '✓ Existing Plan Stands'}
       </h5>
       <ul style="font-size:12px; color:var(--ink-secondary); margin:8px 0 12px 18px;">${a.reasons.map(r => `<li>${r}</li>`).join('')}</ul>
       <div style="display:flex; gap:18px; font-family:var(--font-mono); font-size:12px; flex-wrap:wrap;">
-        <div>Spoilage Held: <b>${d.held.spoilage_rate_pct}%</b> → Replanned: <b style="color:var(--accent-cyan);">${d.replanned.spoilage_rate_pct}%</b></div>
+        <div>Spoilage Held: <b>${d.held.spoilage_rate_pct}%</b> → Replanned: <b style="color:var(--accent-ice);">${d.replanned.spoilage_rate_pct}%</b></div>
         <div>Cost Held: <b>$${Math.round(d.held.total_cost)}</b> → Replanned: <b style="color:var(--accent-emerald);">$${Math.round(d.replanned.total_cost)} ${delta('total_cost')}</b></div>
-        <div>Re-planned In: <b style="color:var(--accent-purple);">${d.replan_s} s</b></div>
+        <div>Re-planned In: <b style="color:var(--accent-violet);">${d.replan_s} s</b></div>
       </div>
     </div>`;
+
+  animateIn('#event-results > div', { opacity: 0, y: 10 });
+  if (!REDUCE_MOTION) {
+    document.querySelectorAll('#event-results small').forEach(el => {
+      gsap.from(el, { opacity: 0, duration: 0.4, delay: 0.3 });
+    });
+  }
 
   if (d.committed) {
     renderPlan(d);
@@ -943,7 +980,7 @@ $('plan-btn').onclick = async () => {
 $('event-btn').onclick = async () => {
   if (!S.session) return;
   $('event-btn').disabled = true;
-  $('event-results').innerHTML = '<div style="font-size:12px; color:var(--accent-cyan);">Evaluating disruption telemetry...</div>';
+  $('event-results').innerHTML = '<div style="font-size:12px; color:var(--accent-ice);">Evaluating disruption telemetry...</div>';
   try {
     renderEvent(await api(`/api/plan/${S.session}/event`, { kind: $('event-kind').value, seed: Math.floor(Math.random() * 900) }));
   } catch (err) {
@@ -956,7 +993,6 @@ $('event-btn').onclick = async () => {
 function openDrawer(name) {
   const drawer = $('config-drawer');
   const wasHidden = drawer.hidden;
-  drawer.hidden = false;
   drawer.querySelectorAll('.drawer-section').forEach(s => {
     s.classList.toggle('active', s.dataset.section === name);
   });
@@ -964,12 +1000,19 @@ function openDrawer(name) {
     b.setAttribute('aria-pressed', String(b.dataset.drawer === name));
   });
   drawer.dataset.open = name;
+  if (wasHidden) {
+    drawer.hidden = false;
+    if (REDUCE_MOTION) { gsap.set(drawer, { x: 0, opacity: 1 }); }
+    else { gsap.fromTo(drawer, { x: -24, opacity: 0 }, { x: 0, opacity: 1, duration: 0.35, ease: 'power2.out' }); }
+  }
   return wasHidden;
 }
 function closeDrawer() {
-  $('config-drawer').hidden = true;
-  $('config-drawer').dataset.open = '';
+  const drawer = $('config-drawer');
+  drawer.dataset.open = '';
   $('icon-rail').querySelectorAll('.rail-icon[data-drawer]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+  if (REDUCE_MOTION) { drawer.hidden = true; return; }
+  gsap.to(drawer, { x: -24, opacity: 0, duration: 0.25, ease: 'power1.in', onComplete: () => { drawer.hidden = true; } });
 }
 $('icon-rail').addEventListener('click', e => {
   const btn = e.target.closest('.rail-icon[data-drawer]');
@@ -988,7 +1031,15 @@ document.addEventListener('click', e => {
 /* Side Panel Tab Wiring */
 function switchTab(name) {
   document.querySelectorAll('.side-tab').forEach(t => t.setAttribute('aria-selected', String(t.dataset.tab === name)));
-  document.querySelectorAll('.tab-pane').forEach(p => p.classList.toggle('active', p.dataset.pane === name));
+  const panes = document.querySelectorAll('.tab-pane');
+  panes.forEach(p => {
+    if (p.dataset.pane === name) {
+      p.classList.add('active');
+      if (!REDUCE_MOTION) gsap.fromTo(p, { opacity: 0 }, { opacity: 1, duration: 0.25 });
+    } else {
+      p.classList.remove('active');
+    }
+  });
 }
 document.querySelector('.side-tabs').addEventListener('click', e => {
   const btn = e.target.closest('.side-tab');
