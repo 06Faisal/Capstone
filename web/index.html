@@ -148,155 +148,88 @@ button.btn-ghost {
 button.btn-ghost:hover { background: var(--bg-glass-hover); border-color: var(--border-hairline-strong); }
 button.btn-ghost:active { transform: scale(0.98); }
 
-.brand { display: flex; align-items: center; gap: 14px; }
-.brand-icon {
-  width: 40px; height: 40px; border-radius: var(--radius-md);
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
+.rail-icon {
+  width: 36px; height: 36px; border-radius: var(--radius-tight);
+  background: var(--bg-glass); border: 1px solid transparent;
   display: flex; align-items: center; justify-content: center;
-  box-shadow: 0 0 20px var(--glow-cyan);
-  border: 1px solid rgba(255, 255, 255, 0.2);
+  cursor: pointer; color: var(--ink-secondary);
+  transition: background 0.2s ease, color 0.2s ease, transform 0.15s ease;
 }
-.brand-icon svg { width: 22px; height: 22px; fill: white; }
-.brand-titles h1 {
-  font-size: 19px; font-weight: 800; letter-spacing: -0.03em;
-  background: linear-gradient(to right, #FFFFFF, #CBD5E1);
-  -webkit-background-clip: text; -webkit-text-fill-color: transparent;
-  display: flex; align-items: center; gap: 8px;
+.rail-icon:hover { background: var(--bg-glass-hover); color: var(--ink-primary); }
+.rail-icon:active { transform: scale(0.94); }
+.rail-icon[aria-pressed="true"] {
+  background: var(--accent-ice-dim); border-color: rgba(125, 216, 232, 0.3); color: var(--accent-ice);
 }
-.brand-titles span {
-  font-size: 11px; font-family: var(--font-mono); color: var(--accent-cyan);
-  background: rgba(6, 182, 212, 0.12); padding: 2px 8px; border-radius: 12px;
-  border: 1px dashed var(--border-stitch-cyan); font-weight: 600;
-}
+.rail-icon.rail-run { margin-top: auto; margin-bottom: 20px; background: var(--accent-ice); color: var(--bg-graphite); }
+.rail-icon.rail-run:hover { filter: brightness(1.1); }
 
-.topbar-stats { display: flex; align-items: center; gap: 24px; }
-.stat-pill { display: flex; flex-direction: column; align-items: flex-end; }
-.stat-pill label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.1em; color: var(--ink-muted); font-weight: 700; }
-.stat-pill value { font-family: var(--font-mono); font-size: 15px; font-weight: 700; color: var(--ink-primary); }
-
-.status-badge {
-  display: flex; align-items: center; gap: 8px; padding: 6px 14px; border-radius: 20px;
-  background: rgba(16, 185, 129, 0.1); border: 1px solid rgba(16, 185, 129, 0.25);
-  font-size: 12px; color: var(--accent-emerald); font-weight: 600;
+.config-drawer {
+  position: fixed; top: 64px; left: 64px; bottom: 0; width: 340px;
+  background: var(--bg-drawer); backdrop-filter: blur(24px);
+  border-right: 1px solid var(--border-hairline-strong);
+  box-shadow: var(--shadow-panel);
+  padding: 20px; overflow-y: auto; z-index: 80;
 }
-.status-dot {
-  width: 8px; height: 8px; border-radius: 50%; background: var(--accent-emerald);
-  box-shadow: 0 0 10px var(--accent-emerald); animation: blink 2s infinite;
+.config-drawer[hidden] { display: none; }
+.drawer-section { display: none; }
+.drawer-section.active { display: block; }
+.drawer-title {
+  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.08em;
+  color: var(--accent-ice); margin-bottom: 16px;
 }
-@keyframes blink { 0%, 100% { opacity: 1; } 50% { opacity: 0.35; } }
-
-/* Sidebar Control Rail */
-.rail {
-  background: rgba(8, 13, 23, 0.8); backdrop-filter: blur(20px);
-  border-right: 1px dashed var(--border-stitch); overflow-y: auto; padding: 20px;
-  display: flex; flex-direction: column; gap: 20px;
-}
-
-.stitch-card {
-  position: relative;
-  background: var(--bg-card);
-  border: 1px dashed var(--border-stitch);
-  border-radius: var(--radius-lg);
-  padding: 16px;
-  box-shadow: var(--shadow-stitch);
-  transition: all 0.3s ease;
-}
-.stitch-card:hover {
-  border-color: rgba(6, 182, 212, 0.3);
-}
-
-.section-title {
-  font-size: 11px; font-weight: 700; text-transform: uppercase; letter-spacing: 0.1em;
-  color: var(--accent-cyan); margin-bottom: 14px; display: flex; align-items: center; gap: 8px;
-}
-.section-title svg { color: var(--accent-cyan); }
-
-.field { margin-bottom: 12px; }
+.field { margin-bottom: 14px; }
 .field:last-child { margin-bottom: 0; }
 .field label { display: block; font-size: 12px; font-weight: 600; color: var(--ink-secondary); margin-bottom: 6px; }
-
 input, select {
-  width: 100%; background: var(--bg-sunk); border: 1px solid var(--border-stitch);
-  border-radius: var(--radius-md); padding: 9px 12px; color: var(--ink-primary);
-  font-family: var(--font-sans); font-size: 13px; transition: all 0.2s ease;
+  width: 100%; background: var(--bg-sunk); border: 1px solid var(--border-hairline);
+  border-radius: var(--radius-tight); padding: 9px 12px; color: var(--ink-primary);
+  font-family: var(--font-sans); font-size: 13px; transition: border-color 0.2s ease, box-shadow 0.2s ease;
 }
-input:focus, select:focus {
-  border-color: var(--accent-cyan); outline: none;
-  box-shadow: 0 0 12px var(--glow-cyan); background: rgba(10, 18, 34, 0.95);
-}
+input:focus, select:focus { border-color: var(--accent-ice); outline: none; box-shadow: 0 0 0 3px var(--glow-ice); }
 input[type=number] { font-family: var(--font-mono); }
-
 .grid-2 { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
-.grid-3 { display: grid; grid-template-columns: 1fr 1fr 1fr; gap: 8px; }
 
-/* Stitch Segmented Control */
 .segmented {
   display: flex; background: var(--bg-sunk); padding: 3px;
-  border-radius: var(--radius-md); border: 1px solid var(--border-stitch);
+  border-radius: var(--radius-tight); border: 1px solid var(--border-hairline);
 }
 .segmented button {
-  flex: 1; border: none; background: transparent; padding: 7px 10px; border-radius: var(--radius-sm);
+  flex: 1; border: none; background: transparent; padding: 7px 10px; border-radius: 6px;
   color: var(--ink-secondary); font-size: 12px; font-weight: 600; cursor: pointer; transition: all 0.2s ease;
 }
-.segmented button[aria-pressed="true"] {
-  background: linear-gradient(135deg, var(--accent-cyan), var(--accent-blue));
-  color: white; font-weight: 700; box-shadow: 0 2px 10px var(--glow-cyan);
-}
-.segmented button:hover:not([aria-pressed="true"]) {
-  color: var(--ink-primary); background: rgba(255, 255, 255, 0.05);
-}
+.segmented button[aria-pressed="true"] { background: var(--accent-ice); color: var(--bg-graphite); font-weight: 700; }
+.segmented button:hover:not([aria-pressed="true"]) { color: var(--ink-primary); background: var(--bg-glass-hover); }
 
-/* Primary Action Buttons */
 button.btn-primary {
-  width: 100%; padding: 14px 20px; border: 1px solid rgba(6, 182, 212, 0.4);
-  border-radius: var(--radius-md);
-  background: linear-gradient(135deg, rgba(6, 182, 212, 0.95), rgba(59, 130, 246, 0.95));
-  color: white; font-weight: 700; font-size: 14px; cursor: pointer;
-  box-shadow: 0 4px 20px var(--glow-cyan); transition: all 0.25s ease;
-  display: flex; align-items: center; justify-content: center; gap: 10px;
+  width: 100%; padding: 13px 20px; border: none; border-radius: var(--radius-pill);
+  background: var(--accent-ice); color: var(--bg-graphite); font-weight: 700; font-size: 14px; cursor: pointer;
+  box-shadow: 0 4px 20px var(--glow-ice); transition: transform 0.2s ease, filter 0.2s ease;
+  display: flex; align-items: center; justify-content: center; gap: 10px; margin-top: 18px;
 }
-button.btn-primary:hover:not(:disabled) {
-  transform: translateY(-2px); box-shadow: 0 8px 30px var(--glow-cyan); filter: brightness(1.1);
-}
+button.btn-primary:hover:not(:disabled) { transform: translateY(-1px); filter: brightness(1.08); }
 button.btn-primary:active:not(:disabled) { transform: translateY(0); }
 button.btn-primary:disabled { opacity: 0.5; cursor: not-allowed; }
 
+.warning-box {
+  display: flex; gap: 10px; padding: 12px 14px; background: rgba(245, 158, 11, 0.1);
+  border: 1px solid rgba(245, 158, 11, 0.3); border-radius: var(--radius-tight);
+  font-size: 12px; color: var(--accent-amber); margin-top: 10px;
+}
+
 button.btn-secondary {
-  padding: 8px 14px; border: 1px dashed var(--border-stitch); border-radius: var(--radius-md);
-  background: rgba(255, 255, 255, 0.04); color: var(--ink-primary); font-weight: 600; font-size: 12.5px;
-  cursor: pointer; transition: all 0.2s ease; display: inline-flex; align-items: center; gap: 6px;
+  padding: 7px 13px; border: 1px solid var(--border-hairline); border-radius: var(--radius-tight);
+  background: var(--bg-glass); color: var(--ink-primary); font-weight: 600; font-size: 12.5px;
+  cursor: pointer; transition: background 0.2s ease, border-color 0.2s ease;
+  display: inline-flex; align-items: center; gap: 6px;
 }
-button.btn-secondary:hover {
-  background: rgba(255, 255, 255, 0.09); border-color: rgba(255, 255, 255, 0.25); color: white;
-}
+button.btn-secondary:hover { background: var(--bg-glass-hover); border-color: var(--border-hairline-strong); }
 
 button.btn-danger {
-  padding: 5px 10px; border: 1px solid rgba(244, 63, 94, 0.3); border-radius: var(--radius-sm);
-  background: rgba(244, 63, 94, 0.12); color: var(--accent-rose); font-size: 12px; font-weight: 600;
-  cursor: pointer; transition: all 0.2s ease;
+  padding: 5px 9px; border: 1px solid rgba(244, 63, 94, 0.3); border-radius: var(--radius-tight);
+  background: rgba(244, 63, 94, 0.1); color: var(--accent-rose); font-size: 11.5px; font-weight: 600;
+  cursor: pointer; transition: background 0.2s ease;
 }
-button.btn-danger:hover { background: rgba(244, 63, 94, 0.25); border-color: var(--accent-rose); }
-
-/* Main Workbench View */
-.work { overflow-y: auto; padding: 22px; display: flex; flex-direction: column; gap: 22px; }
-
-/* Panel Containers */
-.panel {
-  background: var(--bg-card); backdrop-filter: blur(20px);
-  border: 1px dashed var(--border-stitch); border-radius: var(--radius-lg);
-  box-shadow: var(--shadow-stitch); overflow: hidden; transition: border-color 0.3s ease;
-}
-.panel:hover { border-color: rgba(255, 255, 255, 0.18); }
-.panel-header {
-  padding: 16px 22px; border-bottom: 1px dashed var(--border-stitch);
-  display: flex; align-items: center; justify-content: space-between;
-  background: var(--bg-panel-head);
-}
-.panel-header h2 {
-  font-size: 15px; font-weight: 700; color: var(--ink-primary);
-  display: flex; align-items: center; gap: 8px;
-}
-.panel-body { padding: 22px; }
+button.btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
 
 /* Leaflet Map */
 #map { height: 400px; width: 100%; border-radius: var(--radius-lg) var(--radius-lg) 0 0; background: var(--bg-sunk); }
@@ -336,12 +269,6 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.25); border-color: var
 }
 .chip .band { width: 18px; height: 6px; border-radius: 10px; }
 .chip b { font-family: var(--font-mono); font-size: 11px; color: var(--accent-cyan); }
-
-.warning-box {
-  display: flex; gap: 10px; padding: 12px 14px; background: rgba(245, 158, 11, 0.1);
-  border: 1px dashed rgba(245, 158, 11, 0.4); border-radius: var(--radius-md);
-  font-size: 12px; color: var(--accent-amber); margin-top: 10px;
-}
 
 /* KPI Telemetry Grid */
 .metrics-grid {
@@ -461,8 +388,21 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.25); border-color: var
     </div>
   </header>
 
-  <!-- Icon rail: filled in by Task 4 -->
-  <nav class="icon-rail" id="icon-rail"></nav>
+  <!-- Icon rail -->
+  <nav class="icon-rail" id="icon-rail">
+    <div class="rail-icon" data-drawer="environment" title="Depot & Environment" aria-pressed="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M12 2v20M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H6"/></svg>
+    </div>
+    <div class="rail-icon" data-drawer="fleet" title="Reefer Fleet" aria-pressed="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><rect x="1" y="3" width="15" height="13"/><polygon points="16 8 20 8 23 11 23 16 16 16 16 8"/><circle cx="5.5" cy="18.5" r="2.5"/><circle cx="18.5" cy="18.5" r="2.5"/></svg>
+    </div>
+    <div class="rail-icon" data-drawer="policy" title="QUBO Policy" aria-pressed="false">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="M13 2L3 14h9l-1 8 10-12h-9l1-8z"/></svg>
+    </div>
+    <div class="rail-icon rail-run" id="plan-btn" title="Run QUBO Optimization">
+      <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5"><polygon points="5 3 19 12 5 21 5 3"/></svg>
+    </div>
+  </nav>
 
   <!-- Map hero -->
   <div class="map-hero">
@@ -473,8 +413,73 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.25); border-color: var
   <aside class="side-panel" id="side-panel"></aside>
 </div>
 
-<!-- Config drawer: filled in by Task 4, sits above .console via position:fixed -->
-<div id="config-drawer" class="config-drawer" hidden></div>
+<!-- Config drawer: sits above .console via position:fixed -->
+<div id="config-drawer" class="config-drawer" hidden>
+  <div class="drawer-section" data-section="environment">
+    <div class="drawer-title">Depot & Environment</div>
+    <div class="field"><label>Depot Hub Name</label><input id="depot-name" value="Al Quoz Cold Hub"></div>
+    <div class="field">
+      <label>Location & Ambient Profile</label>
+      <select id="city">
+        <option value="dubai" selected>Dubai (Hot Summer Baseline)</option>
+        <option value="rotterdam">Rotterdam (Chilled Coastal)</option>
+        <option value="singapore">Singapore (Tropical Humid)</option>
+      </select>
+    </div>
+    <div class="grid-2 field">
+      <div><label>Shift Start (H)</label><input id="start" type="number" value="6" min="0" max="23"></div>
+      <div><label>Shift Hours</label><input id="hours" type="number" value="10" min="1" max="24"></div>
+    </div>
+    <div class="field">
+      <label>Weather Data Feed</label>
+      <select id="weather-mode">
+        <option value="live" selected>Live Forecast API</option>
+        <option value="manual">Manual Setpoint Override</option>
+      </select>
+    </div>
+    <div class="field" id="high-field" hidden>
+      <label>Peak Ambient Temp (°C)</label>
+      <input id="high" type="number" value="42">
+    </div>
+  </div>
+
+  <div class="drawer-section" data-section="fleet">
+    <div class="drawer-title">Reefer Fleet Configuration</div>
+    <div class="grid-2 field">
+      <div><label>Reefer Trucks</label><input id="trucks" type="number" value="3" min="1" max="10"></div>
+      <div><label>Pallets / Truck</label><input id="pallets" type="number" value="180" min="10" max="500"></div>
+    </div>
+    <div class="field"><label>Avg Transit Speed (km/h)</label><input id="speed" type="number" value="34" min="10" max="120"></div>
+  </div>
+
+  <div class="drawer-section" data-section="policy">
+    <div class="drawer-title">QUBO Optimization Policy</div>
+    <div class="field">
+      <label>Objective Weighting</label>
+      <div class="segmented" id="policy">
+        <button data-v="cost">Cost Only</button>
+        <button data-v="balanced" aria-pressed="true">Balanced</button>
+        <button data-v="freshness">Freshness</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Annealing Precision</label>
+      <div class="segmented" id="effort">
+        <button data-v="quick">Quick</button>
+        <button data-v="standard" aria-pressed="true">Standard</button>
+        <button data-v="thorough">Deep</button>
+      </div>
+    </div>
+    <div class="field">
+      <label>Optimization Engine</label>
+      <select id="solver">
+        <option value="qubo" selected>Quantum-Inspired Annealer (Neal BQM)</option>
+        <option value="ortools-spoilage">OR-Tools VRPTW (Spoilage-Aware)</option>
+        <option value="ortools-cost">OR-Tools VRPTW (Distance-Only)</option>
+      </select>
+    </div>
+  </div>
+</div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
 <script>
@@ -880,6 +885,39 @@ $('event-btn').onclick = async () => {
   }
   $('event-btn').disabled = false;
 };
+
+/* Icon Rail Drawer Wiring */
+function openDrawer(name) {
+  const drawer = $('config-drawer');
+  const wasHidden = drawer.hidden;
+  drawer.hidden = false;
+  drawer.querySelectorAll('.drawer-section').forEach(s => {
+    s.classList.toggle('active', s.dataset.section === name);
+  });
+  $('icon-rail').querySelectorAll('.rail-icon[data-drawer]').forEach(b => {
+    b.setAttribute('aria-pressed', String(b.dataset.drawer === name));
+  });
+  drawer.dataset.open = name;
+  return wasHidden;
+}
+function closeDrawer() {
+  $('config-drawer').hidden = true;
+  $('config-drawer').dataset.open = '';
+  $('icon-rail').querySelectorAll('.rail-icon[data-drawer]').forEach(b => b.setAttribute('aria-pressed', 'false'));
+}
+$('icon-rail').addEventListener('click', e => {
+  const btn = e.target.closest('.rail-icon[data-drawer]');
+  if (!btn) return;
+  const name = btn.dataset.drawer;
+  if ($('config-drawer').dataset.open === name) { closeDrawer(); return; }
+  openDrawer(name);
+});
+document.addEventListener('click', e => {
+  const drawer = $('config-drawer');
+  if (drawer.hidden) return;
+  if (drawer.contains(e.target) || e.target.closest('.rail-icon[data-drawer]')) return;
+  closeDrawer();
+});
 
 (async function start() {
   const cat = await api('/api/catalogue', null, 'GET');
