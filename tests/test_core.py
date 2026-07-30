@@ -398,6 +398,23 @@ def test_compatible_load_allows_mixed_bands_at_one_destination():
     assert compatible_load([("bananas", "destA"), ("dairy", "destA")])
 
 
+def test_hours_until_floor_agrees_with_quality_at_constant_temp():
+    hours = hours_until_floor("dairy", 13.0, floor=0.85)
+    assert hours is not None
+    q = quality_at_constant_temp("dairy", 13.0, hours)
+    assert abs(q - 0.85) < 1e-6
+
+
+def test_hours_until_floor_zero_when_budget_already_spent():
+    hours = hours_until_floor("pharma", 5.0, floor=0.0, age_at_load_h=100000.0)
+    assert hours == 0.0
+
+
+def test_hours_until_floor_zero_when_already_past_floor_at_load():
+    hours = hours_until_floor("berries", 20.0, floor=0.99, age_at_load_h=1000.0)
+    assert hours == 0.0
+
+
 def test_cold_damages_products_below_their_band():
     """Cold is not simply slower spoilage -- that mistake makes the coldest truck
     look safest, which is the error the chilling term exists to prevent."""
