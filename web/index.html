@@ -472,11 +472,13 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
     <div class="field"><label>Depot Hub Name</label><input id="depot-name" value="Al Quoz Cold Hub"></div>
     <div class="field">
       <label>Location & Ambient Profile</label>
-      <select id="city">
-        <option value="dubai" selected>Dubai (Hot Summer Baseline)</option>
-        <option value="rotterdam">Rotterdam (Chilled Coastal)</option>
-        <option value="singapore">Singapore (Tropical Humid)</option>
-      </select>
+      <input id="city" list="city-options" value="Mumbai" placeholder="Type a city...">
+      <datalist id="city-options"></datalist>
+      <div id="city-status" style="font-size:11px; color:var(--ink-muted); margin-top:4px;"></div>
+    </div>
+    <div class="grid-2 field" id="manual-latlon" hidden>
+      <div><label>Latitude</label><input id="manual-lat" type="number" step="0.0001" min="-90" max="90"></div>
+      <div><label>Longitude</label><input id="manual-lon" type="number" step="0.0001" min="-180" max="180"></div>
     </div>
     <div class="grid-2 field">
       <div><label>Shift Start (H)</label><input id="start" type="number" value="6" min="0" max="23"></div>
@@ -539,11 +541,32 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
 /* ---------------------------------------------------------------------------
    Coldline Quantum — Client Logic & State Wiring
    --------------------------------------------------------------------------- */
-const CITIES = {
-  dubai:     { lat: 25.2048, lon: 55.2708, label: 'Dubai' },
-  rotterdam: { lat: 51.9244, lon: 4.4777,  label: 'Rotterdam' },
-  singapore: { lat: 1.3521,  lon: 103.8198, label: 'Singapore' },
-};
+const INDIAN_CITIES = [
+  ['Mumbai', 19.0760, 72.8777], ['Delhi', 28.7041, 77.1025], ['Bengaluru', 12.9716, 77.5946],
+  ['Chennai', 13.0827, 80.2707], ['Kolkata', 22.5726, 88.3639], ['Hyderabad', 17.3850, 78.4867],
+  ['Pune', 18.5204, 73.8567], ['Ahmedabad', 23.0225, 72.5714], ['Jaipur', 26.9124, 75.7873],
+  ['Lucknow', 26.8467, 80.9462], ['Surat', 21.1702, 72.8311], ['Kanpur', 26.4499, 80.3319],
+  ['Nagpur', 21.1458, 79.0882], ['Indore', 22.7196, 75.8577], ['Thane', 19.2183, 72.9781],
+  ['Bhopal', 23.2599, 77.4126], ['Visakhapatnam', 17.6868, 83.2185], ['Patna', 25.5941, 85.1376],
+  ['Vadodara', 22.3072, 73.1812], ['Ghaziabad', 28.6692, 77.4538], ['Ludhiana', 30.9010, 75.8573],
+  ['Agra', 27.1767, 78.0081], ['Nashik', 19.9975, 73.7898], ['Faridabad', 28.4089, 77.3178],
+  ['Meerut', 28.9845, 77.7064], ['Rajkot', 22.3039, 70.8022], ['Varanasi', 25.3176, 82.9739],
+  ['Srinagar', 34.0837, 74.7973], ['Amritsar', 31.6340, 74.8723], ['Navi Mumbai', 19.0330, 73.0297],
+  ['Prayagraj', 25.4358, 81.8463], ['Ranchi', 23.3441, 85.3096], ['Howrah', 22.5958, 88.2636],
+  ['Coimbatore', 11.0168, 76.9558], ['Jabalpur', 23.1815, 79.9864], ['Gwalior', 26.2183, 78.1828],
+  ['Vijayawada', 16.5062, 80.6480], ['Jodhpur', 26.2389, 73.0243], ['Madurai', 9.9252, 78.1198],
+  ['Raipur', 21.2514, 81.6296], ['Kota', 25.2138, 75.8648], ['Guwahati', 26.1445, 91.7362],
+  ['Chandigarh', 30.7333, 76.7794], ['Thiruvananthapuram', 8.5241, 76.9366], ['Mysuru', 12.2958, 76.6394],
+].map(([name, lat, lon]) => ({ name, lat, lon }));
+
+const OTHER_CITIES = [
+  { name: 'Rotterdam', lat: 51.9244, lon: 4.4777 },
+  { name: 'Singapore', lat: 1.3521, lon: 103.8198 },
+];
+
+const CITY_INDEX = new Map(
+  [...INDIAN_CITIES, ...OTHER_CITIES].map(c => [c.name.toLowerCase(), c])
+);
 
 const TRUCK_COLORS = ['#06B6D4', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899'];
 
@@ -562,7 +585,8 @@ function animateIn(targets, vars) {
 
 const S = {
   dests: [], seq: 1, catalogue: [], compatible: {},
-  policy: 'balanced', effort: 'standard', session: null, plan: null, custom: []
+  policy: 'balanced', effort: 'standard', session: null, plan: null, custom: [],
+  depot: { lat: 19.0760, lon: 72.8777 }
 };
 
 function $(id) { return document.getElementById(id); }
@@ -608,8 +632,13 @@ async function api(path, data = null, method = 'POST') {
 /* Map Setup with CartoDB DarkMatter Tiles */
 let map, depotMarker, destMarkers = [], routeLayer;
 function depotLatLon() {
-  const c = CITIES[$('city').value] || CITIES.dubai;
-  return [c.lat, c.lon];
+  return [S.depot.lat, S.depot.lon];
+}
+
+function populateCityDatalist() {
+  const list = $('city-options');
+  list.innerHTML = [...INDIAN_CITIES, ...OTHER_CITIES]
+    .map(c => `<option value="${c.name}">`).join('');
 }
 
 function initMap() {
@@ -910,8 +939,53 @@ function wireChoice(id, key) {
 wireChoice('policy', 'policy'); wireChoice('effort', 'effort');
 
 $('weather-mode').onchange = e => { $('high-field').hidden = e.target.value !== 'manual'; };
-$('city').onchange = () => { const [la, lo] = depotLatLon(); map.setView([la, lo], 11); drawPins(); };
+function resolveCityInput() {
+  const typed = $('city').value.trim();
+  const hit = CITY_INDEX.get(typed.toLowerCase());
+  if (hit) {
+    S.depot = { lat: hit.lat, lon: hit.lon };
+    $('city-status').textContent = '';
+    $('manual-latlon').hidden = true;
+    map.setView([hit.lat, hit.lon], 11);
+    drawPins();
+    return true;
+  }
+  return false;
+}
+
+async function resolveCityInputWithGeocode() {
+  if (resolveCityInput()) return;
+  const typed = $('city').value.trim();
+  if (!typed) return;
+  $('city-status').textContent = 'Looking up...';
+  try {
+    const hit = await api(`/api/geocode?q=${encodeURIComponent(typed)}`, null, 'GET');
+    S.depot = { lat: hit.lat, lon: hit.lon };
+    CITY_INDEX.set(typed.toLowerCase(), { name: typed, lat: hit.lat, lon: hit.lon });
+    const opt = document.createElement('option');
+    opt.value = typed;
+    $('city-options').appendChild(opt);
+    $('city-status').textContent = `Found: ${hit.display_name} (${hit.source})`;
+    $('manual-latlon').hidden = true;
+    map.setView([hit.lat, hit.lon], 11);
+    drawPins();
+  } catch (err) {
+    $('city-status').textContent = `Could not find "${typed}" -- enter coordinates manually below.`;
+    $('manual-latlon').hidden = false;
+  }
+}
+$('city').addEventListener('change', resolveCityInputWithGeocode);
 $('depot-name').oninput = drawPins;
+
+function manualLatLonInput() {
+  const lat = +$('manual-lat').value, lon = +$('manual-lon').value;
+  if (Number.isNaN(lat) || Number.isNaN(lon)) return;
+  S.depot = { lat, lon };
+  map.setView([lat, lon], 11);
+  drawPins();
+}
+$('manual-lat').addEventListener('input', manualLatLonInput);
+$('manual-lon').addEventListener('input', manualLatLonInput);
 
 $('dest-list').addEventListener('input', e => {
   const t = e.target, di = +t.dataset.d;
@@ -1050,6 +1124,7 @@ document.querySelector('.side-tabs').addEventListener('click', e => {
 (async function start() {
   const cat = await api('/api/catalogue', null, 'GET');
   S.catalogue = cat.products; S.compatible = cat.compatible;
+  populateCityDatalist();
   initMap(); renderDests();
   animateIn('.brand, .kpi-strip .kpi, .status-pill', { opacity: 0, y: -8, stagger: 0.06 });
   animateIn('.rail-icon', { opacity: 0, x: -8, stagger: 0.05, delay: 0.1 });
