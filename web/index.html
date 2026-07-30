@@ -116,6 +116,38 @@ html, body {
   min-height: 0;
 }
 
+.brand { display: flex; align-items: center; gap: 12px; }
+.brand-mark {
+  width: 32px; height: 32px; border-radius: var(--radius-tight);
+  background: var(--accent-ice);
+  display: flex; align-items: center; justify-content: center;
+}
+.brand-mark svg { width: 18px; height: 18px; fill: var(--bg-graphite); }
+.brand h1 { font-size: 16px; font-weight: 700; letter-spacing: -0.01em; }
+
+.kpi-strip { display: flex; align-items: center; gap: 28px; }
+.kpi-strip .kpi { display: flex; flex-direction: column; align-items: flex-end; gap: 2px; }
+.kpi-strip .kpi label { font-size: 10px; text-transform: uppercase; letter-spacing: 0.08em; color: var(--ink-muted); font-weight: 700; }
+.kpi-strip .kpi value { font-family: var(--font-mono); font-size: 15px; font-weight: 700; }
+
+.header-actions { display: flex; align-items: center; gap: 12px; }
+
+.status-pill {
+  display: flex; align-items: center; gap: 8px; padding: 6px 14px;
+  border-radius: var(--radius-pill); background: var(--accent-ice-dim);
+  border: 1px solid rgba(125, 216, 232, 0.28);
+  font-size: 12px; color: var(--accent-ice); font-weight: 600;
+}
+.status-dot { width: 7px; height: 7px; border-radius: 50%; background: var(--accent-ice); }
+
+button.btn-ghost {
+  padding: 7px 13px; border: 1px solid var(--border-hairline); border-radius: var(--radius-tight);
+  background: var(--bg-glass); color: var(--ink-primary); font-weight: 600; font-size: 12.5px;
+  cursor: pointer; transition: background 0.2s ease, border-color 0.2s ease, transform 0.15s ease;
+}
+button.btn-ghost:hover { background: var(--bg-glass-hover); border-color: var(--border-hairline-strong); }
+button.btn-ghost:active { transform: scale(0.98); }
+
 .brand { display: flex; align-items: center; gap: 14px; }
 .brand-icon {
   width: 40px; height: 40px; border-radius: var(--radius-md);
@@ -406,8 +438,28 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.25); border-color: var
 <body>
 
 <div class="console">
-  <!-- Header: filled in by Task 3 -->
-  <header class="console-header" id="console-header"></header>
+  <!-- Header -->
+  <header class="console-header" id="console-header">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 24 24"><path d="M12 2L2 7l10 5 10-5-10-5zM2 17l10 5 10-5M2 12l10 5 10-5"/></svg>
+      </div>
+      <h1>Coldline Quantum</h1>
+    </div>
+
+    <div class="kpi-strip">
+      <div class="kpi"><label>Lines</label><value id="s-lines">0</value></div>
+      <div class="kpi"><label>Pallets</label><value id="s-pallets">0</value></div>
+      <div class="kpi"><label>Cargo Value</label><value id="s-value">$0</value></div>
+      <span id="s-weather" hidden>--°C</span>
+    </div>
+
+    <div class="header-actions">
+      <button id="load-sample" class="btn-ghost">Load Sample Shift</button>
+      <button id="clear-all" class="btn-ghost">Clear All</button>
+      <div class="status-pill"><div class="status-dot"></div><span>Live</span></div>
+    </div>
+  </header>
 
   <!-- Icon rail: filled in by Task 4 -->
   <nav class="icon-rail" id="icon-rail"></nav>
