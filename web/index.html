@@ -742,8 +742,8 @@ function renderDests() {
 
     const groups = splitByTemperature(d.lines.map(l => l.product));
     const warn = groups.length > 1 ? `<div class="warning-box">
-        <b>${groups.length} Separate Compartments / Reefer Trucks Required:</b>
-        <span>Incompatible thermal bands (${groups.map(g => g.keys.map(k => title(prod(k).label)).join(' + ')).join(' vs ')}). QUBO solver enforces separate truck dispatch.</span>
+        <b>Mixed Thermal Bands At This Stop:</b>
+        <span>Incompatible bands (${groups.map(g => g.keys.map(k => title(prod(k).label)).join(' + ')).join(' vs ')}) at one destination. The solver may combine them on one truck if delivery is quick enough to keep quality up, or split them across trucks -- check the Results tab for a per-item delivery deadline if they're combined.</span>
       </div>` : '';
 
     return `<div class="dest-card">
@@ -803,6 +803,7 @@ function renderPlan(d) {
             <div class="stop-info">
               <b>${s.destination}</b>
               <span>${title(s.product)} · ${s.quantity} pallets · Box Temp ${s.temp_c}°C</span>
+              ${s.deadline_h != null ? `<span style="color:var(--accent-amber); display:block; margin-top:2px;">Deliver within ${s.deadline_h}h or ${title(s.product)} may drop below quality floor</span>` : ''}
             </div>
           </div>
           <div style="text-align:right;">
