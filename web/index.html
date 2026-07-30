@@ -534,6 +534,7 @@ button.btn-danger:hover { background: rgba(244, 63, 94, 0.22); }
 </div>
 
 <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" integrity="sha256-20nQCchB9co0qIjJZRGuk2/Z9VM+kNiyxNV1lvTlZBo=" crossorigin="anonymous"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/gsap/3.12.5/gsap.min.js" integrity="sha512-7eHRwcbYkK4d9g/6tD/mhkf++eoTHwpNM9woBxtPUBWm67zeAfFC+HrdoE2GanKeocly/VxeLvIqwvCdk7qScg==" crossorigin="anonymous" referrerpolicy="no-referrer"></script>
 <script>
 /* ---------------------------------------------------------------------------
    Coldline Quantum — Client Logic & State Wiring
@@ -545,6 +546,19 @@ const CITIES = {
 };
 
 const TRUCK_COLORS = ['#06B6D4', '#10B981', '#F59E0B', '#8B5CF6', '#EC4899'];
+
+/* Motion: reduced-motion-aware GSAP helper */
+let REDUCE_MOTION = false;
+const mm = gsap.matchMedia();
+mm.add('(prefers-reduced-motion: reduce)', () => { REDUCE_MOTION = true; });
+mm.add('(prefers-reduced-motion: no-preference)', () => { REDUCE_MOTION = false; });
+
+function animateIn(targets, vars) {
+  const els = typeof targets === 'string' ? document.querySelectorAll(targets) : targets;
+  if (!els || (els.length !== undefined && els.length === 0)) return;
+  if (REDUCE_MOTION) { gsap.set(els, { opacity: 1, y: 0, x: 0, scale: 1 }); return; }
+  gsap.from(els, { duration: 0.5, ease: 'power2.out', ...vars });
+}
 
 const S = {
   dests: [], seq: 1, catalogue: [], compatible: {},
@@ -985,6 +999,8 @@ document.querySelector('.side-tabs').addEventListener('click', e => {
   const cat = await api('/api/catalogue', null, 'GET');
   S.catalogue = cat.products; S.compatible = cat.compatible;
   initMap(); renderDests();
+  animateIn('.brand, .kpi-strip .kpi, .status-pill', { opacity: 0, y: -8, stagger: 0.06 });
+  animateIn('.rail-icon', { opacity: 0, x: -8, stagger: 0.05, delay: 0.1 });
 })();
 </script>
 </body>
