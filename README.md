@@ -93,4 +93,4 @@ OpenStreetMap's public tile server is fine for development and a demo. For daily
 
 - `Literature_Review.docx`, `doc_1.docx`: project documents.
 - `docs/`: earlier design notes and plans.
-- The earlier Python version of the app (FastAPI backend, QUBO solver, tests) is kept in history under the tag `old-python-version`.
+- The earlier Python version of the app (FastAPI backend, QUBO solver, tests) is kept in the branch `old-python-version`.
