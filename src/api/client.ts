@@ -1,4 +1,4 @@
-import type { DaySummary, DeliveryRecord, DoorEvent, NewOrder, NewTruck, Order, Plan, Problem, Product, Route, Truck } from "./types";
+import type { DaySummary, DeliveryRecord, DoorEvent, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, Product, Route, Truck } from "./types";
 
 /**
  * Everything the screens can ask for. Screens only ever call `api.something()`.
@@ -7,6 +7,8 @@ import type { DaySummary, DeliveryRecord, DoorEvent, NewOrder, NewTruck, Order, 
  */
 export interface Api {
   getProducts(): Promise<Product[]>;
+  /** Saves a product typed in an order, so it is found next time. */
+  addProduct(product: NewProduct): Promise<Product>;
   getOrders(): Promise<Order[]>;
   addOrder(order: NewOrder): Promise<Order>;
   removeOrder(id: string): Promise<void>;
@@ -19,7 +21,7 @@ export interface Api {
   getSummary(): Promise<DaySummary>;
   getDriverRoute(truckId: string): Promise<Route>;
   getDoorEvents(truckId: string): Promise<DoorEvent[]>;
-  recordLoading(truckId: string, doorSeconds: number, cratesLoaded: number): Promise<void>;
+  recordLoading(truckId: string, doorSeconds: number, stopsLoaded: number): Promise<void>;
   recordDelivery(record: DeliveryRecord): Promise<void>;
   reportProblem(truckId: string, kind: string, note: string): Promise<void>;
 }

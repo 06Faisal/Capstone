@@ -6,11 +6,20 @@ export const spokenTime = (seconds: number) => `${Math.floor(seconds / 60)} min 
 export const temperature = (t: number) => `${t.toFixed(1).replace("-", "−")} °C`;
 
 export const totalQuantity = (items: StopItem[]) => items.reduce((a, it) => a + it.quantity, 0);
-export const itemsLine = (items: StopItem[]) => (items.length === 1 ? `${items[0].name} · ${items[0].quantity} ${items[0].unit}` : `${items.length} items · ${totalQuantity(items)} in total`);
+/** "22 crates" when every item uses the same unit; otherwise "3 items" (adding kg to litres means nothing). */
+export const quantityLabel = (items: StopItem[]) => {
+  if (items.length === 0) return "nothing";
+  const unit = items[0].unit;
+  return items.every((it) => it.unit === unit) ? `${totalQuantity(items)} ${unit}` : `${items.length} items`;
+};
+export const itemsLine = (items: StopItem[]) => (items.length === 1 ? `${items[0].name} · ${items[0].quantity} ${items[0].unit}` : `${items.length} items · ${quantityLabel(items)}`.replace(/^(\d+) items · \1 items$/, "$1 items"));
+/** 36 → "36 hours", 120 → "5 days". */
+export const shelfLifeText = (hours: number) => (hours < 48 && hours % 24 !== 0 ? `${hours} hours` : `${Math.round(hours / 24)} days`);
 
 export const doneStops = (r: Route) => r.stops.filter((s) => s.status === "done");
 export const openStops = (r: Route) => r.stops.filter((s) => s.status !== "done");
 export const nextStop = (r: Route): Stop | undefined => r.stops.find((s) => s.status === "next") ?? r.stops.find((s) => s.status === "waiting");
-export const onBoard = (r: Route) => openStops(r).reduce((a, s) => a + totalQuantity(s.items), 0);
+/** How many product lines are still in the truck. */
+export const onBoard = (r: Route) => openStops(r).reduce((a, s) => a + s.items.length, 0);
 /** A cargo is "a little warm" when it is more than 1 °C above its set temperature. */
 export const isWarm = (r: Route) => r.cargoTemp > r.setTemp + 1;

@@ -1,24 +1,43 @@
 /** The shapes of all data the screens use. The backend must return these. */
 
-export type TruckType = "chilled" | "frozen";
+export type TruckType = "chilled" | "cool" | "frozen";
 export type Freshness = "Good" | "OK" | "Watch";
-export type Unit = "crates" | "boxes" | "kg" | "litres";
 export type LatLng = [number, number];
+
+/** Units a quantity can be entered in. Add one here and it appears in the order form. */
+export const UNITS = ["kg", "litres", "crates", "boxes", "packets", "trays", "pieces", "vials", "doses"] as const;
+export type Unit = (typeof UNITS)[number];
+
+/** Kinds of product. Rules about what may travel together are written per kind (src/lib/compatibility.ts). */
+export const CATEGORIES = ["dairy", "fish and seafood", "meat and poultry", "eggs", "fruit (chill-safe)", "fruit (keep cool, not cold)", "vegetables and greens", "frozen food", "vaccines and medicines", "other"] as const;
+export type Category = (typeof CATEGORIES)[number];
 
 export interface Product {
   name: string;
-  truckType: TruckType;
-  shelfLifeDays: number;
-  /** Products that must not share a truck with this one, with the reason. */
-  keepApart: { product: string; reason: string }[];
+  category: Category;
+  /** Safe storage range in °C. */
+  storageMinC: number;
+  storageMaxC: number;
+  /** How long it stays fresh (or usable) when kept in that range. */
+  shelfLifeHours: number;
+  defaultUnit: Unit;
+  /** True if it gives off ethylene gas, which ripens and yellows other produce. */
+  ethyleneProducer?: boolean;
+  /** True if ethylene gas from other produce damages it. */
+  ethyleneSensitive?: boolean;
 }
+export type NewProduct = Product;
 
 export interface OrderItem {
   product: string;
+  category: Category;
   quantity: number;
   unit: Unit;
-  /** Text such as "5 days"; "looked up" when the app finds it itself. */
-  shelfLife: string;
+  shelfLifeHours: number;
+  storageMinC: number;
+  storageMaxC: number;
+  /** "list" when the values came from the product list, "entered" when typed in the order. */
+  source: "list" | "entered";
 }
 
 export interface Order {

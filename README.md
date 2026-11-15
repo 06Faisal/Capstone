@@ -58,7 +58,9 @@ That is what keeps changes small.
 | Change how all buttons / cards / badges look | Edit `src/components/ui.css`. |
 | Reword text on a screen | Open that screen's file in `src/pages/…` and edit the text. |
 | Add a menu item and screen | Create `src/pages/office/NewPage.tsx`, add a `<Route>` in `src/App.tsx`, add a line to `MENU` in `src/layout/OfficeLayout.tsx`. |
-| Add a product or change a shelf life | Edit `src/api/sample/products.ts` (later: your backend's product table). |
+| Add a product or change a shelf life | Edit `src/api/sample/products.ts` (later: your backend's product table). Products typed in an order are also saved there automatically. |
+| Add a unit (e.g. grams) or a kind of product | Add it to `UNITS` or `CATEGORIES` in `src/api/types.ts`. |
+| Change what may travel together | Edit `KEEP_APART` in `src/lib/compatibility.ts`. Temperature clashes and fruit gas are checked automatically. |
 | Change the door-open limits | `UNLOADING_TARGET_MINUTES` in `pages/driver/UnloadPage.tsx`, `LOADING_TARGET_MINUTES` in `pages/driver/LoadPage.tsx`. |
 | Change the problems a driver can report | Edit the `KINDS` list in `pages/driver/HelpPage.tsx`. |
 | Use a different map style | Change `TILE_URL` and `ATTRIBUTION` in `src/components/MapView.tsx`. |

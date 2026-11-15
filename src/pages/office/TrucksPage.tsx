@@ -4,7 +4,7 @@ import type { TruckType } from "@/api/types";
 import { AsyncView, Badge, Button, Card, Field, LinkButton, Notice, PageHeader, Select, TextInput } from "@/components/ui";
 import { useAsync } from "@/lib/useAsync";
 
-const TYPE_LABEL: Record<TruckType, string> = { chilled: "Chilled 3 °C", frozen: "Frozen −18 °C" };
+const TYPE_LABEL: Record<TruckType, string> = { chilled: "Chilled 3 °C", cool: "Cool 13 °C", frozen: "Frozen −18 °C" };
 
 export function TrucksPage() {
   const state = useAsync(() => api.getTrucks());
@@ -46,7 +46,7 @@ export function TrucksPage() {
               <div className="stack">
                 <h2>Add a truck</h2>
                 <Field label="Truck name or number">{(id) => <TextInput id={id} placeholder="e.g. C-06" value={draft.id} onChange={(e) => setDraft({ ...draft, id: e.target.value })} />}</Field>
-                <Field label="Type">{(id) => <Select id={id} value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value as TruckType })}><option value="chilled">{TYPE_LABEL.chilled}</option><option value="frozen">{TYPE_LABEL.frozen}</option></Select>}</Field>
+                <Field label="Type">{(id) => <Select id={id} value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value as TruckType })}><option value="chilled">{TYPE_LABEL.chilled}</option><option value="cool">{TYPE_LABEL.cool} (mango, banana)</option><option value="frozen">{TYPE_LABEL.frozen}</option></Select>}</Field>
                 <Field label="How many crates it holds">{(id) => <TextInput id={id} type="number" min={1} placeholder="e.g. 300" value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />}</Field>
                 <Field label="Driver's name">{(id) => <TextInput id={id} placeholder="optional" value={draft.driver} onChange={(e) => setDraft({ ...draft, driver: e.target.value })} />}</Field>
                 {error && <Notice error>{error}</Notice>}

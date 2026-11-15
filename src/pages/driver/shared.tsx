@@ -1,7 +1,7 @@
 import { api } from "@/api";
 import type { Route, StopItem } from "@/api/types";
 import { MY_TRUCK } from "@/layout/DriverLayout";
-import { isWarm, totalQuantity } from "@/lib/format";
+import { isWarm, quantityLabel } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 
 /** Loads the route of the truck this phone belongs to. */
@@ -12,7 +12,7 @@ export const cargoChip = (r: Route) => ({ temp: r.cargoTemp, warm: isWarm(r) });
 export function ItemList({ items, title = "Unload here" }: { items: StopItem[]; title?: string }) {
   return (
     <div>
-      <div className="row-between" style={{ paddingBottom: 6 }}><b>{title} · {items.length} {items.length === 1 ? "item" : "items"}</b><b>{totalQuantity(items)} in total</b></div>
+      <div className="row-between" style={{ paddingBottom: 6 }}><b>{title} · {items.length} {items.length === 1 ? "item" : "items"}</b>{items.every((it) => it.unit === items[0].unit) && items.length > 1 && <b>{quantityLabel(items)}</b>}</div>
       {items.map((it) => (
         <div key={it.name} className="item-row"><span><b>{it.name}</b> <span className="muted small">· {it.whereInTruck}</span></span><b style={{ whiteSpace: "nowrap" }}>{it.quantity} {it.unit}</b></div>
       ))}

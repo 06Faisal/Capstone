@@ -9,6 +9,7 @@ let nextId = 1;
 
 export const sampleApi: Api = {
   getProducts: () => wait(products),
+  addProduct: (product) => { if (!products.some((p) => p.name.toLowerCase() === product.name.toLowerCase())) products.push(product); return wait(product); },
   getOrders: () => wait(orders),
   addOrder: (order) => { const created: Order = { ...order, id: `new-${nextId++}` }; orders.unshift(created); return wait(created); },
   removeOrder: (id) => { const i = orders.findIndex((o) => o.id === id); if (i >= 0) orders.splice(i, 1); return wait(undefined); },
@@ -22,11 +23,11 @@ export const sampleApi: Api = {
   getDriverRoute: (truckId) => { const r = routes.find((x) => x.truckId === truckId); return r ? wait(r) : Promise.reject(new Error(`No route for truck ${truckId}`)); },
   getDoorEvents: (truckId) => {
     const route = routes.find((x) => x.truckId === truckId);
-    const fromStops = (route?.stops ?? []).filter((s) => s.status === "done").map((s) => ({ place: `${s.shop}, ${s.area}`, time: s.deliveredAt ?? "", detail: `${s.items.reduce((a, it) => a + it.quantity, 0)} out`, minutes: s.doorMinutes ?? 0 }));
+    const fromStops = (route?.stops ?? []).filter((s) => s.status === "done").map((s) => ({ place: `${s.shop}, ${s.area}`, time: s.deliveredAt ?? "", detail: `${s.items.length === 1 ? `${s.items[0].quantity} ${s.items[0].unit}` : `${s.items.length} items`} out`, minutes: s.doorMinutes ?? 0 }));
     return wait([...(doorEvents[truckId] ?? []), ...fromStops]);
   },
-  recordLoading: (truckId, doorSeconds, cratesLoaded) => {
-    doorEvents[truckId] = [{ place: "Loading at Peenya depot", time: "now", detail: `${cratesLoaded} crates in`, minutes: Math.round(doorSeconds / 60) }];
+  recordLoading: (truckId, doorSeconds, stopsLoaded) => {
+    doorEvents[truckId] = [{ place: "Loading at Peenya depot", time: "now", detail: `${stopsLoaded} stops loaded`, minutes: Math.round(doorSeconds / 60) }];
     return wait(undefined);
   },
   recordDelivery: (record) => {

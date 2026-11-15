@@ -20,13 +20,13 @@ export function UnloadPage() {
   const navigate = useNavigate();
   const route = state.data;
   const stop = route?.stops.find((s) => s.number === Number(stopNumber));
-  const total = stop ? stop.items.reduce((a, it) => a + it.quantity, 0) : 0;
-  const done = stop ? stop.items.reduce((a, it) => a + (counts[it.name] ?? 0), 0) : 0;
+  const total = stop ? stop.items.length : 0;
+  const done = stop ? stop.items.filter((it) => (counts[it.name] ?? 0) === it.quantity).length : 0;
 
   const action = timer.phase === "closed" ? <Button block large onClick={timer.open}>Doors opened: start unloading</Button>
     : timer.phase === "open" ? <Button block large variant="dark" onClick={timer.close}>Doors closed: unloading finished</Button>
     : <>
-        <div className="strong" style={{ textAlign: "center" }}>Doors open {spokenTime(timer.seconds)} · {done} of {total} out</div>
+        <div className="strong" style={{ textAlign: "center" }}>Doors open {spokenTime(timer.seconds)} · {done} of {total} items fully out</div>
         <Button block large onClick={() => navigate(`/driver/proof/${stopNumber}`, { state: { doorSeconds: timer.seconds, counts } satisfies UnloadResult })}>Next: get it signed</Button>
       </>;
 
@@ -36,7 +36,7 @@ export function UnloadPage() {
         <>
           <DoorTimer timer={timer} />
           <Card flush label="Unload here">
-            <div className="card__head"><h3>Unload here</h3><span className="muted small strong">{done} of {total} done</span></div>
+            <div className="card__head"><h3>Unload here</h3><span className="muted small strong">{done} of {total} items done</span></div>
             {stop.items.map((it) => (
               <div key={it.name} className="card__row stack-sm">
                 <div className="row-between"><span><b>{it.name}</b> <span className="muted small">· {it.whereInTruck}</span></span><b>{it.quantity} {it.unit}</b></div>

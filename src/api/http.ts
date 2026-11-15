@@ -12,6 +12,7 @@ const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) })
 /** The real backend. Each line is one FastAPI endpoint to build. */
 export const httpApi: Api = {
   getProducts: () => call("/products"),
+  addProduct: (product) => call("/products", post(product)),
   getOrders: () => call("/orders"),
   addOrder: (order) => call("/orders", post(order)),
   removeOrder: (id) => call(`/orders/${id}`, { method: "DELETE" }),
@@ -24,7 +25,7 @@ export const httpApi: Api = {
   getSummary: () => call("/summary"),
   getDriverRoute: (truckId) => call(`/driver/${truckId}/route`),
   getDoorEvents: (truckId) => call(`/driver/${truckId}/doors`),
-  recordLoading: (truckId, doorSeconds, cratesLoaded) => call(`/driver/${truckId}/loading`, post({ doorSeconds, cratesLoaded })),
+  recordLoading: (truckId, doorSeconds, stopsLoaded) => call(`/driver/${truckId}/loading`, post({ doorSeconds, stopsLoaded })),
   recordDelivery: (record) => call(`/driver/${record.truckId}/deliveries`, post(record)),
   reportProblem: (truckId, kind, note) => call(`/driver/${truckId}/problems`, post({ kind, note })),
 };

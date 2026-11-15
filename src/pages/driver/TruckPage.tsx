@@ -10,7 +10,7 @@ export function TruckPage() {
   const state = useAsync(async () => ({ route: await api.getDriverRoute(MY_TRUCK), doors: await api.getDoorEvents(MY_TRUCK) }));
   const route = state.data?.route;
   return (
-    <DriverScreen title={`Truck ${MY_TRUCK}`} subtitle={route ? `${route.truckType} truck · ${onBoard(route)} on board` : undefined} cargo={route && cargoChip(route)}
+    <DriverScreen title={`Truck ${MY_TRUCK}`} subtitle={route ? `${route.truckType} truck · ${onBoard(route)} items on board` : undefined} cargo={route && cargoChip(route)}
       action={<LinkButton to="/driver/help" variant="secondary" block>Cooling not working? Report it</LinkButton>}>
       <AsyncView state={state}>{({ route, doors }) => {
         const warm = isWarm(route);

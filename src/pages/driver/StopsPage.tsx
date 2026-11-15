@@ -19,7 +19,7 @@ export function StopsPage() {
           <>
             <div style={{ display: "grid", gridTemplateColumns: "repeat(3, minmax(0, 1fr))", gap: 8 }}>
               <Stat label="stops left" value={openStops(route).length} />
-              <Stat label="on board" value={onBoard(route)} />
+              <Stat label="items on board" value={onBoard(route)} />
               <Stat label="doors open today" value={`${doors.reduce((a, d) => a + d.minutes, 0)} min`} />
             </div>
             {next ? (
