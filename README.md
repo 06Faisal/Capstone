@@ -1,98 +1,100 @@
-# Cold-Chain Console — web app (frontend)
+# Cold-Chain Console
 
-The office app (dispatcher) and the driver phone app, in one React project.
-It runs today on built-in sample data; connecting your FastAPI backend is a one-line switch.
+Plans refrigerated deliveries for a city depot, tracks how fresh each product stays, and helps the office decide what to do when something goes wrong on the road.
+Built for the capstone *Quantum-Inspired Dynamic Cold-Chain Optimization System for Perishable Goods Logistics* (Alliance University).
+
+```
+backend/    Python: FastAPI + Google OR-Tools. Planning, freshness, re-planning, data.   → backend/README.md
+frontend/   React + TypeScript (Vite). The office app and the driver phone app.
+```
+
+The backend is the single source of truth: products, the rules about what may travel together, units, truck types, the plan and everything recorded during the day.
+The frontend only shows it, and its data types are generated from the backend, so the two cannot drift apart.
 
 ## Run it
 
-You need Node.js 18 or newer (free, from nodejs.org).
+You need Python 3.10+ and Node.js 18+ (both free).
 
 ```
-npm install        # once
-npm run dev        # start; open the address it prints (http://localhost:5173)
+# terminal 1: backend on http://localhost:8000  (API docs at /docs)
+cd backend
+python -m venv .venv
+.venv\Scripts\activate          # Windows;  macOS/Linux: source .venv/bin/activate
+pip install -r requirements.txt
+uvicorn app.main:app --reload
+
+# terminal 2: frontend on http://localhost:5173
+cd frontend
+npm install
+npm run dev
 ```
 
-- Office app: `http://localhost:5173/`
-- Driver app: `http://localhost:5173/driver` (open it on a phone, or narrow the browser window)
+- Office app: http://localhost:5173/
+- Driver app: http://localhost:5173/driver (open on a phone, or narrow the window). Pick the truck on the Truck tab, or add `?truck=C-04` to the address.
 
-Other commands: `npm run build` (checks types and makes the production files in `dist/`), `npm test` (runs the tests).
+The first start fills in a demo morning in Bengaluru (26 deliveries, 6 trucks and a spare, a breakdown at 08:31), and the screens show the day at 08:42.
+See "Demo data and the clock" in `backend/README.md` to switch to real time or start empty.
 
-## Where things live
+## Tests
 
 ```
-src/
-  theme/tokens.css      ← ALL colours, fonts, corner sizes. Change the look here.
-  theme/global.css      ← base styles and small layout helpers (.stack, .row, .split …)
-  components/           ← building blocks every screen uses
+cd backend && pytest          # planning rules, freshness model, every endpoint (runs offline)
+cd frontend && npm test       # formatting and CSV upload
+cd frontend && npm run build  # type-checks everything against the backend's types
+```
+
+## Where things live (frontend)
+
+```
+frontend/src/
+  theme/tokens.css      ALL colours, fonts, corner sizes. Change the look here.
+  theme/global.css      base styles and small layout helpers (.stack, .row, .split …)
+  components/           building blocks every screen uses
     ui.tsx / ui.css        Button, Card, Badge, Stat, Field, Notice, Segmented, QuantityStepper …
-    MapView.tsx            the live map (Leaflet + free OpenStreetMap)
+    MapView.tsx            the map (Leaflet + free OpenStreetMap)
     DoorTimer.tsx          the door-open clock
     ThemePicker.tsx        the four dots that switch colour template
-    CountUp.tsx            numbers that count up, bars that fill
-    Icon.tsx               the icons
-  layout/
-    OfficeLayout.tsx      side menu + top strip (the MENU list is at the top of the file)
-    DriverLayout.tsx      phone frame + bottom tabs (the TABS list is at the top of the file)
-  pages/office/         ← one file per office screen
-  pages/driver/         ← one file per driver screen
+  layout/               OfficeLayout (side menu: MENU list) and DriverLayout (phone frame: TABS list)
+  pages/office/         one file per office screen
+  pages/driver/         one file per driver screen
   api/
-    types.ts              the shape of every piece of data
-    client.ts             the list of everything the screens can ask for
-    sample/               sample data (products.ts, data.ts, routes.json)
-    http.ts               the same list, calling your real backend
-    index.ts              picks sample or real
-  lib/                  ← small helpers: formatting, data loading, door timer
-  App.tsx               ← the list of screens and their addresses
+    schema.ts             GENERATED from the backend. Do not edit.
+    types.ts              short names for the generated types
+    client.ts             everything the screens can ask the backend for
+    index.ts              one line per endpoint
+  lib/                  small helpers: formatting, loading data, door timer, CSV upload, the phone's truck
+  App.tsx               the list of screens and their addresses
 ```
 
-Screens never contain colours, never fetch data directly, and never repeat a button's styling.
-That is what keeps changes small.
+Screens never contain colours, never call `fetch` directly, and never repeat a button's styling.
 
 ## How to change common things
 
 | I want to… | Do this |
 |---|---|
-| Change a colour, font or corner roundness | Edit the value in `src/theme/tokens.css`. Every screen follows. |
-| Add or change a colour template | Each template is one block at the bottom of `src/theme/tokens.css`. Copy a block, rename it, change the values, then add its name to `THEMES` in `src/lib/theme.ts`. |
-| Make all motion faster, slower or off | Change `--speed` in `src/theme/tokens.css` (1 = normal, 0.5 = twice as fast, 0 = off). The animations themselves are at the bottom of `src/theme/global.css`. |
-| Change how all buttons / cards / badges look | Edit `src/components/ui.css`. |
-| Reword text on a screen | Open that screen's file in `src/pages/…` and edit the text. |
-| Add a menu item and screen | Create `src/pages/office/NewPage.tsx`, add a `<Route>` in `src/App.tsx`, add a line to `MENU` in `src/layout/OfficeLayout.tsx`. |
-| Add a product or change a shelf life | Edit `src/api/sample/products.ts` (later: your backend's product table). Products typed in an order are also saved there automatically. |
-| Add a unit (e.g. grams) or a kind of product | Add it to `UNITS` or `CATEGORIES` in `src/api/types.ts`. |
-| Change what may travel together | Edit `KEEP_APART` in `src/lib/compatibility.ts`. Temperature clashes and fruit gas are checked automatically. |
-| Change the door-open limits | `UNLOADING_TARGET_MINUTES` in `pages/driver/UnloadPage.tsx`, `LOADING_TARGET_MINUTES` in `pages/driver/LoadPage.tsx`. |
-| Change the problems a driver can report | Edit the `KINDS` list in `pages/driver/HelpPage.tsx`. |
-| Use a different map style | Change `TILE_URL` and `ATTRIBUTION` in `src/components/MapView.tsx`. |
-| Add an icon | Add its path to the list in `src/components/Icon.tsx`. |
+| Change a colour, font or corner roundness | `frontend/src/theme/tokens.css`. Every screen follows. |
+| Add a colour template | Copy a block at the bottom of `tokens.css`, rename it, add the name to `THEMES` in `src/lib/theme.ts`. |
+| Make motion faster, slower or off | `--speed` in `tokens.css` (1 normal, 0.5 twice as fast, 0 off). |
+| Reword text on a screen | That screen's file in `frontend/src/pages/…`. |
+| Add a screen | New file in `pages/office/`, a `<Route>` in `App.tsx`, a line in `MENU` in `OfficeLayout.tsx`. |
+| Add or change a product, shelf life or temperature | `backend/data/products.json`. Products typed in an order are saved by the backend automatically. |
+| Change what may travel together | `backend/data/rules.json`. Temperature clashes and ripening-fruit gas are checked from each product's data. |
+| Add a unit or a kind of product | `Unit` / `Category` in `backend/app/models.py`, its truck space in `LOAD_PER_UNIT` in `backend/app/config.py`, then `npm run gen:api` in `frontend/`. |
+| Change costs, depot, dispatch time, freshness thresholds | `backend/app/config.py` (or the environment variable of the same name). |
+| Add or change an endpoint | `backend/app/main.py` and `models.py`, then `npm run gen:api` and a line in `frontend/src/api/index.ts` + `client.ts`. |
+| Change the door-open targets | `UNLOADING_TARGET_MINUTES` in `pages/driver/UnloadPage.tsx`, `LOADING_TARGET_MINUTES` in `pages/driver/LoadPage.tsx`. |
+| Change the problems a driver can report | `KINDS` in `pages/driver/HelpPage.tsx` (and `ProblemKind` in `models.py`). |
+| Use a different map style | `TILE_URL` and `ATTRIBUTION` in `src/components/MapView.tsx`. |
 
-## Connecting the real backend
+Upload a list of orders on the Orders screen with a CSV file (save an Excel sheet as CSV) with the columns
+`shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on`. One row per product; rows with the same shop, drop and times become one delivery.
 
-1. Copy `.env.example` to `.env` and set `VITE_API=http` and `VITE_API_URL` to your FastAPI address.
-2. Build the endpoints listed in `src/api/http.ts`. Each must return the shapes in `src/api/types.ts`.
+## Free services used
 
-No screen needs to change. Until an endpoint exists, keep `VITE_API=sample`.
+OpenStreetMap map tiles, OSRM road routing and Nominatim address search (all public, free; fine for development and a demo, and each has a fallback in the backend),
+and Open-Meteo weather. For daily use by many people, use providers with a free tier or host them yourself.
 
-| Endpoint | Used by |
-|---|---|
-| `GET /products`, `GET/POST /orders`, `DELETE /orders/{id}` | Orders |
-| `GET/POST /trucks`, `POST /trucks/{id}/available` | Trucks |
-| `GET /plan` | Home, Today's plan, On the road |
-| `GET /problems`, `POST /problems/{id}/choose` | Problems |
-| `GET /summary` | End of day |
-| `GET /driver/{truck}/route`, `GET /driver/{truck}/doors` | Driver app |
-| `POST /driver/{truck}/loading`, `/deliveries`, `/problems` | Driver app |
-
-## What is sample and what is real
-
-- Real: the map (OpenStreetMap tiles, free, needs internet) and the route lines (computed once with the free OSRM service from the Bengaluru locality coordinates).
-- Sample: orders, shops, addresses, quantities, times, costs, temperatures, the breakdown, shelf lives.
-- Not built yet: login, file upload of an order list, picking a drop location on the map, a signature pad, live truck positions.
-
-OpenStreetMap's public tile server is fine for development and a demo. For daily use by many people, switch `TILE_URL` to a provider with a free tier or host tiles yourself.
-
-## Other files in this repository
+## Other files
 
 - `Literature_Review.docx`, `doc_1.docx`: project documents.
-- `docs/`: earlier design notes and plans.
-- The earlier Python version of the app (FastAPI backend, QUBO solver, tests) is kept in the branch `old-python-version`.
+- The earlier Python prototype (QUBO solver, fixed demo cities) was replaced by `backend/`. It is kept in the git history before this commit.

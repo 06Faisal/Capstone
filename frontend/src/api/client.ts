@@ -1,0 +1,29 @@
+import type { CheckItem, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Truck } from "./types";
+
+/** Everything the screens can ask the backend for. Screens only ever call `api.something()`. */
+export interface Api {
+  /** Units, kinds of product, truck types and the depot. */
+  getMeta(): Promise<Meta>;
+  getProducts(): Promise<Product[]>;
+  /** Saves a product typed in an order, so it is found next time. */
+  addProduct(product: NewProduct): Promise<Product>;
+  /** Which truck each line needs, what it is kept apart from, and clashes inside the delivery. */
+  check(items: CheckItem[]): Promise<CheckResult>;
+  getOrders(): Promise<Order[]>;
+  addOrder(order: NewOrder): Promise<Order>;
+  removeOrder(id: string): Promise<void>;
+  getTrucks(): Promise<Truck[]>;
+  addTruck(truck: NewTruck): Promise<Truck>;
+  setTruckAvailable(id: string, available: boolean): Promise<void>;
+  getPlan(): Promise<Plan>;
+  /** Plans the day again with the current orders and trucks; clears what was recorded today. */
+  rebuildPlan(): Promise<Plan>;
+  getProblems(): Promise<Problem[]>;
+  chooseOption(problemId: string, optionId: string): Promise<Problem>;
+  getSummary(): Promise<DaySummary>;
+  getDriverRoute(truckId: string): Promise<Route>;
+  getDoorEvents(truckId: string): Promise<DoorEvent[]>;
+  recordLoading(truckId: string, doorSeconds: number, stopsLoaded: number): Promise<void>;
+  recordDelivery(record: DeliveryRecord): Promise<void>;
+  reportProblem(truckId: string, kind: ProblemKind, note: string): Promise<Problem>;
+}

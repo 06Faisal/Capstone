@@ -1,0 +1,281 @@
+{
+ "city": "Bengaluru",
+ "source": "Project locality list (OSRM-snapped coordinates)",
+ "places": [
+  {
+   "name": "Peenya",
+   "lat": 13.0285,
+   "lon": 77.5201
+  },
+  {
+   "name": "Koramangala",
+   "lat": 12.9352,
+   "lon": 77.6245
+  },
+  {
+   "name": "Indiranagar",
+   "lat": 12.9784,
+   "lon": 77.6408
+  },
+  {
+   "name": "Whitefield",
+   "lat": 12.9698,
+   "lon": 77.75
+  },
+  {
+   "name": "Jayanagar",
+   "lat": 12.9308,
+   "lon": 77.5838
+  },
+  {
+   "name": "JP Nagar",
+   "lat": 12.9063,
+   "lon": 77.5857
+  },
+  {
+   "name": "Malleshwaram",
+   "lat": 13.0035,
+   "lon": 77.5643
+  },
+  {
+   "name": "Rajajinagar",
+   "lat": 12.9916,
+   "lon": 77.552
+  },
+  {
+   "name": "Basavanagudi",
+   "lat": 12.9422,
+   "lon": 77.5738
+  },
+  {
+   "name": "HSR Layout",
+   "lat": 12.9116,
+   "lon": 77.6389
+  },
+  {
+   "name": "BTM Layout",
+   "lat": 12.9166,
+   "lon": 77.6101
+  },
+  {
+   "name": "Electronic City",
+   "lat": 12.8456,
+   "lon": 77.6603
+  },
+  {
+   "name": "Marathahalli",
+   "lat": 12.9569,
+   "lon": 77.7011
+  },
+  {
+   "name": "Hebbal",
+   "lat": 13.0358,
+   "lon": 77.597
+  },
+  {
+   "name": "Yelahanka",
+   "lat": 13.1007,
+   "lon": 77.5963
+  },
+  {
+   "name": "Banashankari",
+   "lat": 12.9255,
+   "lon": 77.5468
+  },
+  {
+   "name": "Bellandur",
+   "lat": 12.9304,
+   "lon": 77.6784
+  },
+  {
+   "name": "Carmelaram",
+   "lat": 12.9013,
+   "lon": 77.6987
+  },
+  {
+   "name": "Domlur",
+   "lat": 12.961,
+   "lon": 77.6387
+  },
+  {
+   "name": "Halasuru",
+   "lat": 12.9784,
+   "lon": 77.6209
+  },
+  {
+   "name": "MG Road",
+   "lat": 12.9757,
+   "lon": 77.6065
+  },
+  {
+   "name": "Shivajinagar",
+   "lat": 12.9857,
+   "lon": 77.6057
+  },
+  {
+   "name": "Frazer Town",
+   "lat": 12.9988,
+   "lon": 77.6139
+  },
+  {
+   "name": "RT Nagar",
+   "lat": 13.021,
+   "lon": 77.595
+  },
+  {
+   "name": "Sahakara Nagar",
+   "lat": 13.0627,
+   "lon": 77.587
+  },
+  {
+   "name": "Jalahalli",
+   "lat": 13.046,
+   "lon": 77.519
+  },
+  {
+   "name": "Vijayanagar",
+   "lat": 12.971,
+   "lon": 77.53
+  },
+  {
+   "name": "Kengeri",
+   "lat": 12.914,
+   "lon": 77.483
+  },
+  {
+   "name": "Yeshwanthpur",
+   "lat": 13.023,
+   "lon": 77.55
+  },
+  {
+   "name": "Banaswadi",
+   "lat": 13.014,
+   "lon": 77.651
+  },
+  {
+   "name": "KR Puram",
+   "lat": 13.0075,
+   "lon": 77.695
+  },
+  {
+   "name": "Kammanahalli",
+   "lat": 13.011,
+   "lon": 77.643
+  },
+  {
+   "name": "HBR Layout",
+   "lat": 13.033,
+   "lon": 77.624
+  },
+  {
+   "name": "Gottigere",
+   "lat": 12.863,
+   "lon": 77.593
+  },
+  {
+   "name": "Konanakunte",
+   "lat": 12.887,
+   "lon": 77.57
+  },
+  {
+   "name": "Nayandahalli",
+   "lat": 12.942,
+   "lon": 77.523
+  },
+  {
+   "name": "Hennur",
+   "lat": 13.038,
+   "lon": 77.64
+  },
+  {
+   "name": "Thanisandra",
+   "lat": 13.055,
+   "lon": 77.635
+  },
+  {
+   "name": "Vidyaranyapura",
+   "lat": 13.078,
+   "lon": 77.555
+  },
+  {
+   "name": "Nagarbhavi",
+   "lat": 12.96,
+   "lon": 77.51
+  },
+  {
+   "name": "Mahadevapura",
+   "lat": 12.991,
+   "lon": 77.697
+  },
+  {
+   "name": "Brookefield",
+   "lat": 12.966,
+   "lon": 77.716
+  },
+  {
+   "name": "Kadugodi",
+   "lat": 12.997,
+   "lon": 77.762
+  },
+  {
+   "name": "Silk Board",
+   "lat": 12.917,
+   "lon": 77.623
+  },
+  {
+   "name": "Wilson Garden",
+   "lat": 12.946,
+   "lon": 77.597
+  },
+  {
+   "name": "Richmond Town",
+   "lat": 12.965,
+   "lon": 77.599
+  },
+  {
+   "name": "Sadashivanagar",
+   "lat": 13.007,
+   "lon": 77.581
+  },
+  {
+   "name": "Vasanth Nagar",
+   "lat": 12.991,
+   "lon": 77.592
+  },
+  {
+   "name": "Jakkur",
+   "lat": 13.077,
+   "lon": 77.607
+  },
+  {
+   "name": "Kudlu Gate",
+   "lat": 12.889,
+   "lon": 77.64
+  },
+  {
+   "name": "Hoodi",
+   "lat": 12.992,
+   "lon": 77.716
+  },
+  {
+   "name": "Varthur",
+   "lat": 12.938,
+   "lon": 77.742
+  },
+  {
+   "name": "RR Nagar",
+   "lat": 12.927,
+   "lon": 77.518
+  },
+  {
+   "name": "Majestic",
+   "lat": 12.9767,
+   "lon": 77.5713
+  },
+  {
+   "name": "KR Market",
+   "lat": 12.9634,
+   "lon": 77.5772
+  }
+ ]
+}

@@ -1,0 +1,255 @@
+{
+ "note": "Typical storage ranges and shelf lives from general cold-storage guidance, for demonstration. Check and replace with your own figures.",
+ "products": [
+  {
+   "name": "Toned milk (packet)",
+   "category": "dairy",
+   "storageMinC": 2,
+   "storageMaxC": 4,
+   "shelfLifeHours": 72,
+   "defaultUnit": "litres"
+  },
+  {
+   "name": "Full cream milk (packet)",
+   "category": "dairy",
+   "storageMinC": 2,
+   "storageMaxC": 4,
+   "shelfLifeHours": 72,
+   "defaultUnit": "litres"
+  },
+  {
+   "name": "Curd (dahi)",
+   "category": "dairy",
+   "storageMinC": 2,
+   "storageMaxC": 5,
+   "shelfLifeHours": 168,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Fresh paneer",
+   "category": "dairy",
+   "storageMinC": 2,
+   "storageMaxC": 4,
+   "shelfLifeHours": 120,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Butter",
+   "category": "dairy",
+   "storageMinC": 2,
+   "storageMaxC": 5,
+   "shelfLifeHours": 1440,
+   "defaultUnit": "packets"
+  },
+  {
+   "name": "Processed cheese",
+   "category": "dairy",
+   "storageMinC": 2,
+   "storageMaxC": 6,
+   "shelfLifeHours": 2160,
+   "defaultUnit": "packets"
+  },
+  {
+   "name": "Rohu fish",
+   "category": "fish and seafood",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 48,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Pomfret",
+   "category": "fish and seafood",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 48,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Prawns",
+   "category": "fish and seafood",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 48,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Fresh chicken",
+   "category": "meat and poultry",
+   "storageMinC": 0,
+   "storageMaxC": 4,
+   "shelfLifeHours": 48,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Fresh mutton",
+   "category": "meat and poultry",
+   "storageMinC": 0,
+   "storageMaxC": 4,
+   "shelfLifeHours": 72,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Eggs",
+   "category": "eggs",
+   "storageMinC": 4,
+   "storageMaxC": 8,
+   "shelfLifeHours": 720,
+   "defaultUnit": "trays"
+  },
+  {
+   "name": "Shimla apples",
+   "category": "fruit (chill-safe)",
+   "storageMinC": 0,
+   "storageMaxC": 4,
+   "shelfLifeHours": 1440,
+   "defaultUnit": "crates",
+   "ethyleneProducer": true
+  },
+  {
+   "name": "Grapes",
+   "category": "fruit (chill-safe)",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 504,
+   "defaultUnit": "crates"
+  },
+  {
+   "name": "Strawberries",
+   "category": "fruit (chill-safe)",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 120,
+   "defaultUnit": "boxes"
+  },
+  {
+   "name": "Pears",
+   "category": "fruit (chill-safe)",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 720,
+   "defaultUnit": "crates",
+   "ethyleneProducer": true
+  },
+  {
+   "name": "Alphonso mango",
+   "category": "fruit (keep cool, not cold)",
+   "storageMinC": 12,
+   "storageMaxC": 14,
+   "shelfLifeHours": 336,
+   "defaultUnit": "boxes",
+   "ethyleneProducer": true
+  },
+  {
+   "name": "Bananas",
+   "category": "fruit (keep cool, not cold)",
+   "storageMinC": 13,
+   "storageMaxC": 15,
+   "shelfLifeHours": 240,
+   "defaultUnit": "kg",
+   "ethyleneProducer": true
+  },
+  {
+   "name": "Papaya",
+   "category": "fruit (keep cool, not cold)",
+   "storageMinC": 10,
+   "storageMaxC": 13,
+   "shelfLifeHours": 240,
+   "defaultUnit": "kg",
+   "ethyleneProducer": true
+  },
+  {
+   "name": "Spinach (palak)",
+   "category": "vegetables and greens",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 240,
+   "defaultUnit": "crates",
+   "ethyleneSensitive": true
+  },
+  {
+   "name": "Coriander leaves",
+   "category": "vegetables and greens",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 168,
+   "defaultUnit": "crates",
+   "ethyleneSensitive": true
+  },
+  {
+   "name": "Lettuce",
+   "category": "vegetables and greens",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 336,
+   "defaultUnit": "crates",
+   "ethyleneSensitive": true
+  },
+  {
+   "name": "Broccoli",
+   "category": "vegetables and greens",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 336,
+   "defaultUnit": "kg",
+   "ethyleneSensitive": true
+  },
+  {
+   "name": "Cabbage",
+   "category": "vegetables and greens",
+   "storageMinC": 0,
+   "storageMaxC": 2,
+   "shelfLifeHours": 1440,
+   "defaultUnit": "kg",
+   "ethyleneSensitive": true
+  },
+  {
+   "name": "Frozen green peas",
+   "category": "frozen food",
+   "storageMinC": -25,
+   "storageMaxC": -18,
+   "shelfLifeHours": 8760,
+   "defaultUnit": "packets"
+  },
+  {
+   "name": "Ice cream",
+   "category": "frozen food",
+   "storageMinC": -25,
+   "storageMaxC": -18,
+   "shelfLifeHours": 4320,
+   "defaultUnit": "litres"
+  },
+  {
+   "name": "Frozen chicken",
+   "category": "frozen food",
+   "storageMinC": -25,
+   "storageMaxC": -18,
+   "shelfLifeHours": 6480,
+   "defaultUnit": "kg"
+  },
+  {
+   "name": "Covishield (COVID-19 vaccine)",
+   "category": "vaccines and medicines",
+   "storageMinC": 2,
+   "storageMaxC": 8,
+   "shelfLifeHours": 4320,
+   "defaultUnit": "vials"
+  },
+  {
+   "name": "Measles-Rubella vaccine",
+   "category": "vaccines and medicines",
+   "storageMinC": 2,
+   "storageMaxC": 8,
+   "shelfLifeHours": 8760,
+   "defaultUnit": "vials"
+  },
+  {
+   "name": "Insulin",
+   "category": "vaccines and medicines",
+   "storageMinC": 2,
+   "storageMaxC": 8,
+   "shelfLifeHours": 8760,
+   "defaultUnit": "pieces"
+  }
+ ]
+}

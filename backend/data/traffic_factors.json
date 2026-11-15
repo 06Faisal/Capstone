@@ -1,0 +1,9 @@
+{
+ "source": "Median of Google Routes traffic-aware time / OSRM free-flow time over the Bengaluru case-study pairs (Mon 9 Nov 2026)",
+ "hours": {
+  "6": 1.655,
+  "11": 2.532,
+  "18": 2.888
+ },
+ "note": "Departures before 08:30 use the 06:00 factor, 08:30-14:30 the 11:00 factor, later the 18:00 factor (as in the paper's experiment E4)."
+}

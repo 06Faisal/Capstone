@@ -1,0 +1,124 @@
+"""The whole day through the API, as the two apps use it."""
+from app import planner
+
+
+def test_reference_data(client):
+    meta = client.get("/meta").json()
+    assert "vials" in meta["units"] and "vaccines and medicines" in meta["categories"]
+    assert {t["id"] for t in meta["truckTypes"]} == {"chilled", "cool", "frozen"}
+    names = [p["name"] for p in client.get("/products").json()]
+    assert "Covishield (COVID-19 vaccine)" in names and len(names) == len(set(names))
+
+
+def test_new_product_is_kept(client):
+    p = {"name": "Rotavirus vaccine", "category": "vaccines and medicines", "storageMinC": 2, "storageMaxC": 8, "shelfLifeHours": 4320, "defaultUnit": "vials"}
+    assert client.post("/products", json=p).status_code == 201
+    assert any(x["name"] == "Rotavirus vaccine" for x in client.get("/products").json())
+    bad = {**p, "name": "Bad", "storageMinC": 9}
+    assert client.post("/products", json=bad).status_code == 422
+
+
+def test_demo_plan_respects_the_rules(client):
+    plan = client.get("/plan").json()
+    trucks = {t["id"]: t for t in client.get("/trucks").json()}
+    orders = {o["id"]: o for o in client.get("/orders").json()}
+    assert plan["unplanned"] == []
+    seen = []
+    for r in plan["routes"]:
+        load = 0.0
+        for s in r["stops"]:
+            seen.append((s["orderId"], r["truckType"]))
+            for it in orders[s["orderId"]]["items"]:
+                if it["product"] in {x["name"] for x in s["items"]}:
+                    assert planner.catalogue.truck_type_for(it["storageMinC"], it["storageMaxC"]) == r["truckType"]
+                    load += it["quantity"] * planner.config.LOAD_PER_UNIT[it["unit"]]
+        assert load <= trucks[r["truckId"]]["capacity"]
+        cats = {orders[s["orderId"]]["items"][0]["category"] for s in r["stops"]}
+        assert not ({"fish and seafood", "dairy"} <= cats)
+    assert len(seen) == len(set(seen)) == 26  # every delivery exactly once
+
+
+def test_breakdown_options_and_choice(client):
+    plan = client.get("/plan").json()
+    c03 = next(r for r in plan["routes"] if r["truckId"] == "C-03")
+    assert c03["status"] == "Broken down"
+    waiting = [s for s in c03["stops"] if s["status"] == "waiting"]
+    assert waiting and all(s["eta"] == "Waiting" for s in waiting)
+
+    problem = client.get("/problems").json()[0]
+    ids = [o["id"] for o in problem["options"]]
+    assert set(ids) == {"wait", "spare", "spare-best"}
+    best = problem["options"][0]
+    assert best["recommended"] and best["estimatedCost"] == min(o["estimatedCost"] for o in problem["options"])
+    wait = next(o for o in problem["options"] if o["id"] == "wait")
+    assert wait["onTime"].startswith("0 of")
+
+    chosen = client.post(f"/problems/{problem['id']}/choose", json={"optionId": "spare"}).json()
+    assert chosen["chosenOptionId"] == "spare"
+    assert client.post(f"/problems/{problem['id']}/choose", json={"optionId": "wait"}).status_code == 409
+    plan = client.get("/plan").json()
+    spare = next(r for r in plan["routes"] if r["truckId"] == "C-05")
+    assert {s["orderId"] for s in spare["stops"]} == {s["orderId"] for s in waiting}
+    assert next(r for r in plan["routes"] if r["truckId"] == "C-03")["stops"] == [s for s in c03["stops"] if s["status"] == "done"]
+    events = client.get("/summary").json()["events"]
+    assert any("Send the spare truck" in e["detail"] for e in events)
+
+
+def test_driver_day(client):
+    route = client.get("/driver/C-02/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    assert client.post("/driver/C-02/loading", json={"doorSeconds": 900, "stopsLoaded": len(route["stops"])}).status_code == 204
+    record = {"truckId": "C-02", "stopNumber": nxt["number"], "doorSeconds": 400, "receivedBy": "Shop owner", "damaged": False,
+              "delivered": [{"name": i["name"], "delivered": i["quantity"] - 1, "expected": i["quantity"], "unit": i["unit"]} for i in nxt["items"]]}
+    assert client.post("/driver/C-02/deliveries", json=record).status_code == 204
+    after = client.get("/driver/C-02/route").json()
+    assert next(s for s in after["stops"] if s["number"] == nxt["number"])["status"] == "done"
+    doors = client.get("/driver/C-02/doors").json()
+    assert doors[0]["minutes"] == 15 and any(d["minutes"] == 7 for d in doors)
+    assert any("received less" in e["title"] for e in client.get("/summary").json()["events"])
+    assert client.get("/driver/NOPE/route").status_code == 404
+
+
+def test_driver_reports_cooling_and_traffic(client):
+    p = client.post("/driver/F-01/problems", json={"kind": "cooling", "note": "compressor noise"}).json()
+    assert {o["id"] for o in p["options"]} == {"keep", "reorder"} and "compressor noise" in p["summary"]
+    assert next(r for r in client.get("/plan").json()["routes"] if r["truckId"] == "F-01")["status"] == "Cooling failed"
+    t = client.post("/driver/C-04/problems", json={"kind": "traffic"}).json()
+    assert {o["id"] for o in t["options"]} == {"keep", "reorder"}
+    other = client.post("/driver/C-01/problems", json={"kind": "cannot-deliver"}).json()
+    assert other["options"] == [] and any(e["title"] == other["title"] for e in client.get("/summary").json()["events"])
+
+
+def test_office_changes_rebuild_the_plan(empty):
+    c = empty
+    assert c.get("/plan").json()["routes"] == []
+    assert c.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "Ravi"}).status_code == 201
+    assert c.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "Ravi"}).status_code == 409
+    item = {"product": "Covishield (COVID-19 vaccine)", "category": "vaccines and medicines", "quantity": 2000, "unit": "vials", "shelfLifeHours": 4320,
+            "storageMinC": 2, "storageMaxC": 8, "source": "list"}
+    order = {"shop": "PHC Jayanagar", "pickup": "Peenya depot", "drop": "11th Main, Jayanagar", "items": [item], "deliverFrom": "09:00", "deliverUntil": "12:00", "packedOn": "2026-11-01"}
+    created = c.post("/orders", json=order).json()
+    assert created["position"] is not None
+    plan = c.get("/plan").json()
+    assert [s["shop"] for s in plan["routes"][0]["stops"]] == ["PHC Jayanagar"]
+    frozen = {**order, "shop": "Ice", "items": [{**item, "product": "Ice cream", "category": "frozen food", "unit": "litres", "quantity": 10, "storageMinC": -25, "storageMaxC": -18}]}
+    c.post("/orders", json=frozen)
+    assert any("no frozen truck" in u for u in c.get("/plan").json()["unplanned"])
+    assert c.post("/orders", json={**order, "deliverFrom": "12:00", "deliverUntil": "09:00"}).status_code == 422
+    assert c.delete(f"/orders/{created['id']}").status_code == 204
+    assert c.delete(f"/orders/{created['id']}").status_code == 404
+    assert c.post("/trucks/C-01/available", json={"available": False}).status_code == 204
+    assert c.get("/plan").json()["routes"] == []
+
+
+def test_changes_after_the_day_started_wait_for_the_office(client):
+    order = {"shop": "Late order", "pickup": "Peenya depot", "drop": "Hebbal", "deliverFrom": "10:00", "deliverUntil": "13:00", "packedOn": "2026-11-15",
+             "items": [{"product": "Eggs", "category": "eggs", "quantity": 10, "unit": "trays", "shelfLifeHours": 480, "storageMinC": 4, "storageMaxC": 8}]}
+    before = client.get("/plan").json()
+    client.post("/orders", json=order)
+    after = client.get("/plan").json()
+    assert after["outdated"] and [r["truckId"] for r in after["routes"]] == [r["truckId"] for r in before["routes"]]
+    assert client.get("/problems").json()  # the breakdown is still there
+    fresh = client.post("/plan/rebuild").json()
+    assert not fresh["outdated"] and any(s["shop"] == "Late order" for r in fresh["routes"] for s in r["stops"])
+    assert client.get("/problems").json() == []

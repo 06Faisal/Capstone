@@ -2,3 +2,9 @@ node_modules
 dist
 .env
 .env.local
+__pycache__/
+*.pyc
+.venv/
+.pytest_cache/
+backend/data/*.db
+frontend/src/api/openapi.json

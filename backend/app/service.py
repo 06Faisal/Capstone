@@ -1,0 +1,263 @@
+"""What each endpoint does. Keeps the stored plan in step with orders and trucks, and records what happens during the day."""
+import functools
+import threading
+import uuid
+from typing import Optional
+
+from . import catalogue, config, geo, live, planner, replan
+from .live import Delivered
+from .models import (Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
+                     SummaryEvent, Truck, TruckLine)
+from .planner import StoredPlan, hhmm
+from .store import Store
+
+DAY_COLLECTIONS = ("plan", "problems", "options", "deliveries", "loading", "events")
+
+
+class NotFound(Exception):
+    pass
+
+
+class Conflict(Exception):
+    pass
+
+
+def _one_at_a_time(cls):
+    """Requests arrive on several threads; each public method runs alone so the plan is never rebuilt or changed twice at once."""
+    lock = threading.RLock()
+    for name, fn in list(vars(cls).items()):
+        if callable(fn) and not name.startswith("_"):
+            def wrap(f):
+                @functools.wraps(f)
+                def run(*a, **k):
+                    with lock:
+                        return f(*a, **k)
+                return run
+            setattr(cls, name, wrap(fn))
+    return cls
+
+
+@_one_at_a_time
+class Service:
+    def __init__(self, store: Store):
+        self.store = store
+
+    # ---------------- Products
+    def products(self) -> list[Product]:
+        added = {p.name.lower(): p for p in self.store.all("products", Product)}
+        merged = [added.pop(p.name.lower(), p) for p in catalogue.default_products()]
+        return merged + list(added.values())
+
+    def add_product(self, p: Product) -> Product:
+        self.store.put("products", p.name.lower(), p)
+        return p
+
+    # ---------------- Orders and trucks
+    def orders(self) -> list[Order]:
+        return self.store.all("orders", Order, newest_first=True)
+
+    def add_order(self, new: NewOrder, order_id: Optional[str] = None) -> Order:
+        order = Order(**new.model_dump(), id=order_id or uuid.uuid4().hex[:8], position=geo.locate(new.drop, self.store))
+        self.store.put("orders", order.id, order)
+        return order
+
+    def remove_order(self, order_id: str) -> None:
+        if not self.store.delete("orders", order_id):
+            raise NotFound(f"No order {order_id}")
+
+    def trucks(self) -> list[Truck]:
+        return self.store.all("trucks", Truck)
+
+    def add_truck(self, new: NewTruck, spare: bool = False) -> Truck:
+        if self.store.get("trucks", new.id, Truck):
+            raise Conflict(f"Truck {new.id} already exists")
+        role = "Spare: stays at the depot for emergencies" if spare else "Regular route truck"
+        truck = Truck(**new.model_dump(), role=role, spare=spare)
+        self.store.put("trucks", truck.id, truck)
+        return truck
+
+    def set_available(self, truck_id: str, available: bool) -> None:
+        truck = self.store.get("trucks", truck_id, Truck)
+        if not truck:
+            raise NotFound(f"No truck {truck_id}")
+        truck.available_today = available
+        self.store.put("trucks", truck.id, truck)
+
+    # ---------------- The plan
+    def _day_started(self) -> bool:
+        return any(self.store.all(c, Delivered if c == "deliveries" else DoorEvent if c == "loading" else Problem) for c in ("deliveries", "loading", "problems"))
+
+    def _is_current(self, plan: StoredPlan) -> bool:
+        return plan.key == planner.plan_key(list(reversed(self.orders())), self.trucks(), live.today())
+
+    def stored_plan(self) -> StoredPlan:
+        """The day's plan. It is rebuilt by itself when orders or trucks change before anything has happened today,
+        and on a new day. Once trucks are out, changes only mark it out of date (see `rebuild`)."""
+        plan = self.store.get("plan", "today", StoredPlan)
+        if plan is None or plan.date != live.today().isoformat() or (not self._is_current(plan) and not self._day_started()):
+            plan = self.rebuild()
+        return plan
+
+    def rebuild(self) -> StoredPlan:
+        """Plans the day again from the dispatch time with the current orders and trucks. Clears what was recorded today."""
+        self.store.clear(DAY_COLLECTIONS)
+        plan = planner.build(list(reversed(self.orders())), self.trucks(), live.today(), self.store, self.products())
+        self.store.put("plan", "today", plan)
+        return plan
+
+    def ambient(self, plan: StoredPlan) -> list[float]:
+        return geo.hourly_temperature(plan.depot, live.today(), self.store)
+
+    def delivered(self) -> list[Delivered]:
+        return self.store.all("deliveries", Delivered)
+
+    def plan(self) -> Plan:
+        plan = self.stored_plan()
+        view = live.view_plan(plan, self.store, self.ambient(plan), self.delivered(), live.now_minute(), f"{config.DEPOT_NAME}, {config.CITY}")
+        view.outdated = not self._is_current(plan)
+        return view
+
+    def _route(self, plan: StoredPlan, truck_id: str):
+        route = live.find_route(plan, truck_id)
+        if not route:
+            raise NotFound(f"Truck {truck_id} has no route today")
+        return route
+
+    def driver_route(self, truck_id: str) -> Route:
+        plan = self.stored_plan()
+        route = self._route(plan, truck_id)
+        done = {d.order_id: d for d in self.delivered() if d.truck_id == route.truck_id}
+        return live.view_route(route, self.store, self.ambient(plan), done, live.now_minute())
+
+    # ---------------- Driver records
+    def door_events(self, truck_id: str) -> list[DoorEvent]:
+        plan = self.stored_plan()
+        route = self._route(plan, truck_id)
+        events = [e for e in [self.store.get("loading", route.truck_id, DoorEvent)] if e]
+        by_id = {s.order_id: s for s in route.stops}
+        for d in self.delivered():
+            if d.truck_id == route.truck_id and d.order_id in by_id:
+                s = by_id[d.order_id]
+                what = f"{s.items[0].quantity:g} {s.items[0].unit}" if len(s.items) == 1 else f"{len(s.items)} items"
+                events.append(DoorEvent(place=f"{s.shop}, {s.area}", time=d.time, detail=f"{what} out", minutes=d.door_minutes))
+        return events
+
+    def record_loading(self, truck_id: str, rec: LoadingRecord, at: Optional[float] = None) -> None:
+        route = self._route(self.stored_plan(), truck_id)
+        self.store.put("loading", route.truck_id, DoorEvent(place=f"Loading at {config.DEPOT_NAME}", time=hhmm(at if at is not None else live.now_minute()),
+                                                            detail=f"{rec.stops_loaded} stops loaded", minutes=max(1, round(rec.door_seconds / 60))))
+
+    def record_delivery(self, truck_id: str, rec: DeliveryRecord, at: Optional[float] = None) -> None:
+        route = self._route(self.stored_plan(), truck_id)
+        if not 1 <= rec.stop_number <= len(route.stops):
+            raise NotFound(f"Truck {truck_id} has no stop {rec.stop_number}")
+        stop = route.stops[rec.stop_number - 1]
+        when = hhmm(at if at is not None else live.now_minute())
+        self.store.put("deliveries", f"{route.truck_id}:{stop.order_id}", Delivered(truck_id=route.truck_id, order_id=stop.order_id, time=when,
+                                                                                     door_minutes=max(1, round(rec.door_seconds / 60)), record=rec.model_dump(by_alias=True)))
+        short = [f"{l.name}: {l.delivered:g} of {l.expected:g} {l.unit}" for l in rec.delivered if l.delivered < l.expected]
+        if short or rec.damaged:
+            detail = "; ".join(short + (["goods reported damaged"] if rec.damaged else []))
+            self.add_event(when, f"{stop.shop} received less than ordered", f"{detail}. Signed by {rec.received_by}.")
+
+    # ---------------- Problems
+    def problems(self) -> list[Problem]:
+        self.stored_plan()
+        return self.store.all("problems", Problem, newest_first=True)
+
+    def report_problem(self, truck_id: str, kind: ProblemKind, note: str = "", at: Optional[float] = None) -> Problem:
+        plan = self.stored_plan()
+        route = self._route(plan, truck_id)
+        minute = at if at is not None else live.now_minute()
+        ambient = self.ambient(plan)
+        done_ids = {d.order_id for d in self.delivered() if d.truck_id == route.truck_id}
+        sched = planner.schedule(route, self.store, ambient, minute)
+        _, position, _ = live.geometry(sched, minute, self.store)
+        sit = replan.Situation(route, [s for s in route.stops if s.order_id in done_ids], [s for s in route.stops if s.order_id not in done_ids], position, minute)
+        title, summary = replan.title(kind, route.truck_id, position, len(sit.left))
+        if note:
+            summary += f" Driver's note: {note}"
+        spares = replan.free_spares(plan, self.trucks(), route.truck_type)
+        color = config.ROUTE_COLORS[len(plan.routes) % len(config.ROUTE_COLORS)]
+        options, stored = replan.evaluate(plan, sit, replan.candidates(kind, sit, spares, plan.depot, color, self.store, ambient), self.store, ambient)
+        problem = Problem(id=uuid.uuid4().hex[:8], truck_id=route.truck_id, kind=kind, title=title, summary=summary, raised_at=hhmm(minute), options=options)
+        if kind == "breakdown" and not spares:
+            problem.summary += " No spare truck of this type is free."
+        self.store.put("problems", problem.id, problem)
+        for o, s in zip(options, stored):
+            self.store.put("options", f"{problem.id}:{o.id}", s)
+        if not options:  # nothing to decide; it goes straight into the day's record
+            self.add_event(problem.raised_at, title, summary)
+        self._mark_on_route(plan, route, kind, sit)
+        return problem
+
+    def _mark_on_route(self, plan: StoredPlan, route, kind: ProblemKind, sit) -> None:
+        """Until someone decides, the plan shows what is happening: a broken truck stands still, a warm truck keeps driving."""
+        if kind == "breakdown":
+            route.stops = sit.done + sit.left
+            route.hold_position, route.hold_from, route.hold_until, route.hold_after = sit.position, sit.minute, None, len(sit.done)
+        elif kind == "cooling":
+            route.cooling_failed_minute = sit.minute
+        elif kind == "traffic":
+            route.slowdown_from, route.slowdown = sit.minute, config.TRAFFIC_SLOWDOWN
+        else:
+            return
+        self.store.put("plan", "today", plan)
+
+    def choose(self, problem_id: str, choice: Choice) -> Problem:
+        plan = self.stored_plan()
+        problem = self.store.get("problems", problem_id, Problem)
+        if not problem:
+            raise NotFound(f"No problem {problem_id}")
+        if problem.chosen_option_id:
+            raise Conflict("A choice was already made for this problem")
+        option = next((o for o in problem.options if o.id == choice.option_id), None)
+        routes = self.store.get("options", f"{problem_id}:{choice.option_id}", replan.OptionRoutes)
+        if not option or not routes:
+            raise NotFound(f"No option {choice.option_id}")
+        i = next(i for i, r in enumerate(plan.routes) if r.truck_id == routes.replace)
+        ambient = self.ambient(plan)
+        for r in routes.routes:
+            planner.set_etas(r, planner.schedule(r, self.store, ambient))
+        plan.routes[i:i + 1] = routes.routes
+        self.store.put("plan", "today", plan)
+        problem.chosen_option_id = option.id
+        self.store.put("problems", problem.id, problem)
+        worst = replan.worst_cost(problem.options)
+        saved = f" This saved about ₹{round(worst - option.estimated_cost):,} compared with the costliest choice." if worst and worst > option.estimated_cost else ""
+        self.add_event(problem.raised_at, problem.title, f"You chose “{option.name}”.{saved}")
+        return problem
+
+    # ---------------- The day
+    def add_event(self, time: str, title: str, detail: str) -> None:
+        self.store.put("events", uuid.uuid4().hex[:8], SummaryEvent(time=time, title=title, detail=detail))
+
+    def summary(self) -> DaySummary:
+        plan = self.stored_plan()
+        ambient, now = self.ambient(plan), live.now_minute()
+        delivered = {(d.truck_id, d.order_id): d for d in self.delivered()}
+        total = done = on_time = fresh = 0
+        lines = []
+        for r in plan.routes:
+            sched = planner.schedule(r, self.store, ambient, now)
+            status = live.status_of(r, sched, {o for t, o in delivered if t == r.truck_id}, now)
+            n_done = 0
+            for s, qs in zip(r.stops, sched.qualities):
+                total += 1
+                d = delivered.get((r.truck_id, s.order_id))
+                if d:
+                    n_done += 1
+                    on_time += planner.minute_of(d.time) <= s.window_until
+                    fresh += min(qs) >= config.OK_QUALITY
+            done += n_done
+            extra = {"Broken down": " · broke down", "Cooling failed": " · cooling failed"}.get(status, "")
+            lines.append(TruckLine(id=r.truck_id, text=f"{n_done} of {len(r.stops)} delivered · {sched.km:.0f} km{extra}"))
+        cost = round(sum(planner.expected_cost(r, self.store, ambient) for r in plan.routes))
+        diff = cost - plan.planned_cost
+        note = "Same as planned" if abs(diff) < 1 else f"₹{abs(round(diff)):,} {'more' if diff > 0 else 'less'} than planned"
+        events = sorted(self.store.all("events", SummaryEvent), key=lambda e: e.time)
+        return DaySummary(delivered=f"{done} of {total}", on_time=f"{on_time} of {done}", fresh=f"{fresh} of {done}", cost=cost, cost_note=note, events=events, trucks=lines)
+
+    # ---------------- Form helpers
+    def check(self, items):
+        return catalogue.check(items, self.products())
