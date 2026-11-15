@@ -15,6 +15,7 @@ export interface Api {
   getTrucks(): Promise<Truck[]>;
   addTruck(truck: NewTruck): Promise<Truck>;
   setTruckAvailable(id: string, available: boolean): Promise<void>;
+  removeTruck(id: string): Promise<void>;
   getPlan(): Promise<Plan>;
   /** Plans the day again with the current orders and trucks; clears what was recorded today. */
   rebuildPlan(): Promise<Plan>;

@@ -32,6 +32,7 @@ export const api: Api = {
   removeOrder: (orderId) => call(`/orders/${id(orderId)}`, { method: "DELETE" }),
   getTrucks: () => call("/trucks"),
   addTruck: (truck) => call("/trucks", post(truck)),
+  removeTruck: (truckId) => call(`/trucks/${id(truckId)}`, { method: "DELETE" }),
   setTruckAvailable: (truckId, available) => call(`/trucks/${id(truckId)}/available`, post({ available })),
   getPlan: () => call("/plan"),
   rebuildPlan: () => call("/plan/rebuild", { method: "POST" }),

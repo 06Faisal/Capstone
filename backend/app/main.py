@@ -79,6 +79,10 @@ def create_app(store: Store | None = None) -> FastAPI:
     def add_truck(t: NewTruck) -> Truck:
         return svc.add_truck(t)
 
+    @app.delete("/trucks/{truck_id}", tags=["office"], status_code=204)
+    def remove_truck(truck_id: str) -> None:
+        svc.remove_truck(truck_id)
+
     @app.post("/trucks/{truck_id}/available", tags=["office"], status_code=204)
     def set_available(truck_id: str, body: Availability) -> None:
         svc.set_available(truck_id, body.available)

@@ -39,6 +39,7 @@ export function TrucksPage() {
                     <Button variant={t.availableToday ? "primary" : "secondary"} aria-pressed={t.availableToday} onClick={() => void api.setTruckAvailable(t.id, !t.availableToday).then(state.reload)}>
                       {t.availableToday ? "Available today (tap to switch off)" : "Not on a route today (tap to switch on)"}
                     </Button>
+                    <Button variant="secondary" onClick={() => { if (window.confirm(`Remove truck ${t.id} for good?`)) void api.removeTruck(t.id).then(state.reload); }}>Remove truck</Button>
                   </div>
                 </Card>
               ))}

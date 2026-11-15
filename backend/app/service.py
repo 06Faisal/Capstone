@@ -76,6 +76,10 @@ class Service:
         self.store.put("trucks", truck.id, truck)
         return truck
 
+    def remove_truck(self, truck_id: str) -> None:
+        if not self.store.delete("trucks", truck_id):
+            raise NotFound(f"No truck {truck_id}")
+
     def set_available(self, truck_id: str, available: bool) -> None:
         truck = self.store.get("trucks", truck_id, Truck)
         if not truck:

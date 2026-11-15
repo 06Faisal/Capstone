@@ -109,6 +109,8 @@ def test_office_changes_rebuild_the_plan(empty):
     assert c.delete(f"/orders/{created['id']}").status_code == 404
     assert c.post("/trucks/C-01/available", json={"available": False}).status_code == 204
     assert c.get("/plan").json()["routes"] == []
+    assert c.delete("/trucks/C-01").status_code == 204 and c.get("/trucks").json() == []
+    assert c.delete("/trucks/C-01").status_code == 404
 
 
 def test_changes_after_the_day_started_wait_for_the_office(client):
