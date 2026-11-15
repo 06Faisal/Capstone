@@ -1,0 +1,99 @@
+/* ============================================================
+   THE LOOK OF THE APP LIVES HERE.
+   Change a value below and every screen follows.
+   ============================================================ */
+:root {
+  /* Ice palette */
+  --ice-50: #eff8fa;   /* page background */
+  --ice-100: #e6f5f8;  /* soft panels */
+  --ice-200: #cdebf2;  /* highlights, selected rows */
+  --ice-300: #c3dee6;  /* card borders */
+  --ice-400: #9cc5d0;  /* input borders */
+  --ice-sidebar: #d7eef3;
+  --ice-sidebar-line: #a9d3dd;
+
+  /* Deep glacier: buttons, links, active items */
+  --primary: #0b5d78;
+  --primary-dark: #084a60;
+  --on-primary: #ffffff;
+
+  /* Text */
+  --ink: #0c2a33;
+  --muted: #3f5963;
+  --surface: #ffffff;
+  --hairline: #dceef2;
+
+  /* Status colours (always paired with words, never colour alone) */
+  --ok: #166534;
+  --ok-bg: #e6f4ea;
+  --ok-border: #5fa777;
+  --warn: #8a3d06;
+  --warn-bg: #fdebd3;
+  --warn-border: #c2731c;
+  --neutral-bg: #dceef2;
+  --neutral: #274650;
+
+  /* Solid fills that carry white (or dark) text */
+  --ok-solid: #166534;
+  --warn-solid: #8a3d06;
+  --on-solid: #ffffff;
+  --dark-solid: #0c2a33;
+  --on-dark: #ffffff;
+  --done: #8a94a6;
+
+  /* Motion: how fast and how springy things move. Set --speed to 0 to switch all motion off. */
+  --speed: 1;
+  --fast: calc(140ms * var(--speed));
+  --medium: calc(280ms * var(--speed));
+  --slow: calc(520ms * var(--speed));
+  --ease: cubic-bezier(0.22, 0.8, 0.26, 1);
+  --spring: cubic-bezier(0.34, 1.4, 0.64, 1);
+
+  /* Shape and type */
+  --radius: 10px;
+  --radius-lg: 14px;
+  --font-body: "IBM Plex Sans", system-ui, sans-serif;
+  --font-head: "Sora", "IBM Plex Sans", system-ui, sans-serif;
+
+  /* Spacing scale */
+  --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px;
+}
+
+/* ============================================================
+   COLOUR TEMPLATES
+   Each block below is one template. The app applies it by
+   setting data-theme on the page (see src/lib/theme.ts).
+   To add a template: copy a block, rename it, change the values,
+   and add its name to THEMES in src/lib/theme.ts.
+   ============================================================ */
+
+/* Frost: pale sky ice with a deep ice-indigo */
+[data-theme="frost"] {
+  --ice-50: #f4f8fd; --ice-100: #eaf1fb; --ice-200: #d6e4f7; --ice-300: #c5d6ee; --ice-400: #9db6d8;
+  --ice-sidebar: #e1ecfa; --ice-sidebar-line: #b7cce8;
+  --primary: #2452b3; --primary-dark: #1b3f8c;
+  --ink: #0f2140; --muted: #44546f; --hairline: #e1eaf6;
+  --neutral-bg: #e1eaf6; --neutral: #2a3b5c; --dark-solid: #0f2140;
+}
+
+/* Aurora: ice with a green-teal glow */
+[data-theme="aurora"] {
+  --ice-50: #eff9f6; --ice-100: #e3f4ef; --ice-200: #c8ebe1; --ice-300: #bcdfd5; --ice-400: #93c7b8;
+  --ice-sidebar: #d5f0e8; --ice-sidebar-line: #a6d6c8;
+  --primary: #0a6b5e; --primary-dark: #07554a;
+  --ink: #0b2b27; --muted: #3c5a54; --hairline: #d9efe8;
+  --neutral-bg: #d9efe8; --neutral: #24463f; --dark-solid: #0b2b27;
+}
+
+/* Polar night: dark, for night shifts and low light */
+[data-theme="polar"] {
+  --ice-50: #0b1a22; --ice-100: #10242d; --ice-200: #17384a; --ice-300: #24444f; --ice-400: #3a6373;
+  --ice-sidebar: #0e222c; --ice-sidebar-line: #1f3d49;
+  --primary: #5cc8e4; --primary-dark: #8adbf0; --on-primary: #062029;
+  --ink: #e6f4f8; --muted: #a3bec7; --surface: #132a34; --hairline: #1f3d49;
+  --ok: #7bd99a; --ok-bg: #123524; --ok-border: #2e7d4f;
+  --warn: #ffb86b; --warn-bg: #3a2610; --warn-border: #a8641f;
+  --neutral-bg: #1c3a46; --neutral: #cfe3ea;
+  --ok-solid: #2e9d5b; --warn-solid: #c2731c; --on-solid: #0b1a22;
+  --dark-solid: #e6f4f8; --on-dark: #0b1a22; --done: #5f7781;
+}

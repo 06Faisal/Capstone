@@ -1,0 +1,15 @@
+.office { display: flex; flex-wrap: wrap; min-height: 100vh; align-items: stretch; }
+.office__side { flex: 1 1 232px; background: var(--ice-sidebar); border-right: 1px solid var(--ice-sidebar-line); padding: 18px 14px; display: flex; flex-direction: column; gap: 4px; }
+.office__brand { display: flex; align-items: center; gap: 10px; padding: 4px 8px 16px; font-family: var(--font-head); font-weight: 700; font-size: 17px; line-height: 1.15; }
+.office__logo { width: 34px; height: 34px; border-radius: 8px; background: var(--primary); color: var(--on-primary); display: flex; align-items: center; justify-content: center; }
+.office__nav { display: flex; flex-direction: column; gap: 2px; }
+.office__link { transition: background-color var(--fast) var(--ease), color var(--fast) var(--ease), transform var(--fast) var(--ease); display: flex; align-items: center; gap: 12px; padding: 12px 14px; border-radius: var(--radius); color: var(--ink); text-decoration: none; font-weight: 500; }
+.office__link:hover { background: var(--ice-200); color: var(--ink); transform: translateX(3px); }
+.office__link.active { background: var(--primary); color: var(--on-primary); font-weight: 600; }
+.office__count { margin-left: auto; padding: 1px 9px; border-radius: 999px; background: var(--surface); color: var(--ink); font-size: 12px; font-weight: 600; }
+.office__count--warn { background: var(--warn-solid); color: var(--on-solid); }
+.office__rule { height: 1px; background: var(--ice-sidebar-line); margin: 6px 4px; }
+.office__body { flex: 999 1 560px; min-width: 0; display: flex; flex-direction: column; }
+.office__top { background: var(--surface); border-bottom: 1px solid var(--ice-300); padding: 10px 24px; display: flex; flex-wrap: wrap; align-items: center; gap: 12px; }
+.office__main { max-width: 1180px; width: 100%; margin: 0 auto; padding: 24px; display: flex; flex-direction: column; gap: 20px; }
+.office__avatar { width: 36px; height: 36px; border-radius: 50%; background: var(--ice-200); color: var(--primary-dark); display: flex; align-items: center; justify-content: center; font-weight: 600; }

@@ -1,216 +1,96 @@
-# Cold-Chain Optimization with QUBO-Based Routing and Scheduling
+# Cold-Chain Console — web app (frontend)
 
-A working, sensor-free system that plans and re-plans refrigerated delivery rounds
-using a QUBO (Quadratic Unconstrained Binary Optimization) formulation solved by
-quantum-inspired simulated annealing, where **spoilage risk is a term in the
-objective**, not a filter applied afterwards.
-
-No IoT hardware. Container temperature is simulated from the refrigeration
-setpoint, the door-opening history of the route, and real ambient temperature from
-a public weather service.
+The office app (dispatcher) and the driver phone app, in one React project.
+It runs today on built-in sample data; connecting your FastAPI backend is a one-line switch.
 
 ## Run it
 
-```bash
-pip install -r requirements.txt
-```
-
-```bash
-python app.py
-```
-
-Open <http://127.0.0.1:8000>. The console walks through three steps: load a shift,
-plan the round, then report a disruption and re-plan the stops not yet delivered.
-
-Tests:
-
-```bash
-python -m pytest tests -q
-```
-
-Benchmark:
-
-```bash
-python -m coldchain.evaluate.experiment --sizes 8,12,16,20 --seeds 5
-```
-
-## What is actually novel here
-
-The QUBO routing literature (Drexler 2023; Weinberg et al. 2023; Cattelan & Yarkoni
-2024) solves generic vehicle routing and ignores perishability. The cold-chain
-routing literature (Tsang et al. 2025; Hou et al. 2025; Zheng et al. 2025) models
-spoilage carefully but solves with classical heuristics. This project joins them.
-
-The join happens in one term:
+You need Node.js 18 or newer (free, from nodejs.org).
 
 ```
-H_spoilage = c_spoil * sum_{i,k,t}  urgency[i] * tau[t] * x[i,k,t]
+npm install        # once
+npm run dev        # start; open the address it prints (http://localhost:5173)
 ```
 
-Each shipment's urgency multiplies the expected elapsed time at the stop position it
-is assigned to, so an annealer that pushes a perishable load into a late slot pays
-for it in energy. The term is **linear**, so spoilage awareness costs zero extra
-binary variables — which matters, because variable count is what limits annealing
-quality, and a formulation that bought spoilage awareness with extra qubits would be
-unusable at any interesting size.
+- Office app: `http://localhost:5173/`
+- Driver app: `http://localhost:5173/driver` (open it on a phone, or narrow the browser window)
 
-## Temperature is a constraint, not just a cost
+Other commands: `npm run build` (checks types and makes the production files in `dist/`), `npm test` (runs the tests).
 
-A compartment has one thermostat, and permitted carriage bands do not all overlap.
-Bananas suffer chilling injury below about 12 °C; meat needs −1 to 4 °C; pharma is
-destroyed on either side of 2–8 °C. **No route ordering rescues a load that should
-never have been built**, so this is a hard constraint, not a penalty:
+## Where things live
 
 ```
-P_thermal = W * sum over incompatible (i,j), all k, all t, t'   x[i,k,t] * x[j,k,t']
+src/
+  theme/tokens.css      ← ALL colours, fonts, corner sizes. Change the look here.
+  theme/global.css      ← base styles and small layout helpers (.stack, .row, .split …)
+  components/           ← building blocks every screen uses
+    ui.tsx / ui.css        Button, Card, Badge, Stat, Field, Notice, Segmented, QuantityStepper …
+    MapView.tsx            the live map (Leaflet + free OpenStreetMap)
+    DoorTimer.tsx          the door-open clock
+    ThemePicker.tsx        the four dots that switch colour template
+    CountUp.tsx            numbers that count up, bars that fill
+    Icon.tsx               the icons
+  layout/
+    OfficeLayout.tsx      side menu + top strip (the MENU list is at the top of the file)
+    DriverLayout.tsx      phone frame + bottom tabs (the TABS list is at the top of the file)
+  pages/office/         ← one file per office screen
+  pages/driver/         ← one file per driver screen
+  api/
+    types.ts              the shape of every piece of data
+    client.ts             the list of everything the screens can ask for
+    sample/               sample data (products.ts, data.ts, routes.json)
+    http.ts               the same list, calling your real backend
+    index.ts              picks sample or real
+  lib/                  ← small helpers: formatting, data loading, door timer
+  App.tsx               ← the list of screens and their addresses
 ```
 
-Compatibility is a property of the *set* assigned to a vehicle, independent of visit
-order — so the penalty runs over position pairs and adds no variables. The classical
-baselines get the same constraint (`VehicleVar(i) != VehicleVar(j)`); letting
-OR-Tools build illegal loads it was never told about would make the comparison
-meaningless.
+Screens never contain colours, never fetch data directly, and never repeat a button's styling.
+That is what keeps changes small.
 
-Cold damage is modelled as its own term rather than folded into the Q10 curve.
-Treating cold as merely "slower spoilage" would teach the optimizer that the coldest
-truck is always safest, which is the exact mistake the constraint exists to prevent.
+## How to change common things
 
-In practice both solvers converge on the same real-world answer: bananas get their
-own truck at 12 °C.
+| I want to… | Do this |
+|---|---|
+| Change a colour, font or corner roundness | Edit the value in `src/theme/tokens.css`. Every screen follows. |
+| Add or change a colour template | Each template is one block at the bottom of `src/theme/tokens.css`. Copy a block, rename it, change the values, then add its name to `THEMES` in `src/lib/theme.ts`. |
+| Make all motion faster, slower or off | Change `--speed` in `src/theme/tokens.css` (1 = normal, 0.5 = twice as fast, 0 = off). The animations themselves are at the bottom of `src/theme/global.css`. |
+| Change how all buttons / cards / badges look | Edit `src/components/ui.css`. |
+| Reword text on a screen | Open that screen's file in `src/pages/…` and edit the text. |
+| Add a menu item and screen | Create `src/pages/office/NewPage.tsx`, add a `<Route>` in `src/App.tsx`, add a line to `MENU` in `src/layout/OfficeLayout.tsx`. |
+| Add a product or change a shelf life | Edit `src/api/sample/products.ts` (later: your backend's product table). |
+| Change the door-open limits | `UNLOADING_TARGET_MINUTES` in `pages/driver/UnloadPage.tsx`, `LOADING_TARGET_MINUTES` in `pages/driver/LoadPage.tsx`. |
+| Change the problems a driver can report | Edit the `KINDS` list in `pages/driver/HelpPage.tsx`. |
+| Use a different map style | Change `TILE_URL` and `ATTRIBUTION` in `src/components/MapView.tsx`. |
+| Add an icon | Add its path to the list in `src/components/Icon.tsx`. |
 
-## Deciding *when* to re-plan
+## Connecting the real backend
 
-A disruption is not a trigger. Re-planning constantly costs the crews' trust, so
-`control/monitor.py` compares the plan's projected outcome against what was promised
-at dispatch and returns `none` / `watch` / `act` with reasons in operational units:
+1. Copy `.env.example` to `.env` and set `VITE_API=http` and `VITE_API_URL` to your FastAPI address.
+2. Build the endpoints listed in `src/api/http.ts`. Each must return the shapes in `src/api/types.ts`.
 
-> Re-plan recommended
-> · projected spoilage up 22.5 points (8.8% to 31.3%)
-> · projected cost up 113.6%
-> · 6 urgent shipments now projected to miss: [3, 6, 11, 13, 15, 16]
-> · 6 stops can no longer be reached
+No screen needs to change. Until an endpoint exists, keep `VITE_API=sample`.
 
-Thresholds (`Thresholds`) are stated in money, percentage points of cargo, and hours
-late — things a depot manager can argue with — not solver quantities. Refrigeration
-failure typically reads `none`: it raises box temperature, but no re-route recovers
-it, so alerting would be noise.
+| Endpoint | Used by |
+|---|---|
+| `GET /products`, `GET/POST /orders`, `DELETE /orders/{id}` | Orders |
+| `GET/POST /trucks`, `POST /trucks/{id}/available` | Trucks |
+| `GET /plan` | Home, Today's plan, On the road |
+| `GET /problems`, `POST /problems/{id}/choose` | Problems |
+| `GET /summary` | End of day |
+| `GET /driver/{truck}/route`, `GET /driver/{truck}/doors` | Driver app |
+| `POST /driver/{truck}/loading`, `/deliveries`, `/problems` | Driver app |
 
-## How it works
+## What is sample and what is real
 
-```
-weather API + order book + fleet
-        |
-        v
-kinetic decay model  ->  urgency score per shipment
-        |
-        v
-QUBO: travel + urgency-weighted lateness + capacity/visit/window penalties
-        |
-        v
-simulated annealing (neal)  ->  decode  ->  repair  ->  routes
-        |
-        v
-exact forward simulation  ->  spoilage %, cost, on-time %, runtime
-        ^                                  |
-        |                                  v
-   re-plan (warm start)  <----------  disruption
-```
+- Real: the map (OpenStreetMap tiles, free, needs internet) and the route lines (computed once with the free OSRM service from the Bengaluru locality coordinates).
+- Sample: orders, shops, addresses, quantities, times, costs, temperatures, the breakdown, shelf lives.
+- Not built yet: login, file upload of an order list, picking a drop location on the map, a signature pad, live truck positions.
 
-| Layer | Module | Job |
-|---|---|---|
-| Data | `data/solomon.py`, `data/weather.py`, `data/disruption.py` | Instances, live ambient temperature, disruption events |
-| Prediction | `predict/decay.py`, `predict/urgency.py` | Q10 kinetics, chilling injury, thermal model, urgency scoring |
-| Optimization | `optimize/encoding.py`, `qubo.py`, `solve.py` | Encoding, BQM construction, annealing, repair |
-| Baseline | `optimize/baseline.py` | OR-Tools VRPTW, cost-only and spoilage-aware |
-| Control | `control/monitor.py` | Decides when the plan on the road is no longer worth following |
-| Evaluation | `evaluate/metrics.py`, `experiment.py` | Exact simulation, shared metrics, benchmark matrix |
-| Interface | `api/server.py`, `web/index.html` | Dispatch console |
+OpenStreetMap's public tile server is fine for development and a demo. For daily use by many people, switch `TILE_URL` to a provider with a free tier or host tiles yourself.
 
-### Two things worth knowing about the design
+## Other files in this repository
 
-**Nothing is scored by QUBO energy.** Energy is an optimizer-internal proxy built on
-estimated arrival times. Every reported number — for the QUBO and for the classical
-baselines alike — comes from `evaluate.metrics.simulate`, which walks each route with
-real travel times, waiting, door openings and thermal decay. One function judges all
-solvers, or the comparison would be meaningless.
-
-**The elapsed-time estimate is measured, not assumed.** `tau[t]`, the expected
-elapsed time at stop position `t`, is the formulation's weakest point. So `solve()`
-runs it as a self-consistency loop: solve with the a-priori estimate, simulate the
-result exactly, replace `tau` with the observed mean arrival per position, rebuild
-and re-solve warm-started. This is worth roughly 15% on total cost.
-
-## Honest results
-
-From `results/benchmark.csv` — 24 instances, R and C classes, 3 seeds each,
-medians. Regenerate with the command above.
-
-**Cost gap, QUBO vs the better classical baseline** (negative means QUBO cheaper):
-
-| n | median | best | worst |
-|---|---|---|---|
-| 8 | +0.7% | −0.6% | +2.0% |
-| 12 | +5.5% | +0.5% | +6.1% |
-| 16 | +7.4% | −1.7% | +16.4% |
-| 20 | +5.7% | +5.0% | +22.1% |
-
-**The QUBO does not beat OR-Tools, and the gap widens with instance size.** This is
-the expected result and it matches what the QUBO routing literature reports —
-Drexler (2023) finds the same degradation, for the same reason: the variable count
-grows as `n × vehicles × positions`, and annealing quality falls with it. What the
-formulation buys is speed (0.5–4.4 s against a 5 s classical budget) and a spoilage
-term that costs no extra variables.
-
-Where the system does win is **disruption response**, which is the capability the
-classical baselines do not have at all:
-
-| Event | Plan held | Re-planned | Improved in | Median re-plan |
-|---|---|---|---|---|
-| Vehicle breakdown | 2546 | 1667 | 16 of 24 | 1.04 s |
-| Traffic surge | 1392 | 1364 | 6 of 24 | 1.71 s |
-
-For milder disruptions the re-solve usually finds nothing better than the plan
-already running and keeps it. That is the correct answer, and it is reported as such
-rather than dressed up as a response.
-
-One caveat visible in the table: the feasible count falls at larger `n` for *every*
-solver, including both classical baselines — generated instances get tight enough
-that some route overruns the working day. That is instance difficulty, not solver
-failure, but it means feasibility rates at n ≥ 16 should not be read as a solver
-comparison.
-
-Known limitations, all disclosed in code comments and in the design spec:
-
-- Time windows are **soft** in the QUBO (exact arrival times would need
-  binary-expanded time variables — the failure mode Drexler reports). They are
-  evaluated exactly afterwards.
-- The depot return leg is charged at the last encoded position, slightly
-  over-charging vehicles that use fewer stops.
-- Instances are generated in Solomon's style by default. Drop real Solomon `.txt`
-  files into `data/` and the loader uses them with no code change.
-- Spoilage kinetics and carriage bands use typical literature/practice ranges per
-  product class, not values from one sourced study. They live in `config.py` for
-  exactly that reason.
-- The compartment is single-zone. Multi-temperature trailers with bulkheads would
-  relax the co-loading constraint and are not modelled.
-- Vehicle positions are simulated, not streamed. The monitor is polled through
-  `/api/monitor`; a live deployment would drive the same call from drivers' phone
-  GPS instead of from a button.
-
-## Inputs are operational, not academic
-
-The console asks what a depot manager knows: depot city, shift start and length,
-orders, product mix, trucks and pallet capacity, and whether to pull the live
-forecast. Solver settings are stated as a **priority** (cost / balanced / freshness)
-and a **planning time** (quick / standard / thorough); the mapping to annealing
-parameters lives in `api/server.py`.
-
-Shift start is a physical input, not a label. The same round dispatched at 05:00 and
-at 13:00 in Karachi delivers measurably different quality, because every door opening
-admits a share of the box-to-ambient temperature gap.
-
-## Stack
-
-Python 3.12 · `dimod` + `dwave-neal` (local annealing, no cloud account) · `ortools`
-· FastAPI · Leaflet · Open-Meteo. Swapping in D-Wave Leap changes one function,
-`optimize/solve.py::_sampler`; the formulation is unchanged.
+- `Literature_Review.docx`, `doc_1.docx`: project documents.
+- `docs/`: earlier design notes and plans.
+- The earlier Python version of the app (FastAPI backend, QUBO solver, tests) is kept in history under the tag `old-python-version`.
