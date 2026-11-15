@@ -6,17 +6,17 @@ import { useAsync } from "@/lib/useAsync";
 
 export function TrucksPage() {
   const state = useAsync(async () => ({ trucks: await api.getTrucks(), meta: await api.getMeta() }));
-  const [draft, setDraft] = useState({ id: "", type: "chilled" as TruckType, capacity: "", driver: "" });
+  const [draft, setDraft] = useState({ id: "", type: "chilled" as TruckType, capacity: "", driver: "", spare: false });
   const [error, setError] = useState("");
 
   async function addTruck() {
     if (!draft.id.trim() || !(Number(draft.capacity) > 0)) return setError("Please enter the truck name and how much it holds.");
     try {
-      await api.addTruck({ id: draft.id.trim(), type: draft.type, capacity: Number(draft.capacity), driver: draft.driver.trim() || "Not assigned" });
+      await api.addTruck({ id: draft.id.trim(), type: draft.type, capacity: Number(draft.capacity), driver: draft.driver.trim() || "Not assigned", spare: draft.spare });
     } catch (e) {
       return setError((e as Error).message);
     }
-    setDraft({ id: "", type: "chilled", capacity: "", driver: "" }); setError(""); await state.reload();
+    setDraft({ id: "", type: "chilled", capacity: "", driver: "", spare: false }); setError(""); await state.reload();
   }
 
   return (
@@ -53,6 +53,10 @@ export function TrucksPage() {
                 <Field label="Type">{(id) => <Select id={id} value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value as TruckType })}>{meta.truckTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select>}</Field>
                 <Field label="How many crates it holds">{(id) => <TextInput id={id} type="number" min={1} placeholder="e.g. 300" value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />}</Field>
                 <Field label="Driver's name">{(id) => <TextInput id={id} placeholder="optional" value={draft.driver} onChange={(e) => setDraft({ ...draft, driver: e.target.value })} />}</Field>
+                <label className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
+                  <input type="checkbox" checked={draft.spare} onChange={(e) => setDraft({ ...draft, spare: e.target.checked })} />
+                  <span>Spare truck: stays at the depot, used only when another truck has a problem</span>
+                </label>
                 {error && <Notice error>{error}</Notice>}
                 <Button onClick={() => void addTruck()}>Add truck</Button>
               </div>

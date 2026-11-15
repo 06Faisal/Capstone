@@ -5,7 +5,7 @@ import { DriverScreen } from "@/layout/DriverLayout";
 import { setMyTruck, useMyTruck } from "@/lib/myTruck";
 import { isWarm, onBoard, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
-import { cargoChip } from "./shared";
+import { cargoChip, routeOf } from "./shared";
 
 /** Which truck this phone belongs to: any truck with a route today. */
 function TruckChooser({ truck }: { truck: string }) {
@@ -15,7 +15,8 @@ function TruckChooser({ truck }: { truck: string }) {
     <Card label="This phone">
       <Field label="This phone is for truck">{(id) => (
         <Select id={id} value={truck} onChange={(e) => setMyTruck(e.target.value)}>
-          {(ids.includes(truck) ? ids : [truck, ...ids]).map((t) => <option key={t}>{t}</option>)}
+          {!truck && <option value="">Choose…</option>}
+          {(ids.includes(truck) || !truck ? ids : [truck, ...ids]).map((t) => <option key={t}>{t}</option>)}
         </Select>
       )}</Field>
     </Card>
@@ -24,12 +25,13 @@ function TruckChooser({ truck }: { truck: string }) {
 
 export function TruckPage() {
   const truck = useMyTruck();
-  const state = useAsync(async () => ({ route: await api.getDriverRoute(truck), doors: await api.getDoorEvents(truck) }), [truck]);
+  const state = useAsync(async () => ({ route: await routeOf(truck), doors: await api.getDoorEvents(truck) }), [truck]);
   const route = state.data?.route;
   return (
-    <DriverScreen title={`Truck ${truck}`} subtitle={route ? `${route.truckType} truck · ${onBoard(route)} items on board` : undefined} cargo={route && cargoChip(route)}
+    <DriverScreen title={truck ? `Truck ${truck}` : "Your truck"} subtitle={route ? `${route.truckType} truck · ${onBoard(route)} items on board` : undefined} cargo={route && cargoChip(route)}
       action={<LinkButton to="/driver/help" variant="secondary" block>Cooling not working? Report it</LinkButton>}>
-      <AsyncView state={state}>{({ route, doors }) => {
+      <TruckChooser truck={truck} />
+      {truck && <AsyncView state={state}>{({ route, doors }) => {
         const warm = isWarm(route);
         return (
           <>
@@ -48,8 +50,8 @@ export function TruckPage() {
             <Card label="Colours"><div className="row-between"><b>Colours</b><ThemePicker /></div></Card>
           </>
         );
-      }}</AsyncView>
-      <TruckChooser truck={truck} />
+      }}</AsyncView>}
+
     </DriverScreen>
   );
 }

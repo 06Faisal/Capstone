@@ -1,7 +1,8 @@
 import { useState } from "react";
 import { api } from "@/api";
 import { AsyncView, Button, Card, CheckLine, FreshnessBadge, LinkButton, Notice, PageHeader, Segmented, Stat } from "@/components/ui";
-import { rupees } from "@/lib/format";
+import { NoPlan } from "@/components/NoPlan";
+import { count, rupees } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 
 export function PlanPage() {
@@ -9,12 +10,13 @@ export function PlanPage() {
   const [truckId, setTruckId] = useState<string>();
   return (
     <AsyncView state={state}>{(plan) => {
+      if (plan.routes.length === 0) return <NoPlan title="Step 3 · Today's plan" plan={plan} />;
       const route = plan.routes.find((r) => r.truckId === truckId) ?? plan.routes[0];
       const stops = plan.routes.flatMap((r) => r.stops);
       const watch = stops.filter((s) => s.freshness === "Watch").length;
       return (
         <>
-          <PageHeader title="Step 3 · Today's plan" subtitle={`${plan.routes.length} trucks will make ${stops.length} deliveries. Check it, then send it to the drivers.`}
+          <PageHeader title="Step 3 · Today's plan" subtitle={`${count(plan.routes.length, "truck")} will make ${count(stops.length, "delivery", "deliveries")}. Check it, then send it to the drivers.`}
             actions={<><LinkButton to="/orders" variant="secondary">Change something</LinkButton><LinkButton to="/live">Send plan to drivers</LinkButton></>} />
           {plan.outdated && (
             <Notice error>
@@ -35,7 +37,7 @@ export function PlanPage() {
                 <div className="stack">
                   <h2>Pick a truck to see its stops</h2>
                   <Segmented label="Truck" value={route.truckId} onChange={setTruckId} options={plan.routes.map((r) => ({ value: r.truckId, label: r.truckId }))} />
-                  <div className="muted"><b style={{ color: "var(--ink)" }}>Truck {route.truckId} · {route.truckType}</b> · Driver {route.driver} · {route.stops.length} stops · {route.loadedCrates} of {route.capacity} loaded · {route.km} km</div>
+                  <div className="muted"><b style={{ color: "var(--ink)" }}>Truck {route.truckId} · {route.truckType}</b> · Driver {route.driver} · {count(route.stops.length, "stop")} · {route.loadedCrates} of {route.capacity} loaded · {route.km} km</div>
                   <div className="divided">
                     {route.stops.map((s) => (
                       <div key={s.number} className="row">

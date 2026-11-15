@@ -68,11 +68,11 @@ class Service:
     def trucks(self) -> list[Truck]:
         return self.store.all("trucks", Truck)
 
-    def add_truck(self, new: NewTruck, spare: bool = False) -> Truck:
+    def add_truck(self, new: NewTruck) -> Truck:
         if self.store.get("trucks", new.id, Truck):
             raise Conflict(f"Truck {new.id} already exists")
-        role = "Spare: stays at the depot for emergencies" if spare else "Regular route truck"
-        truck = Truck(**new.model_dump(), role=role, spare=spare)
+        role = "Spare: stays at the depot for emergencies" if new.spare else "Regular route truck"
+        truck = Truck(**new.model_dump(), role=role)
         self.store.put("trucks", truck.id, truck)
         return truck
 

@@ -6,14 +6,14 @@ import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { itemsLine, nextStop, onBoard, openStops } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
-import { cargoChip, ItemList } from "./shared";
+import { cargoChip, ItemList, routeOf } from "./shared";
 
 export function StopsPage() {
   const truck = useMyTruck();
-  const state = useAsync(async () => ({ route: await api.getDriverRoute(truck), doors: await api.getDoorEvents(truck) }), [truck]);
+  const state = useAsync(async () => ({ route: await routeOf(truck), doors: await api.getDoorEvents(truck) }), [truck]);
   const route = state.data?.route;
   return (
-    <DriverScreen title={`Truck ${truck}`} subtitle={route ? `${route.driver} · ${route.truckType} truck, set to ${route.setTemp} °C` : undefined} cargo={route && cargoChip(route)}>
+    <DriverScreen title={truck ? `Truck ${truck}` : "Your truck"} subtitle={route ? `${route.driver} · ${route.truckType} truck, set to ${route.setTemp} °C` : undefined} cargo={route && cargoChip(route)}>
       <AsyncView state={state}>{({ route, doors }) => {
         const next = nextStop(route);
         const others = [...openStops(route).filter((s) => s !== next), ...route.stops.filter((s) => s.status === "done").reverse()];

@@ -1,6 +1,5 @@
 """HTTP API for the Cold-Chain Console. Run: uvicorn app.main:app --reload  (docs at /docs)."""
 import typing
-from contextlib import asynccontextmanager
 
 from fastapi import FastAPI, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -9,7 +8,6 @@ from fastapi.responses import JSONResponse
 from . import catalogue, config, live
 from .models import (Availability, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Meta, NewOrder, NewTruck,
                      Option, Order, Plan, Problem, ProblemReport, Product, Route, Truck, Unit)
-from .seed import seed
 from .service import Conflict, NotFound, Service
 from .store import Store
 
@@ -17,14 +15,7 @@ from .store import Store
 def create_app(store: Store | None = None) -> FastAPI:
     svc = Service(store or Store())
 
-    @asynccontextmanager
-    async def lifespan(_: FastAPI):
-        if config.SEED_DEMO_DATA:
-            seed(svc)
-        svc.plan()  # builds the plan and fetches road shapes now, so the first visitor does not wait
-        yield
-
-    app = FastAPI(title="Cold-Chain Console API", version="2.0", lifespan=lifespan,
+    app = FastAPI(title="Cold-Chain Console API", version="2.0",
                   description="Plans refrigerated deliveries with OR-Tools, tracks freshness with the Arrhenius model and compares recovery options after problems on the road.")
     app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
     app.state.service = svc
@@ -40,7 +31,7 @@ def create_app(store: Store | None = None) -> FastAPI:
     # ---- reference data
     @app.get("/health", tags=["reference"])
     def health() -> dict:
-        return {"status": "ok"}
+        return {"status": "ok", "storage": svc.store.kind}
 
     @app.get("/meta", tags=["reference"])
     def meta() -> Meta:

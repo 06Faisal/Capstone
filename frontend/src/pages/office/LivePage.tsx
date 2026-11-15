@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "@/api";
 import { MapView } from "@/components/MapView";
+import { NoPlan } from "@/components/NoPlan";
 import { AsyncView, Badge, Button, Card, LinkButton, PageHeader } from "@/components/ui";
 import { doneStops, isWarm, itemsLine, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
@@ -11,6 +12,7 @@ export function LivePage() {
   const [expanded, setExpanded] = useState(false);
   return (
     <AsyncView state={state}>{(plan) => {
+      if (plan.routes.length === 0) return <NoPlan title="On the road" plan={plan} />;
       const selected = plan.routes.find((r) => r.truckId === selectedId) ?? plan.routes.find((r) => r.status !== "On time") ?? plan.routes[0];
       return (
         <>

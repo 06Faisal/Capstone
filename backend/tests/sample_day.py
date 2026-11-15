@@ -1,9 +1,9 @@
-"""A believable Bengaluru morning for the demo: 26 deliveries, six trucks plus a spare, a breakdown at 08:31.
-Runs only when the database has no trucks yet."""
-from . import config, live
-from .models import DeliveredLine, DeliveryRecord, LoadingRecord, NewOrder, NewTruck, OrderItem
-from .planner import minute_of
-from .service import Service
+"""Test data: a Bengaluru morning with 26 deliveries, six trucks plus a spare, and a breakdown at 08:31.
+Used only by the tests; the app itself starts empty."""
+from app import config, live
+from app.models import DeliveredLine, DeliveryRecord, LoadingRecord, NewOrder, NewTruck, OrderItem
+from app.planner import minute_of
+from app.service import Service
 
 TRUCKS = [("C-01", "chilled", 300, "Ravi"), ("C-02", "chilled", 300, "Imran"), ("C-03", "chilled", 300, "Suresh"), ("C-04", "chilled", 300, "Joseph"),
           ("K-01", "cool", 200, "Anil"), ("F-01", "frozen", 250, "Manju")]
@@ -45,7 +45,7 @@ def seed(svc: Service) -> None:
         return
     for t in TRUCKS:
         svc.add_truck(NewTruck(id=t[0], type=t[1], capacity=t[2], driver=t[3]))  # type: ignore[arg-type]
-    svc.add_truck(NewTruck(id=SPARE[0], type=SPARE[1], capacity=SPARE[2], driver=SPARE[3]), spare=True)  # type: ignore[arg-type]
+    svc.add_truck(NewTruck(id=SPARE[0], type=SPARE[1], capacity=SPARE[2], driver=SPARE[3], spare=True))  # type: ignore[arg-type]
     products = {p.name: p for p in svc.products()}
     day = live.today().isoformat()
     for n, (shop, address, lines, start, end) in enumerate(ORDERS, start=1):

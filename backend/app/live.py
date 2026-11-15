@@ -20,8 +20,8 @@ class Delivered(Model):
 
 
 def now_minute() -> float:
-    if config.DEMO_CLOCK:
-        h, m = config.DEMO_CLOCK.split(":")
+    if config.FIXED_CLOCK:
+        h, m = config.FIXED_CLOCK.split(":")
         return int(h) * 60 + int(m)
     t = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30)))
     return t.hour * 60 + t.minute

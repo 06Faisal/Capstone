@@ -501,6 +501,11 @@ export interface components {
             capacity: number;
             /** Driver */
             driver: string;
+            /**
+             * Spare
+             * @default false
+             */
+            spare?: boolean;
         };
         /** Option */
         Option: {
@@ -860,13 +865,13 @@ export interface components {
             capacity: number;
             /** Driver */
             driver: string;
-            /** Role */
-            role: string;
             /**
              * Spare
              * @default false
              */
             spare: boolean;
+            /** Role */
+            role: string;
             /**
              * Availabletoday
              * @default true

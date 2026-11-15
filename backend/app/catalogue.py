@@ -9,6 +9,12 @@ from .models import CheckItem, CheckLine, CheckResult, KeepApart, OrderItem, Pro
 TRUCK_LABEL: dict[str, str] = {"chilled": "Chilled truck (about 3 °C)", "cool": "Cool truck (about 13 °C)", "frozen": "Frozen truck (−18 °C)"}
 
 
+def truck_phrase(truck_type: str) -> str:
+    """The label for use inside a sentence: "chilled truck (about 3 °C)"."""
+    label = TRUCK_LABEL[truck_type]
+    return label[0].lower() + label[1:]
+
+
 @lru_cache
 def default_products() -> list[Product]:
     raw = json.loads((config.DATA_DIR / "products.json").read_text(encoding="utf-8"))

@@ -5,16 +5,16 @@ import { useSyncExternalStore } from "react";
  * and remembered on the phone. In a real deployment this would come from the driver's login.
  */
 const KEY = "coldchain-driver-truck";
-const DEFAULT_TRUCK = "C-02";
 const listeners = new Set<() => void>();
 
+/** "" means not chosen yet; the Truck tab asks. */
 function read(): string {
   const fromLink = new URLSearchParams(window.location.search).get("truck");
   if (fromLink) return fromLink;
   try {
-    return localStorage.getItem(KEY) ?? DEFAULT_TRUCK;
+    return localStorage.getItem(KEY) ?? "";
   } catch {
-    return DEFAULT_TRUCK;
+    return "";
   }
 }
 

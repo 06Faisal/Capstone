@@ -1,62 +1,100 @@
-"""A small SQLite store. Each collection keeps its records as JSON, validated by the models on the way in and out."""
+"""Where everything is saved. Records are kept as JSON, checked by the models on the way in and out.
+
+Uses Postgres when DATABASE_URL (or POSTGRES_URL) is set, e.g. a free Neon database on Vercel;
+otherwise a SQLite file on this computer (data/coldchain.db).
+"""
 import json
+import os
 import sqlite3
 import threading
-from typing import Iterable, Optional, Type, TypeVar
+from typing import Any, Iterable, Optional, Type, TypeVar
 
 from pydantic import BaseModel
 
 from . import config
 
 M = TypeVar("M", bound=BaseModel)
-_lock = threading.RLock()  # one connection is shared by the server threads, so every use goes through this lock
+
+SCHEMA = [
+    "CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))",
+    "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)",
+]
 
 
 class Store:
-    def __init__(self, path: str | None = None):
-        self.conn = sqlite3.connect(str(path or config.DB_PATH), check_same_thread=False)
-        self.conn.execute("CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))")
-        self.conn.execute("CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)")
-        self.conn.commit()
+    def __init__(self, path: str | None = None, url: str | None = None):
+        self.url = url if url is not None else (os.getenv("DATABASE_URL") or os.getenv("POSTGRES_URL") or "")
+        self.path = str(path or config.DB_PATH)
+        self.lock = threading.RLock()  # one connection is shared by the server threads
+        self.conn: Any = None
+        self._connect()
+        for sql in SCHEMA:
+            self._run(sql)
+
+    @property
+    def kind(self) -> str:
+        return "postgres" if self.url else "sqlite"
+
+    def _connect(self) -> None:
+        if self.url:
+            import psycopg
+            self.conn = psycopg.connect(self.url, autocommit=True)
+        else:
+            os.makedirs(os.path.dirname(self.path) or ".", exist_ok=True)
+            self.conn = sqlite3.connect(self.path, check_same_thread=False, isolation_level=None)
+
+    def _run(self, sql: str, args: tuple = (), fetch: str = "") -> Any:
+        """Runs one statement. `?` placeholders work for both databases. Reconnects once if the connection dropped."""
+        if self.url:
+            sql = sql.replace("?", "%s")
+        with self.lock:
+            for attempt in (1, 2):
+                try:
+                    cur = self.conn.execute(sql, args)
+                    if fetch == "one":
+                        return cur.fetchone()
+                    if fetch == "all":
+                        return cur.fetchall()
+                    return cur.rowcount
+                except Exception:
+                    if attempt == 2 or not self.url:
+                        raise
+                    self._connect()
 
     # ---- records
     def put(self, collection: str, key: str, item: BaseModel) -> None:
-        with _lock:
-            row = self.conn.execute("SELECT seq FROM records WHERE collection=? AND id=?", (collection, key)).fetchone()
-            seq = row[0] if row else (self.conn.execute("SELECT COALESCE(MAX(seq), 0) + 1 FROM records WHERE collection=?", (collection,)).fetchone()[0])
-            self.conn.execute("INSERT OR REPLACE INTO records VALUES (?, ?, ?, ?)", (collection, key, item.model_dump_json(by_alias=True), seq))
-            self.conn.commit()
+        body = item.model_dump_json(by_alias=True)
+        with self.lock:
+            row = self._run("SELECT seq FROM records WHERE collection=? AND id=?", (collection, key), "one")
+            if row:
+                self._run("UPDATE records SET body=? WHERE collection=? AND id=?", (body, collection, key))
+            else:
+                seq = self._run("SELECT COALESCE(MAX(seq), 0) + 1 FROM records WHERE collection=?", (collection,), "one")[0]
+                self._run("INSERT INTO records (collection, id, body, seq) VALUES (?, ?, ?, ?)", (collection, key, body, seq))
 
     def get(self, collection: str, key: str, model: Type[M]) -> Optional[M]:
-        with _lock:
-            row = self.conn.execute("SELECT body FROM records WHERE collection=? AND id=?", (collection, key)).fetchone()
+        row = self._run("SELECT body FROM records WHERE collection=? AND id=?", (collection, key), "one")
         return model.model_validate_json(row[0]) if row else None
 
     def all(self, collection: str, model: Type[M], newest_first: bool = False) -> list[M]:
         order = "DESC" if newest_first else "ASC"
-        with _lock:
-            rows = self.conn.execute(f"SELECT body FROM records WHERE collection=? ORDER BY seq {order}", (collection,)).fetchall()
+        rows = self._run(f"SELECT body FROM records WHERE collection=? ORDER BY seq {order}", (collection,), "all")
         return [model.model_validate_json(r[0]) for r in rows]
 
     def delete(self, collection: str, key: str) -> bool:
-        with _lock:
-            cur = self.conn.execute("DELETE FROM records WHERE collection=? AND id=?", (collection, key))
-            self.conn.commit()
-            return cur.rowcount > 0
+        return self._run("DELETE FROM records WHERE collection=? AND id=?", (collection, key)) > 0
 
     def clear(self, collections: Iterable[str]) -> None:
-        with _lock:
-            for c in collections:
-                self.conn.execute("DELETE FROM records WHERE collection=?", (c,))
-            self.conn.commit()
+        for c in collections:
+            self._run("DELETE FROM records WHERE collection=?", (c,))
 
     # ---- cache for map lookups and travel times
     def cache_get(self, key: str):
-        with _lock:
-            row = self.conn.execute("SELECT body FROM cache WHERE key=?", (key,)).fetchone()
+        row = self._run("SELECT body FROM cache WHERE key=?", (key,), "one")
         return json.loads(row[0]) if row else None
 
     def cache_put(self, key: str, value) -> None:
-        with _lock:
-            self.conn.execute("INSERT OR REPLACE INTO cache VALUES (?, ?)", (key, json.dumps(value)))
-            self.conn.commit()
+        body = json.dumps(value)
+        with self.lock:
+            if self._run("UPDATE cache SET body=? WHERE key=?", (body, key)) == 0:
+                self._run("INSERT INTO cache (key, body) VALUES (?, ?)", (key, body))

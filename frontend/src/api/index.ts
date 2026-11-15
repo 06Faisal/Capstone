@@ -1,6 +1,7 @@
 import type { Api } from "./client";
 
-const BASE = import.meta.env.VITE_API_URL ?? "http://localhost:8000";
+/** Deployed, the backend is on the same site under /api. While developing it runs separately on port 8000. */
+const BASE = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:8000" : "/api");
 
 /** Calls the backend and turns its error message into one the screens can show. */
 async function call<T>(path: string, init?: RequestInit): Promise<T> {

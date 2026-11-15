@@ -1,0 +1,26 @@
+import type { Plan } from "@/api/types";
+import { LinkButton, Notice, PageHeader } from "./ui";
+
+/** Shown instead of a plan when there is nothing to plan yet: what to do next, and why orders were left out. */
+export function NoPlan({ title, plan, orders, trucks }: { title: string; plan: Plan; orders?: number; trucks?: number }) {
+  const needTrucks = trucks === 0;
+  const needOrders = orders === 0;
+  return (
+    <>
+      <PageHeader title={title} subtitle={`${plan.date} · ${plan.depotName}`} />
+      <div className="stack" style={{ maxWidth: 640 }}>
+        <Notice>
+          <b>No plan yet.</b>{" "}
+          {needTrucks || needOrders
+            ? `Add ${[needTrucks && "your trucks", needOrders && "today's orders"].filter(Boolean).join(" and ")}, and the app plans the routes by itself.`
+            : "The plan appears here as soon as there are orders and at least one available truck of the right type."}
+        </Notice>
+        {plan.unplanned.length > 0 && <Notice error><b>Not planned:</b> {plan.unplanned.join(" ")}</Notice>}
+        <div className="row">
+          <LinkButton to="/trucks" variant={needTrucks ? "primary" : "secondary"}>Add trucks</LinkButton>
+          <LinkButton to="/orders" variant={needTrucks ? "secondary" : "primary"}>Add orders</LinkButton>
+        </div>
+      </div>
+    </>
+  );
+}

@@ -4,10 +4,16 @@ import { useMyTruck } from "@/lib/myTruck";
 import { isWarm, quantityLabel } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 
+/** The route of a truck, or a clear message when this phone has no truck yet. */
+export function routeOf(truck: string) {
+  if (!truck) return Promise.reject(new Error("choose your truck on the Truck tab first."));
+  return api.getDriverRoute(truck);
+}
+
 /** Loads the route of the truck this phone belongs to. */
 export function useMyRoute() {
   const truck = useMyTruck();
-  return useAsync(() => api.getDriverRoute(truck), [truck]);
+  return useAsync(() => routeOf(truck), [truck]);
 }
 export const cargoChip = (r: Route) => ({ temp: r.cargoTemp, warm: isWarm(r) });
 

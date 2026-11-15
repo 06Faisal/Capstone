@@ -303,7 +303,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
             groups.setdefault(catalogue.truck_type_for(it.storage_min_c, it.storage_max_c), []).append(it)
         for ttype, items in groups.items():
             if not any(t.type == ttype for t in fleet):
-                unplanned.append(f"{o.shop}: no {catalogue.TRUCK_LABEL[ttype].lower()} is available today for {', '.join(i.product for i in items)}.")
+                unplanned.append(f"{o.shop}: no {catalogue.truck_phrase(ttype)} is available today for {', '.join(i.product for i in items)}.")
                 continue
             nodes.append((o, ttype, items))  # type: ignore[arg-type]
 
@@ -327,9 +327,17 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     solution = solution or [[] for _ in fleet]
 
     visited = {i for r in solution for i in r}
-    for i, (o, _, items) in enumerate(nodes, start=1):
-        if i not in visited:
-            unplanned.append(f"{o.shop}: {', '.join(it.product for it in items)} did not fit in today's trucks or delivery times.")
+    for i, (o, ttype, items) in enumerate(nodes, start=1):
+        if i in visited:
+            continue
+        what = ", ".join(it.product for it in items)
+        clash = _clash_with_planned(i, nodes, separate, visited, products)
+        if clash:
+            other, reason = clash
+            unplanned.append(f"{o.shop}: {what} cannot share a truck with {other[0].shop}'s {', '.join(x.product for x in other[2])} ({reason}), "
+                             f"and no other {catalogue.truck_phrase(ttype)} is free. Add a truck or move one delivery to another day.")
+        else:
+            unplanned.append(f"{o.shop}: {what} did not fit. The trucks are full or cannot reach it within its delivery time.")
 
     routes: list[PlanRoute] = []
     for v, (truck, seq) in enumerate(zip(fleet, solution)):
@@ -352,6 +360,22 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
 def set_etas(route: PlanRoute, sched: Schedule) -> None:
     for s, eta in zip(route.stops, sched.etas):
         s.eta = eta if eta is not None else -1
+
+
+def _clash_with_planned(i, nodes, separate, visited, products):
+    """The planned delivery that a left-out one must not travel with, and why; None if that is not the cause."""
+    for a, b in separate:
+        if i not in (a, b):
+            continue
+        j = b if a == i else a
+        if j not in visited:
+            continue
+        for x in nodes[i - 1][2]:
+            for y in nodes[j - 1][2]:
+                reasons = [r for r in catalogue.conflicts(x, y, products) if not r.startswith("they need different")]
+                if reasons:
+                    return nodes[j - 1], reasons[0]
+    return None
 
 
 def _checks(nodes, separate, products) -> list[str]:

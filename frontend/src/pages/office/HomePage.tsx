@@ -3,6 +3,7 @@ import { api } from "@/api";
 import { Icon } from "@/components/Icon";
 import { CountUp, ProgressBar } from "@/components/CountUp";
 import { MapView } from "@/components/MapView";
+import { NoPlan } from "@/components/NoPlan";
 import { AsyncView, Badge, Card, LinkButton, PageHeader, Stat } from "@/components/ui";
 import { doneStops, itemsLine, nextStop, rupees } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
@@ -10,20 +11,22 @@ import { useAsync } from "@/lib/useAsync";
 const STEPS = [
   { title: "Orders added", to: "/orders", action: "View" },
   { title: "Trucks checked", to: "/trucks", action: "View" },
-  { title: "Plan sent to drivers", to: "/plan", action: "View" },
+  { title: "Plan made", to: "/plan", action: "View" },
   { title: "Trucks on the road", to: "/live", action: "Open" },
   { title: "End-of-day report", to: "/summary", action: "Preview" },
 ];
-const CURRENT_STEP = 3;
 
 export function HomePage() {
-  const state = useAsync(async () => ({ plan: await api.getPlan(), problems: await api.getProblems() }));
+  const state = useAsync(async () => ({ plan: await api.getPlan(), problems: await api.getProblems(), orders: await api.getOrders(), trucks: await api.getTrucks() }));
   return (
-    <AsyncView state={state}>{({ plan, problems }) => {
+    <AsyncView state={state}>{({ plan, problems, orders, trucks }) => {
+      if (plan.routes.length === 0) return <NoPlan title="Welcome" plan={plan} orders={orders.length} trucks={trucks.length} />;
       const all = plan.routes.flatMap((r) => r.stops);
       const done = all.filter((s) => s.status === "done").length;
       const waiting = all.filter((s) => s.status === "waiting").length;
       const open = problems.filter((p) => !p.chosenOptionId);
+      // How far the day has got: each step counts as done once its data exists.
+      const current = [orders.length > 0, trucks.length > 0, plan.routes.length > 0, done > 0, false].indexOf(false);
       const upcoming = plan.routes.flatMap((r) => { const s = nextStop(r); return s ? [{ r, s }] : []; }).sort((a, b) => a.s.eta.localeCompare(b.s.eta));
       return (
         <>
@@ -60,7 +63,7 @@ export function HomePage() {
               <Card label="Where the trucks are">
                 <div className="stack-sm">
                   <div className="row-between"><h2>Where the trucks are</h2><Link to="/live" className="strong">Open full map</Link></div>
-                  <MapView routes={plan.routes} depot={plan.depot} center={[12.975, 77.6]} zoom={11} height={360} />
+                  <MapView routes={plan.routes} depot={plan.depot} center={plan.depot} zoom={11} height={360} />
                 </div>
               </Card>
             </div>
@@ -71,9 +74,9 @@ export function HomePage() {
               <div className="divided" style={{ marginTop: 8 }}>
                 {STEPS.map((s, i) => (
                   <div key={s.to} className="row">
-                    <span className={`stop-dot${i < CURRENT_STEP ? " stop-dot--done" : ""}`}>{i < CURRENT_STEP ? <Icon name="check" size={16} /> : i + 1}</span>
+                    <span className={`stop-dot${i < current ? " stop-dot--done" : ""}`}>{i < current ? <Icon name="check" size={16} /> : i + 1}</span>
                     <span className="grow strong">{s.title}</span>
-                    <LinkButton to={s.to} variant={i === CURRENT_STEP ? "primary" : "secondary"}>{s.action}</LinkButton>
+                    <LinkButton to={s.to} variant={i === current ? "primary" : "secondary"}>{s.action}</LinkButton>
                   </div>
                 ))}
               </div>

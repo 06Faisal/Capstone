@@ -47,7 +47,12 @@ def locate(text: str, store: Store) -> Optional[LatLng]:
     hit = store.cache_get(cache_key)
     if hit:
         return tuple(hit)  # type: ignore[return-value]
-    found = _get(f"{config.NOMINATIM_URL}/search", {"q": f"{text}, {config.CITY}, India", "format": "json", "limit": 1})
+    # Try the address in the depot's city first, then as typed (it may name another town); India only.
+    found = None
+    for q in (f"{text}, {config.CITY}", text):
+        found = _get(f"{config.NOMINATIM_URL}/search", {"q": q, "format": "json", "limit": 1, "countrycodes": "in"})
+        if found:
+            break
     if found:
         pos = (round(float(found[0]["lat"]), 5), round(float(found[0]["lon"]), 5))
         store.cache_put(cache_key, pos)

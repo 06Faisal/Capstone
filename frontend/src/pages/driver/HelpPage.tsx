@@ -23,9 +23,9 @@ export function HelpPage() {
   const [sent, setSent] = useState(false);
   const current = KINDS.find((k) => k.id === kind)!;
   return (
-    <DriverScreen title="Report a problem" subtitle={`Truck ${truck}`}
+    <DriverScreen title="Report a problem" subtitle={truck ? `Truck ${truck}` : "Choose your truck on the Truck tab first"}
       action={<>
-        <Button block large variant="warn" disabled={sent} onClick={() => void api.reportProblem(truck, kind, note).then(() => setSent(true))}>{sent ? "Sent to the office" : `Send: ${current.title}`}</Button>
+        <Button block large variant="warn" disabled={sent || !truck} onClick={() => void api.reportProblem(truck, kind, note).then(() => setSent(true))}>{sent ? "Sent to the office" : `Send: ${current.title}`}</Button>
         <LinkButton to={OFFICE_PHONE} variant="secondary" block><Icon name="phone" />Call the office</LinkButton>
       </>}>
       {sent && <Notice><b>The office has been told.</b> Stay with the truck; they will send instructions here.</Notice>}

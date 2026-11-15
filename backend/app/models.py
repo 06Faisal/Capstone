@@ -98,11 +98,11 @@ class NewTruck(Model):
     type: TruckType
     capacity: float = Field(gt=0)
     driver: str
+    spare: bool = False  # kept at the depot; used only when another truck has a problem
 
 
 class Truck(NewTruck):
     role: str
-    spare: bool = False
     available_today: bool = True
 
 

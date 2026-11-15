@@ -23,3 +23,6 @@ export const nextStop = (r: Route): Stop | undefined => r.stops.find((s) => s.st
 export const onBoard = (r: Route) => openStops(r).reduce((a, s) => a + s.items.length, 0);
 /** A cargo is "a little warm" when it is more than 1 °C above its set temperature. */
 export const isWarm = (r: Route) => r.cargoTemp > r.setTemp + 1;
+
+/** "1 truck", "3 trucks", "1 delivery", "2 deliveries". */
+export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

@@ -3,7 +3,8 @@ import os
 from pathlib import Path
 
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
-DB_PATH = Path(os.getenv("COLDCHAIN_DB", DATA_DIR / "coldchain.db"))
+# Local database file when no DATABASE_URL is set. On Vercel only /tmp is writable (and it is temporary).
+DB_PATH = Path(os.getenv("COLDCHAIN_DB", "/tmp/coldchain.db" if os.getenv("VERCEL") else DATA_DIR / "coldchain.db"))
 
 
 def _float(name: str, default: float) -> float:
@@ -18,10 +19,8 @@ DISPATCH_TIME = os.getenv("DISPATCH_TIME", "06:00")
 SERVICE_MINUTES = _float("SERVICE_MINUTES", 15)
 TRANSFER_MINUTES = _float("TRANSFER_MINUTES", 30)  # moving cargo to a spare truck
 
-# The demo runs at a fixed time of day so the screens always show a day in progress.
-# Set DEMO_CLOCK to an empty string to use the real time.
-DEMO_CLOCK = os.getenv("DEMO_CLOCK", "08:42")
-SEED_DEMO_DATA = os.getenv("SEED_DEMO_DATA", "1") == "1"
+# Normally the real time in India. Tests set a fixed time, e.g. FIXED_CLOCK=08:42.
+FIXED_CLOCK = os.getenv("FIXED_CLOCK", "")
 
 # ---- Costs (paper, Section III-B)
 COST_PER_KM = _float("COST_PER_KM", 40)  # ₹ per km
@@ -58,4 +57,4 @@ FALLBACK_SPEED_KMH = _float("FALLBACK_SPEED_KMH", 35)
 FALLBACK_ROAD_FACTOR = _float("FALLBACK_ROAD_FACTOR", 1.35)
 
 ROUTE_COLORS = ["#1A73E8", "#0F766E", "#C2410C", "#6D28D9", "#334155", "#B45309", "#0E7490", "#9D174D"]
-CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:4173").split(",")
+CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:4173").split(",")  # not needed when served from the same site
