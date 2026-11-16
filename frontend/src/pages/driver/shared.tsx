@@ -6,7 +6,7 @@ import { useAsync } from "@/lib/useAsync";
 
 /** The route of a truck, or a clear message when this phone has no truck yet. */
 export function routeOf(truck: string) {
-  if (!truck) return Promise.reject(new Error("choose your truck on the Truck tab first."));
+  if (!truck) return Promise.reject(new Error("Choose your truck on the Truck tab first."));
   return api.getDriverRoute(truck);
 }
 
@@ -19,11 +19,12 @@ export const cargoChip = (r: Route) => ({ temp: r.cargoTemp, warm: isWarm(r) });
 
 /** "Unload here" list: one line per cargo item with where it sits and how much. */
 export function ItemList({ items, title = "Unload here" }: { items: StopItem[]; title?: string }) {
+  const sameUnit = items.length > 1 && items.every((it) => it.unit === items[0].unit);
   return (
     <div>
-      <div className="row-between" style={{ paddingBottom: 6 }}><b>{title} · {items.length} {items.length === 1 ? "item" : "items"}</b>{items.every((it) => it.unit === items[0].unit) && items.length > 1 && <b>{quantityLabel(items)}</b>}</div>
+      <div className="row-between" style={{ paddingBottom: 6 }}><span className="strong">{title}</span><span className="muted small">{sameUnit ? quantityLabel(items) : `${items.length} ${items.length === 1 ? "item" : "items"}`}</span></div>
       {items.map((it) => (
-        <div key={it.name} className="item-row"><span><b>{it.name}</b> <span className="muted small">· {it.whereInTruck}</span></span><b style={{ whiteSpace: "nowrap" }}>{it.quantity} {it.unit}</b></div>
+        <div key={it.name} className="item-row"><span><span className="strong">{it.name}</span><span className="muted small" style={{ display: "block" }}>{it.whereInTruck}</span></span><span className="strong nowrap">{it.quantity} {it.unit}</span></div>
       ))}
     </div>
   );

@@ -1,31 +1,34 @@
 import { useEffect, useState } from "react";
 
-/** The colour templates. Each one is a block in src/theme/tokens.css. `swatch` is the dot shown in the picker. */
-export const THEMES = [
-  { id: "glacier", name: "Glacier", swatch: "#0b5d78" },
-  { id: "frost", name: "Frost", swatch: "#2452b3" },
-  { id: "aurora", name: "Aurora", swatch: "#0a6b5e" },
-  { id: "polar", name: "Polar night", swatch: "#0b1a22" },
-] as const;
-export type ThemeId = (typeof THEMES)[number]["id"];
+/** Light or dark. Follows the device until the user picks one; the choice is remembered on this device. */
+export type Theme = "light" | "dark";
 
 const KEY = "coldchain-theme";
-const isTheme = (v: string | null): v is ThemeId => THEMES.some((t) => t.id === v);
+const isTheme = (v: string | null): v is Theme => v === "light" || v === "dark";
+const deviceTheme = (): Theme => (window.matchMedia("(prefers-color-scheme: dark)").matches ? "dark" : "light");
 
-/** Reads the template from the address (?theme=frost), then from the last choice, else Glacier. */
-export function initialTheme(): ThemeId {
-  const fromUrl = new URLSearchParams(window.location.search).get("theme");
-  if (isTheme(fromUrl)) return fromUrl;
-  try { const saved = localStorage.getItem(KEY); if (isTheme(saved)) return saved; } catch { /* storage unavailable */ }
-  return "glacier";
+function saved(): Theme | null {
+  try { const v = localStorage.getItem(KEY); return isTheme(v) ? v : null; } catch { return null; }
 }
-export function applyTheme(id: ThemeId) {
-  document.documentElement.dataset.theme = id;
-  try { localStorage.setItem(KEY, id); } catch { /* storage unavailable */ }
+export const initialTheme = (): Theme => saved() ?? deviceTheme();
+
+export function applyTheme(theme: Theme) {
+  document.documentElement.dataset.theme = theme;
 }
 
 export function useTheme() {
-  const [theme, setTheme] = useState<ThemeId>(() => (document.documentElement.dataset.theme as ThemeId) || "glacier");
+  const [theme, setTheme] = useState<Theme>(() => (document.documentElement.dataset.theme as Theme) || initialTheme());
   useEffect(() => applyTheme(theme), [theme]);
-  return [theme, setTheme] as const;
+  // Until a choice is saved, keep following the device when it switches (for example at sunset).
+  useEffect(() => {
+    const media = window.matchMedia("(prefers-color-scheme: dark)");
+    const follow = () => { if (!saved()) setTheme(deviceTheme()); };
+    media.addEventListener("change", follow);
+    return () => media.removeEventListener("change", follow);
+  }, []);
+  const choose = (next: Theme) => {
+    try { localStorage.setItem(KEY, next); } catch { /* storage can be blocked; the choice then lasts until the page reloads */ }
+    setTheme(next);
+  };
+  return [theme, choose] as const;
 }

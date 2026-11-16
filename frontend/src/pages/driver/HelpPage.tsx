@@ -14,29 +14,39 @@ const KINDS: { id: ProblemKind; title: string; detail: string }[] = [
   { id: "cannot-deliver", title: "Cannot deliver", detail: "Shop closed or refused the goods" },
   { id: "other", title: "Something else", detail: "Write it in the box below" },
 ];
-const OFFICE_PHONE = "tel:+910000000000";
+/** The office number for the call button, for example VITE_OFFICE_PHONE=+918012345678. Without it the button is not shown. */
+const OFFICE_PHONE = /^\+?[0-9]{6,15}$/.test(import.meta.env.VITE_OFFICE_PHONE ?? "") ? `tel:${import.meta.env.VITE_OFFICE_PHONE}` : "";
 
 export function HelpPage() {
   const truck = useMyTruck();
   const [kind, setKind] = useState<ProblemKind>(KINDS[0].id);
   const [note, setNote] = useState("");
   const [sent, setSent] = useState(false);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState("");
   const current = KINDS.find((k) => k.id === kind)!;
+
+  async function send() {
+    setBusy(true); setError("");
+    try { await api.reportProblem(truck, kind, note.trim()); setSent(true); } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+  }
+
   return (
     <DriverScreen title="Report a problem" subtitle={truck ? `Truck ${truck}` : "Choose your truck on the Truck tab first"}
       action={<>
-        <Button block large variant="warn" disabled={sent || !truck} onClick={() => void api.reportProblem(truck, kind, note).then(() => setSent(true))}>{sent ? "Sent to the office" : `Send: ${current.title}`}</Button>
-        <LinkButton to={OFFICE_PHONE} variant="secondary" block><Icon name="phone" />Call the office</LinkButton>
+        <Button block large disabled={sent || busy || !truck} onClick={() => void send()}>{sent ? "Sent to the office" : busy ? "Sending…" : `Send: ${current.title}`}</Button>
+        {OFFICE_PHONE && <LinkButton to={OFFICE_PHONE} variant="secondary" block><Icon name="phone" size={18} />Call the office</LinkButton>}
       </>}>
-      {sent && <Notice><b>The office has been told.</b> Stay with the truck; they will send instructions here.</Notice>}
-      <p className="muted">Tap what happened. The office is told straight away.</p>
+      {sent && <Notice tone="ok"><b>The office has been told.</b> Stay with the truck; instructions will appear here.</Notice>}
+      {error && <Notice tone="error">{error}</Notice>}
+      <p className="muted">Select what happened. The office is told straight away.</p>
       {KINDS.map((k) => (
-        <button key={k.id} type="button" className="choice" aria-pressed={k.id === kind} onClick={() => { setKind(k.id); setSent(false); }}
-          style={{ textAlign: "left", padding: "13px 14px", borderRadius: 12, cursor: "pointer", background: k.id === kind ? "var(--ice-200)" : "var(--surface)", border: `2px solid ${k.id === kind ? "var(--primary)" : "var(--ice-300)"}` }}>
-          <b style={{ display: "block" }}>{k.title}</b><span className="muted small">{k.detail}</span>
+        <button key={k.id} type="button" className="option" aria-pressed={k.id === kind} onClick={() => { setKind(k.id); setSent(false); }}>
+          <span className="strong" style={{ display: "block" }}>{k.title}</span><span className="muted small">{k.detail}</span>
         </button>
       ))}
-      <Field label="Anything to add? (optional)">{(id) => <textarea id={id} className="input" rows={2} placeholder="e.g. flat tyre, near the bus stand" value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
+      <Field label="Anything to add?" hint="Optional.">{(id) => <textarea id={id} className="input" rows={2} maxLength={500} placeholder="Flat tyre, near the bus stand" value={note} onChange={(e) => setNote(e.target.value)} />}</Field>
     </DriverScreen>
   );
 }

@@ -1,24 +1,59 @@
-"""HTTP API for the Cold-Chain Console. Run: uvicorn app.main:app --reload  (docs at /docs)."""
+"""HTTP API for the Cold-Chain Console. Run: uvicorn app.main:app --reload  (docs at /docs while developing)."""
+import logging
 import typing
+from typing import Annotated
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
+from pydantic import Field, StringConstraints
 
-from . import catalogue, config, live
-from .models import (Availability, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Meta, NewOrder, NewTruck,
-                     Option, Order, Plan, Problem, ProblemReport, Product, Route, Truck, Unit)
+from . import auth, catalogue, config, live
+from .models import (Availability, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
+                     Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service
 from .store import Store
+
+log = logging.getLogger("coldchain.api")
+Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]  # ids the server made up itself
+
+FIELD_NAMES = {"capacity": "How many crates it holds", "id": "Truck name", "driver": "Driver's name", "shop": "Deliver to", "drop": "Drop location",
+               "pickup": "Pick-up location", "quantity": "Quantity", "shelfLifeHours": "Stays fresh for", "storageMinC": "Keep at least",
+               "storageMaxC": "Keep at most", "deliverFrom": "Deliver from", "deliverUntil": "Deliver until", "packedOn": "Packed on", "product": "Product name",
+               "name": "Product name", "receivedBy": "Received by", "note": "Note", "password": "Password", "items": "Products"}
+
+
+def _plain(errors: list[dict]) -> str:
+    """One sentence a person can act on, from the first thing wrong with what was sent."""
+    e = errors[0]
+    field = next((p for p in reversed(e.get("loc", ())) if isinstance(p, str) and p != "body"), "")
+    msg = str(e.get("msg", "is not valid")).removeprefix("Value error, ")
+    if e.get("type") == "value_error" or not field:
+        return msg if msg.endswith(".") else msg + "."
+    msg = msg.replace("Input should be", "must be").replace("String should", "must").replace("List should", "must")
+    if e.get("type") == "string_pattern_mismatch":
+        msg = "contains characters that are not allowed"
+    return f"{FIELD_NAMES.get(field, field)} {msg[0].lower() + msg[1:]}."
 
 
 def create_app(store: Store | None = None) -> FastAPI:
     svc = Service(store or Store())
+    docs = None if auth.required() else "/docs"  # the API description is only served on a developer's own computer
 
-    app = FastAPI(title="Cold-Chain Console API", version="2.0",
+    app = FastAPI(title="Cold-Chain Console API", version="2.1", docs_url=docs, redoc_url=None, openapi_url="/openapi.json" if docs else None,
+                  dependencies=[Depends(auth.guard(svc.store))],
                   description="Plans refrigerated deliveries with OR-Tools, tracks freshness with the Arrhenius model and compares recovery options after problems on the road.")
-    app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_methods=["*"], allow_headers=["*"])
+    if config.CORS_ORIGINS:
+        app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
     app.state.service = svc
+
+    @app.middleware("http")
+    async def _headers(request: Request, call_next):
+        response = await call_next(request)
+        response.headers["Cache-Control"] = "no-store"  # answers hold the day's data; nothing in between may keep a copy
+        response.headers["X-Content-Type-Options"] = "nosniff"
+        return response
 
     @app.exception_handler(NotFound)
     async def _not_found(_: Request, e: NotFound):
@@ -28,10 +63,37 @@ def create_app(store: Store | None = None) -> FastAPI:
     async def _conflict(_: Request, e: Conflict):
         return JSONResponse(status_code=409, content={"detail": str(e)})
 
+    @app.exception_handler(RequestValidationError)
+    async def _invalid(_: Request, e: RequestValidationError):
+        return JSONResponse(status_code=422, content={"detail": _plain(e.errors())})
+
+    @app.exception_handler(Exception)
+    async def _failed(request: Request, e: Exception):
+        # The details go to the server log only; the caller learns nothing about the inside of the server.
+        log.exception("Unhandled error on %s %s", request.method, request.scope.get("path"))
+        return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server. Nothing was changed; please try again."})
+
+    # ---- signing in
+    @app.get("/auth/session", tags=["access"])
+    def session(request: Request) -> Session:
+        return Session(signed_in=not auth.required() or auth.signed_in(request), required=auth.required())
+
+    @app.post("/auth/login", tags=["access"], status_code=204)
+    def login(body: Login, request: Request, response: Response) -> None:
+        auth.limit(svc.store, request, "login")
+        auth.limit(svc.store, request, "login-all", per_address=False)
+        if not auth.password_matches(body.password):
+            raise HTTPException(401, "That password is not right.")
+        auth.set_cookie(response)
+
+    @app.post("/auth/logout", tags=["access"], status_code=204)
+    def logout(response: Response) -> None:
+        auth.clear_cookie(response)
+
     # ---- reference data
     @app.get("/health", tags=["reference"])
     def health() -> dict:
-        return {"status": "ok", "storage": svc.store.kind}
+        return {"status": "ok"}
 
     @app.get("/meta", tags=["reference"])
     def meta() -> Meta:
@@ -45,12 +107,10 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/products", tags=["reference"], status_code=201)
     def add_product(p: Product) -> Product:
-        if p.storage_min_c > p.storage_max_c:
-            raise HTTPException(422, "The lowest storage temperature is above the highest")
         return svc.add_product(p)
 
     @app.post("/check", tags=["reference"])
-    def check(items: list[CheckItem]) -> CheckResult:
+    def check(items: Annotated[list[CheckItem], Field(max_length=config.MAX_ITEMS_PER_ORDER)]) -> CheckResult:
         """Which truck each line needs, what it must be kept apart from, and clashes inside one delivery."""
         return svc.check(items)
 
@@ -61,14 +121,10 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/orders", tags=["office"], status_code=201)
     def add_order(o: NewOrder) -> Order:
-        if o.deliver_from >= o.deliver_until:
-            raise HTTPException(422, "Delivery must start before it ends")
-        if any(it.storage_min_c > it.storage_max_c for it in o.items):
-            raise HTTPException(422, "An item's lowest storage temperature is above its highest")
         return svc.add_order(o)
 
     @app.delete("/orders/{order_id}", tags=["office"], status_code=204)
-    def remove_order(order_id: str) -> None:
+    def remove_order(order_id: Key) -> None:
         svc.remove_order(order_id)
 
     @app.get("/trucks", tags=["office"])
@@ -80,11 +136,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.add_truck(t)
 
     @app.delete("/trucks/{truck_id}", tags=["office"], status_code=204)
-    def remove_truck(truck_id: str) -> None:
+    def remove_truck(truck_id: TruckId) -> None:
         svc.remove_truck(truck_id)
 
     @app.post("/trucks/{truck_id}/available", tags=["office"], status_code=204)
-    def set_available(truck_id: str, body: Availability) -> None:
+    def set_available(truck_id: TruckId, body: Availability) -> None:
         svc.set_available(truck_id, body.available)
 
     @app.get("/plan", tags=["office"])
@@ -102,7 +158,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.problems()
 
     @app.post("/problems/{problem_id}/choose", tags=["office"])
-    def choose(problem_id: str, body: Choice) -> Problem:
+    def choose(problem_id: Key, body: Choice) -> Problem:
         return svc.choose(problem_id, body)
 
     @app.get("/summary", tags=["office"])
@@ -111,23 +167,23 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     # ---- driver
     @app.get("/driver/{truck_id}/route", tags=["driver"])
-    def driver_route(truck_id: str) -> Route:
+    def driver_route(truck_id: TruckId) -> Route:
         return svc.driver_route(truck_id)
 
     @app.get("/driver/{truck_id}/doors", tags=["driver"])
-    def doors(truck_id: str) -> list[DoorEvent]:
+    def doors(truck_id: TruckId) -> list[DoorEvent]:
         return svc.door_events(truck_id)
 
     @app.post("/driver/{truck_id}/loading", tags=["driver"], status_code=204)
-    def loading(truck_id: str, body: LoadingRecord) -> None:
+    def loading(truck_id: TruckId, body: LoadingRecord) -> None:
         svc.record_loading(truck_id, body)
 
     @app.post("/driver/{truck_id}/deliveries", tags=["driver"], status_code=204)
-    def delivery(truck_id: str, body: DeliveryRecord) -> None:
+    def delivery(truck_id: TruckId, body: DeliveryRecord) -> None:
         svc.record_delivery(truck_id, body)
 
     @app.post("/driver/{truck_id}/problems", tags=["driver"], status_code=201)
-    def report(truck_id: str, body: ProblemReport) -> Problem:
+    def report(truck_id: TruckId, body: ProblemReport) -> Problem:
         return svc.report_problem(truck_id, body.kind, body.note)
 
     return app

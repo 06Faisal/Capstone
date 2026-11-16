@@ -49,6 +49,8 @@ class Service:
         return merged + list(added.values())
 
     def add_product(self, p: Product) -> Product:
+        if not self.store.get("products", p.name.lower(), Product) and self.store.count("products") >= config.MAX_PRODUCTS:
+            raise Conflict(f"The product list is full ({config.MAX_PRODUCTS} products).")
         self.store.put("products", p.name.lower(), p)
         return p
 
@@ -57,6 +59,8 @@ class Service:
         return self.store.all("orders", Order, newest_first=True)
 
     def add_order(self, new: NewOrder, order_id: Optional[str] = None) -> Order:
+        if self.store.count("orders") >= config.MAX_ORDERS:
+            raise Conflict(f"There are already {config.MAX_ORDERS} orders, the most one day can hold. Remove the ones that are finished first.")
         order = Order(**new.model_dump(), id=order_id or uuid.uuid4().hex[:8], position=geo.locate(new.drop, self.store))
         self.store.put("orders", order.id, order)
         return order
@@ -69,8 +73,10 @@ class Service:
         return self.store.all("trucks", Truck)
 
     def add_truck(self, new: NewTruck) -> Truck:
-        if self.store.get("trucks", new.id, Truck):
+        if any(t.id.lower() == new.id.lower() for t in self.trucks()):
             raise Conflict(f"Truck {new.id} already exists")
+        if self.store.count("trucks") >= config.MAX_TRUCKS:
+            raise Conflict(f"There are already {config.MAX_TRUCKS} trucks, the most the app plans for.")
         role = "Spare: stays at the depot for emergencies" if new.spare else "Regular route truck"
         truck = Truck(**new.model_dump(), role=role)
         self.store.put("trucks", truck.id, truck)
@@ -104,8 +110,9 @@ class Service:
 
     def rebuild(self) -> StoredPlan:
         """Plans the day again from the dispatch time with the current orders and trucks. Clears what was recorded today."""
-        self.store.clear(DAY_COLLECTIONS)
+        # Planned first: if planning fails, what was recorded today is still there.
         plan = planner.build(list(reversed(self.orders())), self.trucks(), live.today(), self.store, self.products())
+        self.store.clear(DAY_COLLECTIONS)
         self.store.put("plan", "today", plan)
         return plan
 

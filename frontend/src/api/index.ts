@@ -1,28 +1,34 @@
 import type { Api } from "./client";
 
-/** Deployed, the backend is on the same site under /api. While developing it runs separately on port 8000. */
-const BASE = import.meta.env.VITE_API_URL ?? (import.meta.env.DEV ? "http://localhost:8000" : "/api");
+/** The backend is always under /api on the same site. While developing, Vite forwards /api to port 8000 (vite.config.ts). */
+const BASE = "/api";
+
+/** Screens listen for this to show the sign-in screen when the session has ended. */
+export const SIGNED_OUT = "coldchain:signed-out";
 
 /** Calls the backend and turns its error message into one the screens can show. */
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
-    res = await fetch(BASE + path, { headers: { "Content-Type": "application/json" }, ...init });
+    res = await fetch(BASE + path, { headers: init?.body ? { "Content-Type": "application/json" } : undefined, credentials: "same-origin", ...init });
   } catch {
-    throw new Error(`Cannot reach the server at ${BASE}. Is the backend running?`);
+    throw new Error("The server cannot be reached. Check your internet connection and try again.");
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
-    const detail = typeof body?.detail === "string" ? body.detail : `The server answered ${res.status}`;
-    throw new Error(detail);
+    if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event(SIGNED_OUT));
+    throw new Error(typeof body?.detail === "string" ? body.detail : res.status >= 500 ? "The server had a problem. Please try again." : "The request was not accepted.");
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
 const post = (body: unknown) => ({ method: "POST", body: JSON.stringify(body) });
 const id = encodeURIComponent;
 
-/** One line per backend endpoint (see backend/app/main.py, or /docs on the running server). */
+/** One line per backend endpoint (see backend/app/main.py). */
 export const api: Api = {
+  getSession: () => call("/auth/session"),
+  signIn: (password) => call("/auth/login", post({ password })),
+  signOut: () => call("/auth/logout", { method: "POST" }),
   getMeta: () => call("/meta"),
   getProducts: () => call("/products"),
   addProduct: (product) => call("/products", post(product)),

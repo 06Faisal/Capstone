@@ -1,9 +1,12 @@
 """The shapes of all data. This file is the single source: the frontend's types are generated from it
 (`npm run gen:api` in frontend/). Fields are camelCase in JSON and snake_case in Python."""
-from typing import Literal, Optional
+import datetime as dt
+from typing import Annotated, Literal, Optional
 
-from pydantic import BaseModel, ConfigDict, Field
+from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
 from pydantic.alias_generators import to_camel
+
+from . import config
 
 Unit = Literal["kg", "litres", "crates", "boxes", "packets", "trays", "pieces", "vials", "doses"]
 Category = Literal["dairy", "fish and seafood", "meat and poultry", "eggs", "fruit (chill-safe)", "fruit (keep cool, not cold)",
@@ -13,6 +16,22 @@ Freshness = Literal["Good", "OK", "Watch"]
 ProblemKind = Literal["breakdown", "cooling", "traffic", "cannot-deliver", "other"]
 LatLng = tuple[float, float]
 
+# ---------------- Limits on what may be typed in. Everything that reaches the planner has passed these.
+# Text is trimmed; names may not be empty or contain line breaks and other control characters.
+Name = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=80, pattern=r"^[^\x00-\x1f\x7f]+$")]
+Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, max_length=200, pattern=r"^[^\x00-\x1f\x7f]+$")]
+# A truck name appears in links and on the map, so it is kept to letters, digits, spaces, dots, dashes and underscores.
+TruckId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,19}$")]
+ClockTime = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
+Temperature = Annotated[float, Field(ge=config.MIN_TEMP_C, le=config.MAX_TEMP_C, allow_inf_nan=False)]
+ShelfLife = Annotated[float, Field(ge=config.MIN_SHELF_LIFE_HOURS, le=config.MAX_SHELF_LIFE_HOURS, allow_inf_nan=False)]
+Quantity = Annotated[float, Field(gt=0, le=config.MAX_QUANTITY, allow_inf_nan=False)]
+
+
+def _check_temperatures(low: float, high: float) -> None:
+    if low > high:
+        raise ValueError("The lowest storage temperature is above the highest")
+
 
 class Model(BaseModel):
     # Responses always carry every field, so fields with defaults are marked required in what the server sends.
@@ -21,21 +40,27 @@ class Model(BaseModel):
 
 # ---------------- Products and checks
 class Product(Model):
-    name: str
+    name: Name
     category: Category
-    storage_min_c: float
-    storage_max_c: float
-    shelf_life_hours: float = Field(gt=0)
+    storage_min_c: Temperature
+    storage_max_c: Temperature
+    shelf_life_hours: ShelfLife
     default_unit: Unit
     ethylene_producer: bool = False
     ethylene_sensitive: bool = False
 
+    @model_validator(mode="after")
+    def _temperatures(self):
+        _check_temperatures(self.storage_min_c, self.storage_max_c)
+        return self
+
 
 class CheckItem(Model):
-    product: str
+    """A line of the order form while it is being typed, so the two temperatures may still be the wrong way round."""
+    product: Name
     category: Category
-    storage_min_c: float
-    storage_max_c: float
+    storage_min_c: Temperature
+    storage_max_c: Temperature
 
 
 class KeepApart(Model):
@@ -68,24 +93,40 @@ class Meta(Model):
 
 # ---------------- Orders and trucks
 class OrderItem(Model):
-    product: str
+    product: Name
     category: Category
-    quantity: float = Field(gt=0)
+    quantity: Quantity
     unit: Unit
-    shelf_life_hours: float = Field(gt=0)
-    storage_min_c: float
-    storage_max_c: float
+    shelf_life_hours: ShelfLife
+    storage_min_c: Temperature
+    storage_max_c: Temperature
     source: Literal["list", "entered"] = "entered"
+
+    @model_validator(mode="after")
+    def _temperatures(self):
+        _check_temperatures(self.storage_min_c, self.storage_max_c)
+        return self
 
 
 class NewOrder(Model):
-    shop: str = Field(min_length=1)
-    pickup: str
-    drop: str = Field(min_length=1)
-    items: list[OrderItem] = Field(min_length=1)
-    deliver_from: str = Field(pattern=r"^\d{2}:\d{2}$")
-    deliver_until: str = Field(pattern=r"^\d{2}:\d{2}$")
-    packed_on: str
+    shop: Name
+    pickup: Address
+    drop: Address
+    items: list[OrderItem] = Field(min_length=1, max_length=config.MAX_ITEMS_PER_ORDER)
+    deliver_from: ClockTime
+    deliver_until: ClockTime
+    packed_on: dt.date
+
+    @model_validator(mode="after")
+    def _times(self):
+        if self.deliver_from >= self.deliver_until:
+            raise ValueError("Delivery must start before it ends")
+        if not dt.date(2000, 1, 1) <= self.packed_on <= dt.date(2100, 1, 1):
+            raise ValueError("The packing date is not a real date")
+        names = [it.product.lower() for it in self.items]
+        if len(names) != len(set(names)):
+            raise ValueError("The same product is listed twice in this delivery; add the quantities together")
+        return self
 
 
 class Order(NewOrder):
@@ -94,10 +135,10 @@ class Order(NewOrder):
 
 
 class NewTruck(Model):
-    id: str = Field(min_length=1)
+    id: TruckId
     type: TruckType
-    capacity: float = Field(gt=0)
-    driver: str
+    capacity: float = Field(ge=1, le=config.MAX_TRUCK_CAPACITY, allow_inf_nan=False)
+    driver: Name
     spare: bool = False  # kept at the depot; used only when another truck has a problem
 
 
@@ -152,7 +193,16 @@ class Route(Model):
     stops: list[Stop]
 
 
+class Conditions(Model):
+    """What the plan's travel times and outside temperatures are based on right now."""
+    traffic: Literal["live", "typical"]  # live: measured by Google today; typical: the usual slowdown for the hour
+    weather: Literal["forecast", "typical"]  # forecast: today's hourly forecast; typical: a usual day this month
+    outside_now_c: float
+    outside_high_c: float
+
+
 class Plan(Model):
+    conditions: Conditions
     date: str
     depot_name: str
     depot: LatLng
@@ -200,11 +250,11 @@ class Problem(Model):
 
 class ProblemReport(Model):
     kind: ProblemKind
-    note: str = ""
+    note: str = Field(default="", max_length=500)
 
 
 class Choice(Model):
-    option_id: str
+    option_id: str = Field(min_length=1, max_length=40)
 
 
 class DoorEvent(Model):
@@ -236,21 +286,31 @@ class DaySummary(Model):
 
 
 class DeliveredLine(Model):
-    name: str
-    delivered: float
-    expected: float
+    name: Name
+    delivered: float = Field(ge=0, le=config.MAX_QUANTITY, allow_inf_nan=False)
+    expected: float = Field(ge=0, le=config.MAX_QUANTITY, allow_inf_nan=False)
     unit: Unit
 
 
 class DeliveryRecord(Model):
-    truck_id: str
-    stop_number: int
-    door_seconds: int = Field(ge=0)
-    delivered: list[DeliveredLine]
-    received_by: str
+    truck_id: TruckId
+    stop_number: int = Field(ge=1, le=config.MAX_ORDERS)
+    door_seconds: int = Field(ge=0, le=config.MAX_DOOR_SECONDS)
+    delivered: list[DeliveredLine] = Field(max_length=config.MAX_ITEMS_PER_ORDER)
+    received_by: Name
     damaged: bool = False
 
 
 class LoadingRecord(Model):
-    door_seconds: int = Field(ge=0)
-    stops_loaded: int = Field(ge=0)
+    door_seconds: int = Field(ge=0, le=config.MAX_DOOR_SECONDS)
+    stops_loaded: int = Field(ge=0, le=config.MAX_ORDERS)
+
+
+# ---------------- Signing in
+class Login(Model):
+    password: str = Field(min_length=1, max_length=200)
+
+
+class Session(Model):
+    signed_in: bool
+    required: bool  # False only on a developer's own computer with no password set

@@ -51,7 +51,7 @@ def seed(svc: Service) -> None:
     for n, (shop, address, lines, start, end) in enumerate(ORDERS, start=1):
         items = [OrderItem(product=name, category=products[name].category, quantity=q, unit=u, shelf_life_hours=products[name].shelf_life_hours,  # type: ignore[arg-type]
                            storage_min_c=products[name].storage_min_c, storage_max_c=products[name].storage_max_c, source="list") for name, q, u in lines]
-        svc.add_order(NewOrder(shop=shop, pickup=config.DEPOT_NAME, drop=address, items=items, deliver_from=start, deliver_until=end, packed_on=f"{day}T04:00"),
+        svc.add_order(NewOrder(shop=shop, pickup=config.DEPOT_NAME, drop=address, items=items, deliver_from=start, deliver_until=end, packed_on=day),
                       order_id=f"d{n:02d}")
 
     plan = svc.stored_plan()

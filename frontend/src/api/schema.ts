@@ -4,6 +4,57 @@
  */
 
 export interface paths {
+    "/auth/session": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Session */
+        get: operations["session_auth_session_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Login */
+        post: operations["login_auth_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Logout */
+        post: operations["logout_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/health": {
         parameters: {
             query?: never;
@@ -345,7 +396,10 @@ export interface components {
             /** Available */
             available: boolean;
         };
-        /** CheckItem */
+        /**
+         * CheckItem
+         * @description A line of the order form while it is being typed, so the two temperatures may still be the wrong way round.
+         */
         CheckItem: {
             /** Product */
             product: string;
@@ -377,6 +431,26 @@ export interface components {
         Choice: {
             /** Optionid */
             optionId: string;
+        };
+        /**
+         * Conditions
+         * @description What the plan's travel times and outside temperatures are based on right now.
+         */
+        Conditions: {
+            /**
+             * Traffic
+             * @enum {string}
+             */
+            traffic: "live" | "typical";
+            /**
+             * Weather
+             * @enum {string}
+             */
+            weather: "forecast" | "typical";
+            /** Outsidenowc */
+            outsideNowC: number;
+            /** Outsidehighc */
+            outsideHighC: number;
         };
         /** DaySummary */
         DaySummary: {
@@ -475,6 +549,11 @@ export interface components {
             /** Stopsloaded */
             stopsLoaded: number;
         };
+        /** Login */
+        Login: {
+            /** Password */
+            password: string;
+        };
         /** Meta */
         Meta: {
             /** Units */
@@ -502,7 +581,10 @@ export interface components {
             deliverFrom: string;
             /** Deliveruntil */
             deliverUntil: string;
-            /** Packedon */
+            /**
+             * Packedon
+             * Format: date
+             */
             packedOn: string;
         };
         /** NewTruck */
@@ -545,7 +627,10 @@ export interface components {
             deliverFrom: string;
             /** Deliveruntil */
             deliverUntil: string;
-            /** Packedon */
+            /**
+             * Packedon
+             * Format: date
+             */
             packedOn: string;
             /** Id */
             id: string;
@@ -615,6 +700,7 @@ export interface components {
         };
         /** Plan */
         Plan: {
+            conditions: components["schemas"]["Conditions"];
             /** Date */
             date: string;
             /** Depotname */
@@ -806,6 +892,13 @@ export interface components {
             /** Stops */
             stops: components["schemas"]["Stop"][];
         };
+        /** Session */
+        Session: {
+            /** Signedin */
+            signedIn: boolean;
+            /** Required */
+            required: boolean;
+        };
         /** Stop */
         Stop: {
             /** Number */
@@ -924,6 +1017,75 @@ export interface components {
 }
 export type $defs = Record<string, never>;
 export interface operations {
+    session_auth_session_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Session"];
+                };
+            };
+        };
+    };
+    login_auth_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    logout_auth_logout_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
     health_health_get: {
         parameters: {
             query?: never;

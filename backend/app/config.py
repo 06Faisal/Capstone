@@ -11,6 +11,32 @@ def _float(name: str, default: float) -> float:
     return float(os.getenv(name, default))
 
 
+# ---- Where this is running, and who may use it
+# On Vercel (or with ENV=production) a password is always required; without APP_PASSWORD the API refuses every request.
+IS_PRODUCTION = bool(os.getenv("VERCEL")) or os.getenv("ENV", "").lower() == "production"
+APP_PASSWORD = os.getenv("APP_PASSWORD", "")
+SESSION_HOURS = _float("SESSION_HOURS", 24 * 7)
+
+# Requests allowed per address. (name: (how many, in how many seconds))
+RATE_LIMITS = {
+    "login": (5, 15 * 60),  # password attempts from one address
+    "login-all": (40, 15 * 60),  # password attempts from everyone together, against guessing from many addresses
+    "read": (240, 60),
+    "write": (60, 60),
+    "plan": (6, 60),  # planning the day again is the expensive request
+}
+
+# ---- Limits on what may be entered
+MAX_TRUCK_CAPACITY = _float("MAX_TRUCK_CAPACITY", 5000)  # crates; a 40-foot refrigerated trailer holds about 1,500
+MAX_QUANTITY = _float("MAX_QUANTITY", 100_000)
+MIN_TEMP_C, MAX_TEMP_C = -90.0, 40.0
+MIN_SHELF_LIFE_HOURS, MAX_SHELF_LIFE_HOURS = 1.0, 5 * 365 * 24.0
+MAX_ITEMS_PER_ORDER = 20
+MAX_ORDERS = int(_float("MAX_ORDERS", 300))
+MAX_TRUCKS = int(_float("MAX_TRUCKS", 60))
+MAX_PRODUCTS = int(_float("MAX_PRODUCTS", 500))
+MAX_DOOR_SECONDS = 24 * 3600
+
 # ---- Depot and the working day
 DEPOT_NAME = os.getenv("DEPOT_NAME", "Peenya depot")
 DEPOT_PLACE = os.getenv("DEPOT_PLACE", "Peenya")  # looked up in data/localities.json or on the map
@@ -53,8 +79,15 @@ OSRM_URL = os.getenv("OSRM_URL", "https://router.project-osrm.org")
 NOMINATIM_URL = os.getenv("NOMINATIM_URL", "https://nominatim.openstreetmap.org")
 WEATHER_URL = os.getenv("WEATHER_URL", "https://api.open-meteo.com/v1/forecast")
 USER_AGENT = os.getenv("USER_AGENT", "coldchain-console/1.0 (student capstone project)")
+# Optional live traffic from the Google Routes API. Set the key in the server settings only; it is never sent to the browser.
+# Google bills per matrix element (origins x destinations) after 5,000 free a month, so the app stops itself below that.
+GOOGLE_MAPS_SERVER_KEY = os.getenv("GOOGLE_MAPS_SERVER_KEY", "")
+GOOGLE_MONTHLY_ELEMENTS = int(_float("GOOGLE_MONTHLY_ELEMENTS", 4500))
+GOOGLE_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
+OUTBOUND_PER_MINUTE = int(_float("OUTBOUND_PER_MINUTE", 90))  # most requests this server sends to those services
 FALLBACK_SPEED_KMH = _float("FALLBACK_SPEED_KMH", 35)
 FALLBACK_ROAD_FACTOR = _float("FALLBACK_ROAD_FACTOR", 1.35)
 
 ROUTE_COLORS = ["#1A73E8", "#0F766E", "#C2410C", "#6D28D9", "#334155", "#B45309", "#0E7490", "#9D174D"]
-CORS_ORIGINS = os.getenv("CORS_ORIGINS", "http://localhost:5173,http://localhost:4173").split(",")  # not needed when served from the same site
+# Only needed when the web app is served from a different address than the API. Normally both are on one site.
+CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]

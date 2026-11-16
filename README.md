@@ -13,10 +13,10 @@ There are two parts:
 
 1. **Trucks.** Add your trucks: a name or number, the type (chilled, cool or frozen), how many crates it holds and the driver. Switch off any truck that is not working today.
 2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. Start typing a product name and its storage temperature and shelf life fill in. New products are remembered. You can also upload a list as a CSV file (see below).
-3. **Today's plan.** The app plans the routes by itself. Check them; any order it could not fit is listed with the reason.
-4. **On the road.** See every truck on the map and which deliveries are done.
+3. **Plan.** The app plans the routes by itself. Check them; any order it could not fit is listed with the reason.
+4. **Live map.** See every truck on the map and which deliveries are done.
 5. **Problems.** When a driver reports a breakdown, a cooling failure or heavy traffic, the app compares the choices (wait, send the spare truck, change the order) and suggests the cheapest.
-6. **End of day.** A summary of what was delivered, on time and fresh, and what it cost.
+6. **Day report.** A summary of what was delivered, on time and fresh, and what it cost.
 
 When adding a truck you can mark it as a **spare**: it stays at the depot and is used only when another truck has a problem.
 
@@ -26,8 +26,9 @@ Open the site on the phone and add `/driver` to the address. On the **Truck** ta
 
 - **Stops**: where to go next, exactly what to unload there, and how much.
 - **I have arrived**: a timer runs while the doors are open, to keep the cargo cold. Confirm what was handed over and who received it.
-- **Map**: the route, with a button to open turn-by-turn directions in Google Maps.
-- **Help**: report a breakdown, a cooling problem, traffic or a delivery that could not be made. The office sees it straight away.
+- **Truck**: the cargo temperature and how long the doors have been open today.
+- **Map**: the route, with a button to open directions in Google Maps.
+- **Report**: report a breakdown, a cooling problem, traffic or a delivery that could not be made. The office sees it straight away.
 
 ## Uploading orders from a spreadsheet
 
@@ -39,9 +40,25 @@ shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on
 
 Put one product on each row. Rows with the same shop, address and times become one delivery. Times look like `08:00`. `unit` and `packed_on` may be left empty. Products must already be in the product list (add a new one once with the form).
 
+## Signing in
+
+The site is protected by one password. Everyone who uses it, in the office or on a driver's phone, signs in with it once on their device and stays signed in for a week.
+
+After five wrong passwords from one place, sign-in from there is paused for 15 minutes.
+
+## What may be entered
+
+The app refuses values that cannot be right, and says why:
+
+- A truck holds between 1 and 5,000 crates. Its name is up to 20 letters, digits, spaces, dots or dashes.
+- A quantity is above 0 and at most 100,000.
+- Storage temperatures are between −90 and 40 °C.
+- A product stays fresh for at least 1 hour and at most 5 years.
+- A day holds at most 300 orders and 60 trucks.
+
 ## Running it on your own computer
 
-You need Python 3.10 or newer and Node.js 18 or newer.
+You need Python 3.10 or newer and Node.js 20.19 or newer.
 
 ```
 cd backend
@@ -53,10 +70,36 @@ npm install
 npm run dev
 ```
 
-Then open http://localhost:5173.
+Then open http://localhost:5173. On your own computer no password is asked for unless you set one (see below).
+
+## Putting it online
+
+The repository is set up for Vercel with a Postgres database. Set these in the project's environment variables:
+
+| Name | Needed | What it is |
+|---|---|---|
+| `APP_PASSWORD` | Yes | The password for the site. Without it the online site refuses every request. Use a long one. |
+| `DATABASE_URL` | Yes | The Postgres database. Vercel sets this when you add a Neon database. |
+| `GOOGLE_MAPS_SERVER_KEY` | No | A Google Maps Platform key with the Routes API enabled, for live traffic. See below. |
+| `GOOGLE_MONTHLY_ELEMENTS` | No | The most Google traffic lookups the app may make in a month. Default 4500. |
+| `VITE_OFFICE_PHONE` | No | The office phone number, for the driver's "Call the office" button, for example `+918012345678`. |
+
+Never put a password or key in the code or in a file that is committed.
+
+## Traffic and weather
+
+**Weather** is live without any setup. The outside temperature for the day comes from the Open-Meteo forecast for the depot and is fetched again every three hours. It decides how fast cargo warms when the doors are open or the cooling fails. If the forecast cannot be reached, a typical day for the month is used, and the Overview says so.
+
+**Traffic** works in two ways:
+
+- Without a Google key, road distances and driving times come from OpenStreetMap, slowed down by the usual traffic for the time of day in Bengaluru.
+- With `GOOGLE_MAPS_SERVER_KEY` set, the app asks Google once, when the day is planned, for the driving time between every pair of today's places in the traffic at that moment. Those times are kept for the day and replace the estimates.
+
+Google charges for this after a free monthly allowance (5,000 lookups a month at the time of writing; a day with 25 deliveries uses 676). The app counts what it uses and stops at `GOOGLE_MONTHLY_ELEMENTS`, falling back to the usual-traffic estimate, so it cannot run up a bill on its own. In Google Cloud, restrict the key to the Routes API and set a daily quota as a second safeguard.
 
 ## Good to know
 
 - Addresses are found with OpenStreetMap. If an address cannot be found, the order is listed as not planned; add the area name (for example "Koramangala") to the address.
-- Maps and directions use free public services and need an internet connection.
+- The map, address search and weather use free public services and need an internet connection.
 - Storage temperatures and shelf lives in the built-in product list are typical values. Change them to match your own products.
+- Making a new plan during the day clears that day's recorded deliveries and problems.

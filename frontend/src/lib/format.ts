@@ -12,8 +12,13 @@ export const quantityLabel = (items: StopItem[]) => {
   const unit = items[0].unit;
   return items.every((it) => it.unit === unit) ? `${totalQuantity(items)} ${unit}` : `${items.length} items`;
 };
-export const itemsLine = (items: StopItem[]) => (items.length === 1 ? `${items[0].name} · ${items[0].quantity} ${items[0].unit}` : `${items.length} items · ${quantityLabel(items)}`.replace(/^(\d+) items · \1 items$/, "$1 items"));
-/** 36 → "36 hours", 120 → "5 days". */
+export const itemsLine = (items: StopItem[]) => {
+  if (items.length === 1) return `${items[0].name}, ${items[0].quantity} ${items[0].unit}`;
+  const total = quantityLabel(items);
+  return total === `${items.length} items` ? total : `${items.length} items, ${total}`;
+};
+/** 36 gives "36 hours", 120 gives "5 days". */
+
 export const shelfLifeText = (hours: number) => (hours < 48 && hours % 24 !== 0 ? `${hours} hours` : `${Math.round(hours / 24)} days`);
 
 export const doneStops = (r: Route) => r.stops.filter((s) => s.status === "done");
@@ -26,3 +31,6 @@ export const isWarm = (r: Route) => r.cargoTemp > r.setTemp + 1;
 
 /** "1 truck", "3 trucks", "1 delivery", "2 deliveries". */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+/** Today's date on this device as YYYY-MM-DD (not the UTC date, which is still yesterday before 05:30 in India). */
+export const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;

@@ -1,9 +1,9 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
 import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, OrderItem, Product, Unit } from "@/api/types";
-import { AsyncView, Badge, Button, Card, Field, LinkButton, Notice, PageHeader, Select, TextInput } from "@/components/ui";
+import { AsyncView, Button, Field, LinkButton, Notice, PageHeader, Panel, Select, Tag, TextInput } from "@/components/ui";
 import { ordersFromCsv } from "@/lib/csvOrders";
-import { shelfLifeText } from "@/lib/format";
+import { localDate, shelfLifeText } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 
 const DEPOT = "depot";
@@ -17,7 +17,7 @@ type ItemDraft = {
   edited: boolean;
 };
 const emptyItem = (): ItemDraft => ({ product: "", category: "", quantity: "", unit: "kg", life: "", lifeUnit: "days", minC: "", maxC: "", edited: false });
-const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: new Date().toISOString().slice(0, 10), items: [emptyItem()] });
+const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), items: [emptyItem()] });
 
 /** Fills a line from the product list. */
 function fromList(p: Product, typed: string): ItemDraft {
@@ -27,18 +27,23 @@ function fromList(p: Product, typed: string): ItemDraft {
 
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
 
+/** The same limits the server enforces (backend/app/config.py), checked here first so the message appears at once. */
+const LIMITS = { quantity: 100_000, minC: -90, maxC: 40, lifeHours: 5 * 365 * 24, items: 20, name: 80, address: 200 };
+
 /** Turns a form line into an order line, or explains what is missing. */
 function toOrderItem(it: ItemDraft, products: Product[]): OrderItem | string {
   const name = it.product.trim();
   if (!name) return "Each product needs a name.";
-  if (!(num(it.quantity) > 0)) return `Please enter how much ${name} to deliver.`;
-  if (!it.category) return `Please choose what kind of product ${name} is.`;
-  if (!(num(it.life) > 0)) return `Please enter how long ${name} stays fresh.`;
+  if (!(num(it.quantity) > 0) || num(it.quantity) > LIMITS.quantity) return `Enter how much ${name} to deliver: a number above 0, up to ${LIMITS.quantity.toLocaleString("en-IN")}.`;
+  if (!it.category) return `Choose what kind of product ${name} is.`;
+  const lifeHours = num(it.life) * (it.lifeUnit === "days" ? 24 : 1);
+  if (!(lifeHours >= 1) || lifeHours > LIMITS.lifeHours) return `Enter how long ${name} stays fresh: at least 1 hour and at most 5 years.`;
   const minC = num(it.minC), maxC = num(it.maxC);
-  if (Number.isNaN(minC) || Number.isNaN(maxC)) return `Please enter the storage temperature for ${name}.`;
+  if (Number.isNaN(minC) || Number.isNaN(maxC)) return `Enter the storage temperature for ${name}.`;
+  if (minC < LIMITS.minC || maxC > LIMITS.maxC) return `The storage temperature for ${name} must be between ${LIMITS.minC} and ${LIMITS.maxC} °C.`;
   if (minC > maxC) return `For ${name}, the lowest temperature must not be above the highest.`;
   const known = findProduct(name, products);
-  return { product: known?.name ?? name, category: it.category, quantity: num(it.quantity), unit: it.unit, shelfLifeHours: num(it.life) * (it.lifeUnit === "days" ? 24 : 1),
+  return { product: known?.name ?? name, category: it.category, quantity: num(it.quantity), unit: it.unit, shelfLifeHours: lifeHours,
     storageMinC: minC, storageMaxC: maxC, source: known && !it.edited ? "list" : "entered" };
 }
 
@@ -82,19 +87,16 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
   });
 
   return (
-    <div className="stack-sm" style={{ border: "1px solid var(--ice-300)", borderRadius: "var(--radius)", padding: 12 }}>
-      <div className="row-between"><span className="strong">Product {index + 1}</span>{count > 1 && <Button variant="secondary" onClick={onRemove}>Remove</Button>}</div>
+    <div className="fieldset">
+      <div className="row-between"><span className="strong">Product {index + 1}</span>{count > 1 && <Button variant="ghost" small onClick={onRemove}>Remove</Button>}</div>
 
-      <Field label="Product name" hint="Type the actual product, e.g. Pomfret, Toned milk, Covishield. Suggestions appear as you type.">{(id) => (
-        <TextInput id={id} list="product-names" placeholder="e.g. Alphonso mango" value={it.product}
+      <Field label="Product name" hint={!it.product.trim() ? "Suggestions from your product list appear as you type." : known ? "In your product list. The details are filled in; change any that differ." : "New product. Its details are saved to your product list for next time."}>{(id) => (
+        <TextInput id={id} list="product-names" maxLength={LIMITS.name} placeholder="Alphonso mango" value={it.product}
           onChange={(e) => { const typed = e.target.value; const p = findProduct(typed, products); onChange(p ? fromList(p, typed) : { ...it, product: typed, edited: true }); }} />
       )}</Field>
-      {it.product.trim() && (known
-        ? <Notice><b>Found in your product list.</b> The details below are filled in. Change any of them if yours is different.</Notice>
-        : <Notice><b>New product.</b> Fill in the details below once; it is saved to your product list for next time.</Notice>)}
 
       <div className="grid-2">
-        <Field label="Quantity">{(id) => <TextInput id={id} type="number" min={0} step="any" placeholder="e.g. 20" value={it.quantity} onChange={(e) => onChange({ ...it, quantity: e.target.value })} />}</Field>
+        <Field label="Quantity">{(id) => <TextInput id={id} type="number" inputMode="decimal" min={0} max={LIMITS.quantity} step="any" placeholder="20" value={it.quantity} onChange={(e) => onChange({ ...it, quantity: e.target.value })} />}</Field>
         <Field label="Unit">{(id) => <Select id={id} value={it.unit} onChange={(e) => onChange({ ...it, unit: e.target.value as Unit })}>{meta.units.map((u) => <option key={u}>{u}</option>)}</Select>}</Field>
       </div>
 
@@ -103,17 +105,17 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
       )}</Field>
 
       <div className="grid-2">
-        <Field label="Stays fresh for" hint={it.category === "vaccines and medicines" ? "For vaccines, the time left until the expiry date." : undefined}>{(id) => <TextInput id={id} type="number" min={0} step="any" placeholder="e.g. 5" value={it.life} onChange={(e) => edit({ life: e.target.value })} />}</Field>
+        <Field label="Stays fresh for" hint={it.category === "vaccines and medicines" ? "For vaccines, the time left until the expiry date." : undefined}>{(id) => <TextInput id={id} type="number" inputMode="decimal" min={0} step="any" placeholder="5" value={it.life} onChange={(e) => edit({ life: e.target.value })} />}</Field>
         <Field label="In">{(id) => <Select id={id} value={it.lifeUnit} onChange={(e) => edit({ lifeUnit: e.target.value as "days" | "hours" })}><option>days</option><option>hours</option></Select>}</Field>
       </div>
       <div className="grid-2">
-        <Field label="Keep at least (°C)">{(id) => <TextInput id={id} type="number" step="any" placeholder="e.g. 2" value={it.minC} onChange={(e) => edit({ minC: e.target.value })} />}</Field>
-        <Field label="Keep at most (°C)">{(id) => <TextInput id={id} type="number" step="any" placeholder="e.g. 8" value={it.maxC} onChange={(e) => edit({ maxC: e.target.value })} />}</Field>
+        <Field label="Keep at least (°C)">{(id) => <TextInput id={id} type="number" inputMode="decimal" min={LIMITS.minC} max={LIMITS.maxC} step="any" placeholder="2" value={it.minC} onChange={(e) => edit({ minC: e.target.value })} />}</Field>
+        <Field label="Keep at most (°C)">{(id) => <TextInput id={id} type="number" inputMode="decimal" min={LIMITS.minC} max={LIMITS.maxC} step="any" placeholder="8" value={it.maxC} onChange={(e) => edit({ maxC: e.target.value })} />}</Field>
       </div>
 
       {truck && (
         <div className="small stack-sm">
-          <div><Badge tone="primary">{truck}</Badge></div>
+          <div className="row-tight"><span className="muted">Travels in a</span><Tag>{truck}</Tag></div>
           {byReason.map((r) => <div key={r.reason} className="muted">Kept apart from {r.text}: {r.reason}.</div>)}
         </div>
       )}
@@ -122,40 +124,57 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
 }
 
 export function OrdersPage() {
-  const state = useAsync(async () => ({ orders: await api.getOrders(), products: await api.getProducts(), meta: await api.getMeta() }));
+  const state = useAsync(async () => { const [orders, products, meta] = await Promise.all([api.getOrders(), api.getProducts(), api.getMeta()]); return { orders, products, meta }; });
   const [form, setForm] = useState(emptyForm);
   const check = useCheck(form.items);
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
+  const [busy, setBusy] = useState(false);
   const set = <K extends keyof ReturnType<typeof emptyForm>>(key: K, value: ReturnType<typeof emptyForm>[K]) => { setForm((f) => ({ ...f, [key]: value })); setError(""); setSaved(""); };
 
   async function upload(file: File, products: Product[], depotName: string) {
-    const { orders, problems } = ordersFromCsv(await file.text(), products, depotName, new Date().toISOString().slice(0, 10));
+    if (file.size > 1_000_000) return setError("That file is larger than 1 MB. Split it into smaller lists.");
+    const { orders, problems } = ordersFromCsv(await file.text(), products, depotName, localDate());
+    if (orders.length > 100) return setError("A list can hold at most 100 deliveries. Split it into smaller lists.");
+    setBusy(true);
     let added = 0;
     for (const o of orders) {
       try { await api.addOrder(o); added++; } catch (e) { problems.push(`${o.shop}: ${(e as Error).message}`); }
     }
+    setBusy(false);
     setSaved(added ? `${added} order${added > 1 ? "s" : ""} added from ${file.name}.` : "");
-    setError(problems.join(" "));
+    setError(problems.slice(0, 8).join(" ") + (problems.length > 8 ? ` And ${problems.length - 8} more rows with problems.` : ""));
     if (added) await state.reload();
   }
 
   async function addOrder(products: Product[], depotName: string) {
     const pickup = form.pickupChoice === "other" ? form.pickupAddress.trim() : depotName;
-    if (!pickup || !form.shop.trim() || !form.drop.trim()) return setError("Please fill the pick-up location, the shop and the drop location.");
+    if (!pickup || !form.shop.trim() || !form.drop.trim()) return setError("Fill in the pick-up location, who to deliver to and the drop location.");
+    if (!form.from || !form.until || form.from >= form.until) return setError("The delivery must start before it ends.");
+    if (!form.packedOn) return setError("Enter the date the goods were packed.");
     const items: OrderItem[] = [];
     for (const it of form.items) { const r = toOrderItem(it, products); if (typeof r === "string") return setError(r); items.push(r); }
-    // New products are saved, so next time their details fill in by themselves.
-    const newOnes = items.filter((it) => !findProduct(it.product, products));
-    await Promise.all(newOnes.map((it) => api.addProduct({ name: it.product, category: it.category, storageMinC: it.storageMinC, storageMaxC: it.storageMaxC, shelfLifeHours: it.shelfLifeHours, defaultUnit: it.unit })));
+    if (new Set(items.map((it) => it.product.toLowerCase())).size !== items.length) return setError("The same product is listed twice. Add the quantities together in one line.");
     const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn };
+    const newOnes = items.filter((it) => !findProduct(it.product, products));
+    setBusy(true);
     try {
       await api.addOrder(order);
+      // New products are saved after the order is accepted, so next time their details fill in by themselves.
+      await Promise.all(newOnes.map((it) => api.addProduct({ name: it.product, category: it.category, storageMinC: it.storageMinC, storageMaxC: it.storageMaxC, shelfLifeHours: it.shelfLifeHours, defaultUnit: it.unit }).catch(() => undefined)));
     } catch (e) {
+      setBusy(false);
       return setError((e as Error).message);
     }
+    setBusy(false);
     setForm(emptyForm());
     setSaved(`Order for ${order.shop} added.${newOnes.length ? ` ${newOnes.map((n) => n.product).join(", ")} saved to your product list.` : ""}`);
+    await state.reload();
+  }
+
+  async function remove(id: string, shop: string) {
+    if (!window.confirm(`Remove the order for ${shop}?`)) return;
+    try { await api.removeOrder(id); setSaved(`Order for ${shop} removed.`); setError(""); } catch (e) { setError((e as Error).message); }
     await state.reload();
   }
 
@@ -164,63 +183,67 @@ export function OrdersPage() {
       const clashes = check.clashes;
       return (
         <>
-          <PageHeader title="Step 1 · Add today's orders" subtitle="One entry per delivery. A delivery can carry several products."
+          <PageHeader title="Orders" subtitle="One entry per delivery. A delivery can carry several products."
             actions={<><label className="btn btn--secondary" title="Columns: shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on. Save an Excel sheet as CSV first.">
               Upload a list (CSV)
-              <input type="file" accept=".csv,text/csv" hidden onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName); }} />
-            </label><LinkButton to="/trucks">Next: check trucks</LinkButton></>} />
-          {saved && <Notice>{saved}</Notice>}
-          <div className="split">
-            <div className="side" style={{ flexBasis: 420 }}>
-              <Card label="New order">
-                <div className="stack">
-                  <h2>New order</h2>
-                  <div className="section-label">Where</div>
-                  <Field label="Pick-up location">{(id) => (
-                    <Select id={id} value={form.pickupChoice} onChange={(e) => set("pickupChoice", e.target.value)}><option value={DEPOT}>{meta.depotName} (your depot)</option><option value="other">Another address</option></Select>
-                  )}</Field>
-                  {form.pickupChoice === "other" && <Field label="Pick-up address">{(id) => <TextInput id={id} placeholder="e.g. KR Market, Bengaluru" value={form.pickupAddress} onChange={(e) => set("pickupAddress", e.target.value)} />}</Field>}
-                  <Field label="Deliver to (shop, hospital or customer)">{(id) => <TextInput id={id} placeholder="e.g. Fresh Mart" value={form.shop} onChange={(e) => set("shop", e.target.value)} />}</Field>
-                  <Field label="Drop location" hint="Type an address or area.">{(id) => <TextInput id={id} placeholder="e.g. Koramangala" value={form.drop} onChange={(e) => set("drop", e.target.value)} />}</Field>
+              <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName); }} />
+            </label><LinkButton to="/trucks">Check trucks</LinkButton></>} />
+          {saved && <Notice tone="ok">{saved}</Notice>}
+          <div className="split split--form-first">
+            <Panel title="New order">
+              <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void addOrder(products, meta.depotName); }}>
+                <div className="form-section">Where</div>
+                <Field label="Pick-up location">{(id) => (
+                  <Select id={id} value={form.pickupChoice} onChange={(e) => set("pickupChoice", e.target.value)}><option value={DEPOT}>{meta.depotName} (your depot)</option><option value="other">Another address</option></Select>
+                )}</Field>
+                {form.pickupChoice === "other" && <Field label="Pick-up address">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="KR Market, Bengaluru" value={form.pickupAddress} onChange={(e) => set("pickupAddress", e.target.value)} />}</Field>}
+                <Field label="Deliver to" hint="The shop, hospital or customer.">{(id) => <TextInput id={id} maxLength={LIMITS.name} placeholder="Fresh Mart" value={form.shop} onChange={(e) => set("shop", e.target.value)} />}</Field>
+                <Field label="Drop location" hint="An address or area.">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="Koramangala" value={form.drop} onChange={(e) => set("drop", e.target.value)} />}</Field>
 
-                  <div className="section-label">What</div>
-                  <datalist id="product-names">{products.map((p) => <option key={p.name} value={p.name} />)}</datalist>
-                  {form.items.map((it, i) => (
-                    <ProductLine key={i} it={it} index={i} count={form.items.length} products={products} meta={meta} check={check.lines[i]}
-                      onChange={(next) => set("items", form.items.map((x, n) => (n === i ? next : x)))}
-                      onRemove={() => set("items", form.items.filter((_, n) => n !== i))} />
-                  ))}
-                  {clashes.length > 0 && <Notice error>These should not travel together: {clashes.join(" ")} Pack them in separate sealed boxes or split the delivery.</Notice>}
-                  <Button variant="secondary" onClick={() => set("items", [...form.items, emptyItem()])}>Add another product to this delivery</Button>
-                  <Field label="Packed, harvested or made on" hint="Older stock is delivered first.">{(id) => <TextInput id={id} type="date" value={form.packedOn} onChange={(e) => set("packedOn", e.target.value)} />}</Field>
+                <div className="form-section">What</div>
+                <datalist id="product-names">{products.map((p) => <option key={p.name} value={p.name} />)}</datalist>
+                {form.items.map((it, i) => (
+                  <ProductLine key={i} it={it} index={i} count={form.items.length} products={products} meta={meta} check={check.lines[i]}
+                    onChange={(next) => set("items", form.items.map((x, n) => (n === i ? next : x)))}
+                    onRemove={() => set("items", form.items.filter((_, n) => n !== i))} />
+                ))}
+                {clashes.length > 0 && <Notice tone="warn">These should not travel together: {clashes.join(" ")} Pack them in separate sealed boxes or split the delivery.</Notice>}
+                {form.items.length < LIMITS.items && <Button variant="secondary" onClick={() => set("items", [...form.items, emptyItem()])}>Add another product</Button>}
+                <Field label="Packed, harvested or made on" hint="Older stock is delivered first.">{(id) => <TextInput id={id} type="date" max={localDate()} value={form.packedOn} onChange={(e) => set("packedOn", e.target.value)} />}</Field>
 
-                  <div className="section-label">When</div>
-                  <div className="grid-2">
-                    <Field label="Deliver from">{(id) => <TextInput id={id} type="time" value={form.from} onChange={(e) => set("from", e.target.value)} />}</Field>
-                    <Field label="Deliver until">{(id) => <TextInput id={id} type="time" value={form.until} onChange={(e) => set("until", e.target.value)} />}</Field>
-                  </div>
-                  {error && <Notice error>{error}</Notice>}
-                  <Button onClick={() => void addOrder(products, meta.depotName)}>Add order</Button>
+                <div className="form-section">When</div>
+                <div className="grid-2">
+                  <Field label="Deliver from">{(id) => <TextInput id={id} type="time" value={form.from} onChange={(e) => set("from", e.target.value)} />}</Field>
+                  <Field label="Deliver until">{(id) => <TextInput id={id} type="time" value={form.until} onChange={(e) => set("until", e.target.value)} />}</Field>
                 </div>
-              </Card>
-            </div>
-            <div className="main">
-              <Card label="Orders for today">
-                <div className="row-between"><h2>Orders for today</h2><span className="muted">{orders.length} orders</span></div>
-                <div className="divided" style={{ marginTop: 8 }}>
-                  {orders.map((o) => (
-                    <div key={o.id} className="row">
-                      <div style={{ flex: "1 1 200px" }}><div className="strong">{o.shop}</div><div className="muted small">{o.pickup} to {o.drop}</div></div>
-                      <div style={{ flex: "1 1 260px" }}>{o.items.map((it) => (
-                        <div key={it.product}>{it.product} · {it.quantity} {it.unit} <span className="muted small">· {it.storageMinC} to {it.storageMaxC} °C · fresh for {shelfLifeText(it.shelfLifeHours)}</span></div>
-                      ))}</div>
-                      <div style={{ flex: "0 1 120px" }}>{o.deliverFrom} to {o.deliverUntil}</div>
-                      <Button variant="secondary" onClick={() => void api.removeOrder(o.id).then(state.reload)}>Remove</Button>
-                    </div>
-                  ))}
+                {error && <Notice tone="error">{error}</Notice>}
+                <Button type="submit" disabled={busy}>{busy ? "Adding…" : "Add order"}</Button>
+              </form>
+            </Panel>
+            <Panel title="Orders for today" actions={<span className="muted small">{orders.length} {orders.length === 1 ? "order" : "orders"}</span>} flush>
+              {orders.length === 0 ? <p className="empty">No orders yet. Add the first one with the form, or upload a list.</p> : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead><tr><th>Deliver to</th><th>Products</th><th>Window</th><th /></tr></thead>
+                    <tbody>
+                      {orders.map((o) => (
+                        <tr key={o.id}>
+                          <td>
+                            <div className="strong">{o.shop}</div><div className="muted small">{o.drop}</div>
+                            {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
+                          </td>
+                          <td>{o.items.map((it) => (
+                            <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, fresh for {shelfLifeText(it.shelfLifeHours)}</div></div>
+                          ))}</td>
+                          <td className="nowrap">{o.deliverFrom} to {o.deliverUntil}</td>
+                          <td className="right"><Button variant="ghost" small onClick={() => void remove(o.id, o.shop)}>Remove</Button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
                 </div>
-              </Card>
-            </div>
+              )}
+            </Panel>
           </div>
         </>
       );
