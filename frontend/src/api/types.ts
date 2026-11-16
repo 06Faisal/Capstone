@@ -33,6 +33,7 @@ export type DaySummary = S["DaySummary"];
 export type DeliveryRecord = S["DeliveryRecord"];
 
 export type Meta = S["Meta"];
+export type Session = S["Session"];
 export type CheckItem = S["CheckItem"];
 export type CheckResult = S["CheckResult"];
 export type CheckLine = S["CheckLine"];

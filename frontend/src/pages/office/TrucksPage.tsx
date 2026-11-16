@@ -1,70 +1,92 @@
-import { useState } from "react";
+import { useState, type FormEvent } from "react";
 import { api } from "@/api";
-import type { TruckType } from "@/api/types";
-import { AsyncView, Badge, Button, Card, Field, LinkButton, Notice, PageHeader, Select, TextInput } from "@/components/ui";
+import type { Truck, TruckType } from "@/api/types";
+import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Panel, Select, Switch, Tag, TextInput } from "@/components/ui";
 import { useAsync } from "@/lib/useAsync";
 
-export function TrucksPage() {
-  const state = useAsync(async () => ({ trucks: await api.getTrucks(), meta: await api.getMeta() }));
-  const [draft, setDraft] = useState({ id: "", type: "chilled" as TruckType, capacity: "", driver: "", spare: false });
-  const [error, setError] = useState("");
+/** The same limits the server enforces (backend/app/config.py), checked here first so the message appears at once. */
+const MAX_CRATES = 5000;
+const TRUCK_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,19}$/;
+const EMPTY = { id: "", type: "chilled" as TruckType, capacity: "", driver: "", spare: false };
 
-  async function addTruck() {
-    if (!draft.id.trim() || !(Number(draft.capacity) > 0)) return setError("Please enter the truck name and how much it holds.");
-    try {
-      await api.addTruck({ id: draft.id.trim(), type: draft.type, capacity: Number(draft.capacity), driver: draft.driver.trim() || "Not assigned", spare: draft.spare });
-    } catch (e) {
-      return setError((e as Error).message);
-    }
-    setDraft({ id: "", type: "chilled", capacity: "", driver: "", spare: false }); setError(""); await state.reload();
+export function TrucksPage() {
+  const state = useAsync(async () => { const [trucks, meta] = await Promise.all([api.getTrucks(), api.getMeta()]); return { trucks, meta }; });
+  const [draft, setDraft] = useState(EMPTY);
+  const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  /** Runs a change, shows what went wrong if it fails, and reloads the list either way. */
+  async function change(action: () => Promise<unknown>) {
+    setError("");
+    try { await action(); } catch (e) { setError((e as Error).message); }
+    await state.reload();
   }
+
+  async function addTruck(e: FormEvent) {
+    e.preventDefault();
+    const id = draft.id.trim();
+    const capacity = Number(draft.capacity);
+    if (!TRUCK_NAME.test(id)) return setError("Enter a truck name of up to 20 letters, digits, spaces, dots or dashes, for example KA-01-AB-1234.");
+    if (!Number.isFinite(capacity) || capacity < 1 || capacity > MAX_CRATES) return setError(`Enter how many crates the truck holds, between 1 and ${MAX_CRATES.toLocaleString("en-IN")}.`);
+    setBusy(true);
+    try {
+      await api.addTruck({ id, type: draft.type, capacity, driver: draft.driver.trim() || "Not assigned", spare: draft.spare });
+      setDraft(EMPTY); setError("");
+    } catch (err) {
+      setError((err as Error).message);
+    } finally {
+      setBusy(false);
+    }
+    await state.reload();
+  }
+  const remove = (t: Truck) => { if (window.confirm(`Remove truck ${t.id}? This cannot be undone.`)) void change(() => api.removeTruck(t.id)); };
 
   return (
     <AsyncView state={state}>{({ trucks, meta }) => {
       const label = (type: TruckType) => meta.truckTypes.find((t) => t.id === type)?.label ?? type;
+      const inUse = trucks.filter((t) => t.availableToday && !t.spare).length;
+      const spare = trucks.filter((t) => t.availableToday && t.spare).length;
       return (
-      <>
-        <PageHeader title="Step 2 · Check your trucks" subtitle="Switch off any truck that is not available today. The plan uses only the trucks that are on."
-          actions={<LinkButton to="/plan">Next: see the plan</LinkButton>} />
-        <div className="split">
-          <div className="main stack">
-            <div className="grid-auto">
-              {trucks.map((t) => (
-                <Card key={t.id} label={`Truck ${t.id}`}>
-                  <div className="stack-sm">
-                    <div className="row-between"><h2>{t.id}</h2><Badge tone={t.type === "frozen" ? "neutral" : "primary"}>{label(t.type)}</Badge></div>
-                    <div>Holds {t.capacity} crates</div>
-                    <div className="muted">Driver: {t.driver}</div>
-                    <div className="muted">{t.role}</div>
-                    <Button variant={t.availableToday ? "primary" : "secondary"} aria-pressed={t.availableToday} onClick={() => void api.setTruckAvailable(t.id, !t.availableToday).then(state.reload)}>
-                      {t.availableToday ? "Available today (tap to switch off)" : "Not on a route today (tap to switch on)"}
-                    </Button>
-                    <Button variant="secondary" onClick={() => { if (window.confirm(`Remove truck ${t.id} for good?`)) void api.removeTruck(t.id).then(state.reload); }}>Remove truck</Button>
-                  </div>
-                </Card>
-              ))}
-            </div>
-            <p className="muted">{trucks.filter((t) => t.availableToday && !t.spare).length} trucks will be used for today's plan; {trucks.filter((t) => t.availableToday && t.spare).length} spare kept at the depot for emergencies.</p>
-          </div>
-          <div className="side">
-            <Card label="Add a truck">
-              <div className="stack">
-                <h2>Add a truck</h2>
-                <Field label="Truck name or number">{(id) => <TextInput id={id} placeholder="e.g. C-06" value={draft.id} onChange={(e) => setDraft({ ...draft, id: e.target.value })} />}</Field>
+        <>
+          <PageHeader title="Trucks" subtitle="Switch off any truck that is not available today. The plan uses only the trucks that are on."
+            actions={<LinkButton to="/plan">See the plan</LinkButton>} />
+          {error && <Notice tone="error">{error}</Notice>}
+          <div className="split">
+            <Panel title={`${trucks.length} ${trucks.length === 1 ? "truck" : "trucks"}`} actions={<span className="muted small">{inUse} on routes today, {spare} spare at the depot</span>} flush>
+              {trucks.length === 0 ? <p className="empty">No trucks yet. Add the first one with the form.</p> : (
+                <div className="table-wrap">
+                  <table className="table">
+                    <thead><tr><th>Truck</th><th>Type</th><th className="right">Holds</th><th>Driver</th><th>Today</th><th /></tr></thead>
+                    <tbody>
+                      {trucks.map((t) => (
+                        <tr key={t.id}>
+                          <td className="nowrap"><span className="row-tight"><span className="strong">{t.id}</span>{t.spare && <Tag>Spare</Tag>}</span></td>
+                          <td className="nowrap">{label(t.type)}</td>
+                          <td className="right nowrap">{t.capacity.toLocaleString("en-IN")} crates</td>
+                          <td>{t.driver}</td>
+                          <td><Switch checked={t.availableToday} label={t.availableToday ? "Available" : "Off"} onChange={(v) => void change(() => api.setTruckAvailable(t.id, v))} /></td>
+                          <td className="right"><Button variant="ghost" small onClick={() => remove(t)}>Remove</Button></td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </Panel>
+            <Panel title="Add a truck">
+              <form className="stack" onSubmit={(e) => void addTruck(e)} noValidate>
+                <Field label="Truck name or number">{(id) => <TextInput id={id} maxLength={20} placeholder="KA-01-AB-1234" value={draft.id} onChange={(e) => setDraft({ ...draft, id: e.target.value })} />}</Field>
                 <Field label="Type">{(id) => <Select id={id} value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value as TruckType })}>{meta.truckTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select>}</Field>
-                <Field label="How many crates it holds">{(id) => <TextInput id={id} type="number" min={1} placeholder="e.g. 300" value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />}</Field>
-                <Field label="Driver's name">{(id) => <TextInput id={id} placeholder="optional" value={draft.driver} onChange={(e) => setDraft({ ...draft, driver: e.target.value })} />}</Field>
-                <label className="row" style={{ gap: 8, flexWrap: "nowrap" }}>
-                  <input type="checkbox" checked={draft.spare} onChange={(e) => setDraft({ ...draft, spare: e.target.checked })} />
-                  <span>Spare truck: stays at the depot, used only when another truck has a problem</span>
-                </label>
-                {error && <Notice error>{error}</Notice>}
-                <Button onClick={() => void addTruck()}>Add truck</Button>
-              </div>
-            </Card>
+                <Field label="How many crates it holds" hint={`A whole number from 1 to ${MAX_CRATES.toLocaleString("en-IN")}.`}>
+                  {(id) => <TextInput id={id} type="number" inputMode="numeric" min={1} max={MAX_CRATES} step={1} placeholder="300" value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />}
+                </Field>
+                <Field label="Driver's name" hint="Optional.">{(id) => <TextInput id={id} maxLength={80} value={draft.driver} onChange={(e) => setDraft({ ...draft, driver: e.target.value })} />}</Field>
+                <Checkbox checked={draft.spare} onChange={(spare) => setDraft({ ...draft, spare })}>Spare truck. Stays at the depot and is used only when another truck has a problem.</Checkbox>
+                <Button type="submit" disabled={busy}>{busy ? "Adding…" : "Add truck"}</Button>
+              </form>
+            </Panel>
           </div>
-        </div>
-      </>
+        </>
       );
     }}</AsyncView>
   );

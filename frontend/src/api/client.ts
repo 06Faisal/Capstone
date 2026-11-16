@@ -1,7 +1,11 @@
-import type { CheckItem, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Truck } from "./types";
+import type { CheckItem, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Truck } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`. */
 export interface Api {
+  /** Whether this browser is signed in, and whether the site asks for a password at all. */
+  getSession(): Promise<Session>;
+  signIn(password: string): Promise<void>;
+  signOut(): Promise<void>;
   /** Units, kinds of product, truck types and the depot. */
   getMeta(): Promise<Meta>;
   getProducts(): Promise<Product[]>;

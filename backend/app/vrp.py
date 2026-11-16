@@ -10,6 +10,14 @@ from typing import Optional
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
 
 PAISE = 100  # costs are integers in paise
+BIG = 10**12  # the solver works in 64-bit integers; nothing passed to it may exceed this
+
+
+def _int(x: float) -> int:
+    """A whole number the solver can hold, whatever was passed in."""
+    if x != x:  # NaN
+        return 0
+    return int(max(-BIG, min(BIG, round(x))))
 
 
 @dataclass
@@ -38,24 +46,24 @@ def solve(inp: VrpInput, seconds: float) -> Optional[list[list[int]]]:
     routing = pywrapcp.RoutingModel(manager)
     node = manager.IndexToNode
 
-    km_cost = [[int(round(inp.km[i][j] * inp.cost_per_km * PAISE)) if (inp.return_to_start or j != 0) else 0 for j in range(n)] for i in range(n)]
+    km_cost = [[_int(inp.km[i][j] * inp.cost_per_km * PAISE) if (inp.return_to_start or j != 0) else 0 for j in range(n)] for i in range(n)]
     arc = routing.RegisterTransitCallback(lambda a, b: km_cost[node(a)][node(b)])
     routing.SetArcCostEvaluatorOfAllVehicles(arc)
 
-    travel = [[int(round(inp.minutes[i][j] + inp.service[i])) if (inp.return_to_start or j != 0) else 0 for j in range(n)] for i in range(n)]
+    travel = [[_int(inp.minutes[i][j] + inp.service[i]) if (inp.return_to_start or j != 0) else 0 for j in range(n)] for i in range(n)]
     time_cb = routing.RegisterTransitCallback(lambda a, b: travel[node(a)][node(b)])
     horizon = 24 * 60
     routing.AddDimension(time_cb, horizon, horizon, False, "Time")
     time_dim = routing.GetDimensionOrDie("Time")
     if inp.balance_per_minute:
-        time_dim.SetGlobalSpanCostCoefficient(int(round(inp.balance_per_minute * PAISE)))
+        time_dim.SetGlobalSpanCostCoefficient(_int(inp.balance_per_minute * PAISE))
     late = int(round(inp.cost_per_late_minute * PAISE))
     for i in range(1, n):
         idx = manager.NodeToIndex(i)
-        time_dim.CumulVar(idx).SetMin(max(0, int(inp.windows[i][0])))
-        time_dim.SetCumulVarSoftUpperBound(idx, max(0, int(inp.windows[i][1])), late)
+        time_dim.CumulVar(idx).SetMin(min(horizon, max(0, _int(inp.windows[i][0]))))
+        time_dim.SetCumulVarSoftUpperBound(idx, min(horizon, max(0, _int(inp.windows[i][1]))), late)
     for v in range(nv):
-        time_dim.CumulVar(routing.Start(v)).SetValue(int(inp.start_minute))
+        time_dim.CumulVar(routing.Start(v)).SetValue(min(horizon, max(0, _int(inp.start_minute))))
         routing.AddVariableMinimizedByFinalizer(time_dim.CumulVar(routing.End(v)))
 
     if inp.value_per_minute:
@@ -65,19 +73,19 @@ def solve(inp: VrpInput, seconds: float) -> Optional[list[list[int]]]:
         for i in range(1, n):
             idx = manager.NodeToIndex(i)
             routing.solver().Add(fresh.CumulVar(idx) == time_dim.CumulVar(idx))
-            coef = int(round(inp.value_per_minute[i] * PAISE))
+            coef = _int(inp.value_per_minute[i] * PAISE)
             if coef > 0:
                 fresh.SetCumulVarSoftUpperBound(idx, 0, coef)
 
-    units = [int(round(x * 100)) for x in inp.load]
+    units = [max(0, _int(x * 100)) for x in inp.load]
     load_cb = routing.RegisterUnaryTransitCallback(lambda a: units[node(a)])
-    routing.AddDimensionWithVehicleCapacity(load_cb, 0, [int(c * 100) for c in inp.capacity], True, "Load")
+    routing.AddDimensionWithVehicleCapacity(load_cb, 0, [max(0, _int(c * 100)) for c in inp.capacity], True, "Load")
 
     for i, vehicles in inp.allowed.items():
         routing.VehicleVar(manager.NodeToIndex(i)).SetValues([-1, *vehicles])  # -1 lets the node be dropped
     if inp.drop_cost:
         for i in range(1, n):  # a stop that cannot fit is left out (and reported) instead of making the plan fail
-            routing.AddDisjunction([manager.NodeToIndex(i)], int(inp.drop_cost * PAISE))
+            routing.AddDisjunction([manager.NodeToIndex(i)], _int(inp.drop_cost * PAISE))
     for a, b in inp.separate:
         routing.solver().Add(routing.VehicleVar(manager.NodeToIndex(a)) != routing.VehicleVar(manager.NodeToIndex(b)))
 

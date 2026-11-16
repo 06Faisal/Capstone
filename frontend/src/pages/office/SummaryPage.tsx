@@ -1,5 +1,5 @@
 import { api } from "@/api";
-import { AsyncView, Button, Card, PageHeader, Stat } from "@/components/ui";
+import { AsyncView, Button, Figure, Figures, PageHeader, Panel } from "@/components/ui";
 import { rupees } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 
@@ -8,26 +8,26 @@ export function SummaryPage() {
   return (
     <AsyncView state={state}>{(s) => (
       <>
-        <PageHeader title="End of day" subtitle="How today went, in plain numbers." actions={<Button onClick={() => window.print()}>Print or save today's report</Button>} />
-        <div className="grid-auto">
-          <Stat label="Deliveries made" value={s.delivered} />
-          <Stat label="On time" value={s.onTime} />
-          <Stat label="Arrived fresh" value={s.fresh} tone="ok" />
-          <Stat label="Cost of the day" value={rupees(s.cost)} note={s.costNote} />
-        </div>
+        <PageHeader title="Day report" subtitle="How today went so far." actions={<Button variant="secondary" onClick={() => window.print()}>Print or save as PDF</Button>} />
+        <Figures>
+          <Figure label="Deliveries made" value={s.delivered} />
+          <Figure label="On time" value={s.onTime} />
+          <Figure label="Arrived fresh" value={s.fresh} />
+          <Figure label="Cost of the day" value={rupees(s.cost)} note={s.costNote} />
+        </Figures>
         <div className="split">
-          <div className="main">
-            <Card label="What happened today">
-              <h2>What happened today</h2>
-              <div className="divided" style={{ marginTop: 8 }}>{s.events.map((e) => <div key={e.time}><div className="strong">{e.time} · {e.title}</div><div className="muted">{e.detail}</div></div>)}</div>
-            </Card>
-          </div>
-          <div className="side">
-            <Card label="Each truck">
-              <h2>Each truck</h2>
-              <div className="divided" style={{ marginTop: 8 }}>{s.trucks.map((t) => <div key={t.id} className="row-between"><b>{t.id}</b><span>{t.text}</span></div>)}</div>
-            </Card>
-          </div>
+          <Panel title="What happened" flush>
+            {s.events.length === 0 ? <p className="empty">Nothing has been recorded yet today.</p> : (
+              <table className="table">
+                <tbody>{s.events.map((e, i) => <tr key={i}><td className="nowrap" style={{ width: 70 }}>{e.time}</td><td><div className="strong">{e.title}</div><div className="muted">{e.detail}</div></td></tr>)}</tbody>
+              </table>
+            )}
+          </Panel>
+          <Panel title="Each truck" flush>
+            {s.trucks.length === 0 ? <p className="empty">No trucks were on a route today.</p> : (
+              <table className="table"><tbody>{s.trucks.map((t) => <tr key={t.id}><td className="strong nowrap">{t.id}</td><td>{t.text}</td></tr>)}</tbody></table>
+            )}
+          </Panel>
         </div>
       </>
     )}</AsyncView>

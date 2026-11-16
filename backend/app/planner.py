@@ -105,12 +105,9 @@ def item_value(it: OrderItem) -> float:
     return item_load(it) * config.VALUE_PER_LOAD_UNIT
 
 
-def starting_quality(it: OrderItem, packed_on: str, dispatch: dt.datetime) -> float:
+def starting_quality(it: OrderItem, packed_on: dt.date, dispatch: dt.datetime) -> float:
     """Freshness at dispatch, from how long ago it was packed (kept at its storage temperature since)."""
-    try:
-        packed = dt.datetime.fromisoformat(packed_on)
-    except ValueError:
-        return 1.0
+    packed = dt.datetime.combine(packed_on, dt.time())
     age_h = max(0.0, (dispatch - packed).total_seconds() / 3600.0)
     return quality.quality_after(1.0, it.shelf_life_hours, age_h)
 
@@ -308,6 +305,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
             nodes.append((o, ttype, items))  # type: ignore[arg-type]
 
     points = [depot, *[o.position for o, _, _ in nodes]]
+    geo.refresh_live_traffic(points, store)  # type: ignore[arg-type]  # only with a Google key; otherwise typical traffic is used
     minutes, km = geo.free_flow(points, store)  # type: ignore[arg-type]
     plan_factor = geo.traffic_factor(11 * 60)  # planned on typical late-morning traffic, as in the paper
     loads = [0.0] + [sum(item_load(it) for it in items) for _, _, items in nodes]

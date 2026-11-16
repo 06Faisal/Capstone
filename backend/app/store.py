@@ -4,20 +4,25 @@ Uses Postgres when DATABASE_URL (or POSTGRES_URL) is set, e.g. a free Neon datab
 otherwise a SQLite file on this computer (data/coldchain.db).
 """
 import json
+import logging
 import os
+import random
 import sqlite3
 import threading
+import time
 from typing import Any, Iterable, Optional, Type, TypeVar
 
-from pydantic import BaseModel
+from pydantic import BaseModel, ValidationError
 
 from . import config
 
 M = TypeVar("M", bound=BaseModel)
+log = logging.getLogger("coldchain.store")
 
 SCHEMA = [
     "CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))",
     "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)",
+    "CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start BIGINT, hits INTEGER)",
 ]
 
 
@@ -72,14 +77,27 @@ class Store:
                 seq = self._run("SELECT COALESCE(MAX(seq), 0) + 1 FROM records WHERE collection=?", (collection,), "one")[0]
                 self._run("INSERT INTO records (collection, id, body, seq) VALUES (?, ?, ?, ?)", (collection, key, body, seq))
 
+    def _load(self, collection: str, key: str, body: str, model: Type[M]) -> Optional[M]:
+        """A saved record that no longer passes the model's checks (saved by an older version, or damaged) is
+        removed and treated as missing, so one bad record can never stop every screen from loading."""
+        try:
+            return model.model_validate_json(body)
+        except ValidationError as e:
+            log.warning("Removed unreadable record %s/%s: %s", collection, key, e.errors(include_input=False, include_url=False)[:3])
+            self.delete(collection, key)
+            return None
+
     def get(self, collection: str, key: str, model: Type[M]) -> Optional[M]:
         row = self._run("SELECT body FROM records WHERE collection=? AND id=?", (collection, key), "one")
-        return model.model_validate_json(row[0]) if row else None
+        return self._load(collection, key, row[0], model) if row else None
 
     def all(self, collection: str, model: Type[M], newest_first: bool = False) -> list[M]:
-        order = "DESC" if newest_first else "ASC"
-        rows = self._run(f"SELECT body FROM records WHERE collection=? ORDER BY seq {order}", (collection,), "all")
-        return [model.model_validate_json(r[0]) for r in rows]
+        order = "DESC" if newest_first else "ASC"  # one of two fixed words, never user input
+        rows = self._run(f"SELECT id, body FROM records WHERE collection=? ORDER BY seq {order}", (collection,), "all")
+        return [m for m in (self._load(collection, r[0], r[1], model) for r in rows) if m is not None]
+
+    def count(self, collection: str) -> int:
+        return self._run("SELECT COUNT(*) FROM records WHERE collection=?", (collection,), "one")[0]
 
     def delete(self, collection: str, key: str) -> bool:
         return self._run("DELETE FROM records WHERE collection=? AND id=?", (collection, key)) > 0
@@ -98,3 +116,31 @@ class Store:
         with self.lock:
             if self._run("UPDATE cache SET body=? WHERE key=?", (body, key)) == 0:
                 self._run("INSERT INTO cache (key, body) VALUES (?, ?)", (key, body))
+
+    # ---- request limits, shared by every copy of the server because they live in the database
+    def allow(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
+        """Counts one request against `key`. Returns (allowed, seconds until the count starts again)."""
+        now = int(time.time())
+        start = now - now % window_seconds
+        row = self._run(
+            "INSERT INTO rate_limits (key, window_start, hits) VALUES (?, ?, 1) "
+            "ON CONFLICT (key) DO UPDATE SET hits = CASE WHEN rate_limits.window_start = excluded.window_start THEN rate_limits.hits + 1 ELSE 1 END, "
+            "window_start = excluded.window_start RETURNING hits", (key, start), "one")
+        if random.random() < 0.01:  # now and then, forget addresses not seen for a day
+            self._run("DELETE FROM rate_limits WHERE window_start < ?", (now - 86400,))
+        return row[0] <= limit, start + window_seconds - now
+
+    def spend(self, key: str, amount: int, limit: int) -> bool:
+        """Takes `amount` from a budget of `limit` kept under `key`. False, and nothing taken, if that would pass the limit."""
+        now = int(time.time())
+        total = self._run(
+            "INSERT INTO rate_limits (key, window_start, hits) VALUES (?, ?, ?) "
+            "ON CONFLICT (key) DO UPDATE SET hits = rate_limits.hits + excluded.hits, window_start = excluded.window_start RETURNING hits", (key, now, amount), "one")[0]
+        if total > limit:
+            self._run("UPDATE rate_limits SET hits = hits - ? WHERE key = ?", (amount, key))
+            return False
+        return True
+
+    def spent(self, key: str) -> int:
+        row = self._run("SELECT hits FROM rate_limits WHERE key = ?", (key,), "one")
+        return row[0] if row else 0

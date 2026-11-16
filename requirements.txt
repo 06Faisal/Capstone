@@ -1,5 +1,5 @@
-fastapi>=0.115
-pydantic>=2.8
-ortools>=9.10
-httpx>=0.27
-psycopg[binary]>=3.2
+fastapi==0.163.1
+pydantic==2.13.5
+ortools==9.15.6755
+httpx==0.28.1
+psycopg[binary]==3.3.9

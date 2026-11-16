@@ -11,7 +11,17 @@ import type { LatLng, Route } from "@/api/types";
 const TILE_URL = "https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png";
 const ATTRIBUTION = '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 
-const html = (className: string, text = "", style = "") => L.divIcon({ className: "", html: `<span class="${className}" style="${style}">${text}</span>`, iconSize: [0, 0] });
+/**
+ * A map label. It is built as an element and the text is set as text, so nothing typed by a user
+ * (a truck name, for example) can ever be read by the browser as HTML.
+ */
+function label(className: string, text = "", colour?: { property: "background" | "borderColor"; value: string }) {
+  const el = document.createElement("span");
+  el.className = className;
+  el.textContent = text;
+  if (colour && /^#[0-9a-fA-F]{6}$/.test(colour.value)) el.style[colour.property] = colour.value;
+  return L.divIcon({ className: "", html: el, iconSize: [0, 0] });
+}
 
 function Follow({ center, zoom, height }: { center: LatLng; zoom: number; height: number }) {
   const map = useMap();
@@ -31,11 +41,13 @@ interface Props {
   height?: number;
   /** Driver view: show a "you are here" dot instead of truck labels. */
   driverView?: boolean;
+  /** Inside a panel: no border or rounded corners of its own. */
+  flat?: boolean;
 }
 
-export function MapView({ routes, depot, selectedId, onSelect, center, zoom = 12, height = 560, driverView }: Props) {
+export function MapView({ routes, depot, selectedId, onSelect, center, zoom = 12, height = 560, driverView, flat }: Props) {
   return (
-    <div className="map" style={{ height }}>
+    <div className="map" style={flat ? { height, border: 0, borderRadius: 0 } : { height }}>
       <MapContainer center={center} zoom={zoom} style={{ height: "100%", width: "100%" }} scrollWheelZoom>
         <TileLayer url={TILE_URL} attribution={ATTRIBUTION} />
         <Follow center={center} zoom={zoom} height={height} />
@@ -49,15 +61,15 @@ export function MapView({ routes, depot, selectedId, onSelect, center, zoom = 12
               <Polyline positions={r.driven} pathOptions={{ color: r.color, weight, opacity: 0.4 }} eventHandlers={pick} />
               <Polyline positions={r.remaining} pathOptions={{ color: r.color, weight, opacity: selected || !selectedId ? 1 : 0.55 }} eventHandlers={pick} />
               {selected && r.stops.map((s) => (
-                <Marker key={s.number} position={s.position} icon={html(`map-stop${s.status === "done" ? " map-stop--done" : ""}`, String(s.number), `border-color:${r.color}`)} title={`${s.number}. ${s.shop}, ${s.area}`} />
+                <Marker key={s.number} position={s.position} icon={label(`map-stop${s.status === "done" ? " map-stop--done" : ""}`, String(s.number), { property: "borderColor", value: r.color })} title={`${s.number}. ${s.shop}, ${s.area}`} />
               ))}
               {driverView
-                ? <Marker position={r.position} icon={html("map-you")} title="You are here" zIndexOffset={500} />
-                : <Marker position={r.position} icon={html("map-pill", r.truckId, `background:${r.color}`)} title={`Truck ${r.truckId}`} eventHandlers={pick} zIndexOffset={selected ? 500 : 100} />}
+                ? <Marker position={r.position} icon={label("map-you")} title="You are here" zIndexOffset={500} />
+                : <Marker position={r.position} icon={label("map-pill", r.truckId, { property: "background", value: r.color })} title={`Truck ${r.truckId}`} eventHandlers={pick} zIndexOffset={selected ? 500 : 100} />}
             </Fragment>
           );
         })}
-        {depot && <Marker position={depot} icon={html("map-depot", "Depot")} title="Depot" />}
+        {depot && <Marker position={depot} icon={label("map-depot", "Depot")} title="Depot" />}
       </MapContainer>
     </div>
   );

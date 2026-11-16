@@ -5,14 +5,17 @@ import { useSyncExternalStore } from "react";
  * and remembered on the phone. In a real deployment this would come from the driver's login.
  */
 const KEY = "coldchain-driver-truck";
+/** The same rule the server applies to truck names. */
+const TRUCK_NAME = /^[A-Za-z0-9][A-Za-z0-9 ._-]{0,19}$/;
 const listeners = new Set<() => void>();
 
 /** "" means not chosen yet; the Truck tab asks. */
 function read(): string {
   const fromLink = new URLSearchParams(window.location.search).get("truck");
-  if (fromLink) return fromLink;
+  if (fromLink && TRUCK_NAME.test(fromLink)) return fromLink;
   try {
-    return localStorage.getItem(KEY) ?? "";
+    const saved = localStorage.getItem(KEY) ?? "";
+    return TRUCK_NAME.test(saved) ? saved : "";
   } catch {
     return "";
   }

@@ -5,7 +5,7 @@ import math
 from typing import Optional, Sequence
 
 from . import config, geo, quality
-from .models import LatLng, Model, Plan, Route, Stop, StopItem
+from .models import Conditions, LatLng, Model, Plan, Route, Stop, StopItem
 from .planner import PlanRoute, Schedule, StoredPlan, expected_cost, hhmm, is_late, item_load, schedule
 from .store import Store
 
@@ -125,7 +125,9 @@ def view_plan(plan: StoredPlan, store: Store, ambient: Sequence[float], delivere
     routes = [view_route(r, store, ambient, {d.order_id: d for d in delivered if d.truck_id == r.truck_id}, now) for r in plan.routes]
     cost = sum(expected_cost(r, store, ambient) for r in plan.routes)
     day = dt.date.fromisoformat(plan.date)
-    return Plan(date=f"{day:%a} {day.day} {day:%b}", depot_name=depot_name, depot=plan.depot, estimated_cost=round(cost), total_km=round(sum(r.km for r in routes)),
+    conditions = Conditions(traffic=geo.traffic_source(store), weather=geo.weather_source(plan.depot, day, store),  # type: ignore[arg-type]
+                            outside_now_c=round(ambient[int(now // 60) % 24], 1), outside_high_c=round(max(ambient), 1))
+    return Plan(conditions=conditions, date=f"{day:%a} {day.day} {day:%b}", depot_name=depot_name, depot=plan.depot, estimated_cost=round(cost), total_km=round(sum(r.km for r in routes)),
                 checks=plan.checks, unplanned=plan.unplanned, routes=routes)
 
 
