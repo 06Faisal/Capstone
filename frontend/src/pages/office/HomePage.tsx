@@ -4,7 +4,8 @@ import { api } from "@/api";
 import type { Plan, Problem, Route, Stop } from "@/api/types";
 import { Icon } from "@/components/Icon";
 import { NoPlan } from "@/components/NoPlan";
-import { AsyncView, LinkButton } from "@/components/ui";
+import { StaleNotice } from "@/components/StaleNotice";
+import { AsyncView, LinkButton, Notice } from "@/components/ui";
 import { itemsLine, riskText, rupees, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import "./HomePage.css";
@@ -39,7 +40,7 @@ export function HomePage() {
 
   return (
     <AsyncView state={state}>{({ plan, problems, orders, trucks }) => {
-      if (plan.routes.length === 0) return <NoPlan title="Overview" plan={plan} orders={orders.length} trucks={trucks.length} />;
+      if (plan.routes.length === 0) return <NoPlan title="Overview" plan={plan} orders={orders.length} trucks={trucks.length} onChanged={() => void state.reload()} />;
       const all = plan.routes.flatMap((r) => r.stops);
       const done = all.filter((s) => s.status === "done");
       const onTime = done.filter((s) => !s.late).length;
@@ -65,6 +66,11 @@ export function HomePage() {
             </div>
           </section>
 
+          {plan.outdated && (
+            <Notice tone="warn"><div className="row-between"><span><b>Orders or trucks changed after the trucks left.</b> Today's plan does not include the changes yet.</span><LinkButton to="/plan" small>Review on the Plan screen</LinkButton></div></Notice>
+          )}
+          {plan.unplanned.length > 0 && <Notice tone="error"><b>Not in today's plan.</b> {plan.unplanned.join(" ")}</Notice>}
+          <StaleNotice plan={plan} onChanged={() => void state.reload()} />
           <section className="ov-progress" aria-label="Progress of each truck">
             {plan.routes.map((r) => (
               <div key={r.truckId} className="ov-bar">

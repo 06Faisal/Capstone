@@ -143,7 +143,7 @@ def view_plan(plan: StoredPlan, store: Store, ambient: Sequence[float], delivere
     conditions = Conditions(traffic=geo.traffic_source(store), weather=geo.weather_source(plan.depot, day, store),  # type: ignore[arg-type]
                             outside_now_c=round(ambient[int(now // 60) % 24], 1), outside_high_c=round(max(ambient), 1))
     return Plan(conditions=conditions, date=f"{day:%a} {day.day} {day:%b}", depot_name=depot_name, depot=plan.depot, estimated_cost=round(cost), total_km=round(sum(r.km for r in routes)),
-                checks=plan.checks, unplanned=plan.unplanned, routes=routes)
+                checks=plan.checks, unplanned=plan.unplanned, stale=plan.stale, routes=routes)
 
 
 def find_route(plan: StoredPlan, truck_id: str) -> Optional[PlanRoute]:

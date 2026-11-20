@@ -9,7 +9,7 @@ from dataclasses import dataclass
 from typing import Optional, Sequence
 
 from . import catalogue, config, geo, quality, vrp
-from .models import LatLng, Model, Order, OrderItem, Truck, TruckType
+from .models import LatLng, Model, Order, OrderItem, StaleGoods, Truck, TruckType
 from .store import Store
 
 
@@ -69,6 +69,7 @@ class StoredPlan(Model):
     routes: list[PlanRoute]
     unplanned: list[str]
     checks: list[str]
+    stale: list[StaleGoods] = []
 
 
 # ---------------- Working out a route
@@ -294,6 +295,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     dispatch = dt.datetime.combine(day, dt.time()) + dt.timedelta(minutes=dispatch_min)
     fleet = [t for t in trucks if t.available_today and not t.spare]
     unplanned: list[str] = []
+    stale: list[StaleGoods] = []
 
     # One stop per order, truck type and group of goods that may travel together: a delivery mixing frozen and chilled
     # goods needs two trucks, and so does one mixing goods that must be kept apart (e.g. apples and spinach).
@@ -304,10 +306,11 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
             continue
         groups: dict[str, list[list[OrderItem]]] = {}
         for it in o.items:
-            if starting_quality(it, o.packed_on, dispatch) < config.ACCEPT_QUALITY:
-                unplanned.append(f"{o.shop}: {it.product} packed on {o.packed_on:%d %b} has already lost more than {1 - config.ACCEPT_QUALITY:.0%} "
-                                 f"of its freshness, so the shop would refuse it.")
-                continue
+            q0 = starting_quality(it, o.packed_on, dispatch)
+            if q0 < config.ACCEPT_QUALITY:
+                stale.append(StaleGoods(order_id=o.id, shop=o.shop, product=it.product, freshness=round(q0, 3), planned=o.deliver_anyway))
+                if not o.deliver_anyway:
+                    continue
             same_type = groups.setdefault(catalogue.truck_type_for(it.storage_min_c, it.storage_max_c), [])
             home = next((g for g in same_type if not any(catalogue.conflicts(it, x, products) for x in g)), None)
             if home is None:
@@ -375,7 +378,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
         routes.append(route)
     cost = sum(expected_cost(r, store, ambient) for r in routes)
     return StoredPlan(date=day.isoformat(), key=plan_key(orders, trucks, day), depot=depot, planned_cost=round(cost), routes=routes, unplanned=unplanned,
-                      checks=_checks(nodes, separate, products))
+                      checks=_checks(nodes, separate, products), stale=stale)
 
 
 def set_etas(route: PlanRoute, sched: Schedule) -> None:

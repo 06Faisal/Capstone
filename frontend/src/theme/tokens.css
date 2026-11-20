@@ -1,19 +1,19 @@
 /* ============================================================
    THE LOOK OF THE APP LIVES HERE.
-   Two schemes: a warm blush light one and a charcoal dark one. Change a value and every screen follows.
+   Two schemes: a cool blue light one and a dark navy one. Change a value and every screen follows.
    The scheme follows the device unless the user picks one (src/lib/theme.ts).
    ============================================================ */
 :root {
   color-scheme: light;
 
   /* Surfaces, from the page up */
-  --bg: #f6efec;            /* warm blush page */
+  --bg: #edf2fa;            /* soft blue page */
   --surface: #ffffff;       /* cards */
-  --sunken: #fbf7f5;        /* done items, table headers, hovered rows */
-  --border: #ede4e0;
-  --border-strong: #d9ccc6; /* inputs and anything you can press */
-  --track: #efe7e3;         /* empty part of progress bars */
-  --shadow: 0 1px 2px rgba(22, 22, 26, 0.04), 0 10px 30px rgba(120, 70, 50, 0.08);
+  --sunken: #f5f8fd;        /* done items, table headers, hovered rows */
+  --border: #dce5f2;
+  --border-strong: #c3d0e3; /* inputs and anything you can press */
+  --track: #e0e8f4;         /* empty part of progress bars */
+  --shadow: 0 1px 2px rgba(22, 22, 26, 0.04), 0 10px 30px rgba(40, 70, 130, 0.09);
 
   /* Text */
   --text: #16161a;
@@ -48,17 +48,17 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #09090b;
-  --surface: #1c1c21;
-  --sunken: #15151a;
-  --border: #33333b;
-  --border-strong: #4a4a54;
-  --track: #464650;
-  --shadow: 0 0 0 1px #2a2a31, 0 12px 32px rgba(0, 0, 0, 0.5);
+  --bg: #060a13;
+  --surface: #111a2b;
+  --sunken: #0c1321;
+  --border: #22304a;
+  --border-strong: #3a4c6e;
+  --track: #35466a;
+  --shadow: 0 0 0 1px #1e2b44, 0 12px 32px rgba(0, 0, 0, 0.5);
 
   --text: #f3f2ef;
-  --text-muted: #abadb5;
-  --text-faint: #7e8089;
+  --text-muted: #a3afc6;
+  --text-faint: #7684a0;
 
   --strong: #f3f2ef;
   --on-strong: #0e0e10;

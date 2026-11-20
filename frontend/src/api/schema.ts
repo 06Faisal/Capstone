@@ -153,7 +153,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Update Order
+         * @description Change an order. Before the trucks leave the plan follows by itself; after that, the Plan screen offers a new plan.
+         */
+        put: operations["update_order_orders__order_id__put"];
         post?: never;
         /** Remove Order */
         delete: operations["remove_order_orders__order_id__delete"];
@@ -606,6 +610,11 @@ export interface components {
              * Format: date
              */
             packedOn: string;
+            /**
+             * Deliveranyway
+             * @default false
+             */
+            deliverAnyway?: boolean;
         };
         /** NewTruck */
         NewTruck: {
@@ -652,6 +661,11 @@ export interface components {
              * Format: date
              */
             packedOn: string;
+            /**
+             * Deliveranyway
+             * @default false
+             */
+            deliverAnyway: boolean;
             /** Id */
             id: string;
             /** Position */
@@ -738,6 +752,8 @@ export interface components {
             checks: string[];
             /** Unplanned */
             unplanned: string[];
+            /** Stale */
+            stale: components["schemas"]["StaleGoods"][];
             /**
              * Outdated
              * @default false
@@ -932,6 +948,22 @@ export interface components {
             signedIn: boolean;
             /** Required */
             required: boolean;
+        };
+        /**
+         * StaleGoods
+         * @description Goods that have already lost more freshness than shops accept, before the truck even leaves.
+         */
+        StaleGoods: {
+            /** Orderid */
+            orderId: string;
+            /** Shop */
+            shop: string;
+            /** Product */
+            product: string;
+            /** Freshness */
+            freshness: number;
+            /** Planned */
+            planned: boolean;
         };
         /** Stop */
         Stop: {
@@ -1300,6 +1332,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Order"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_order_orders__order_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -45,7 +45,7 @@ def create_app(store: Store | None = None) -> FastAPI:
                   dependencies=[Depends(auth.guard(svc.store))],
                   description="Plans refrigerated deliveries with OR-Tools, tracks freshness with the Arrhenius model and compares recovery options after problems on the road.")
     if config.CORS_ORIGINS:
-        app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "DELETE"], allow_headers=["Content-Type"])
+        app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type"])
     app.state.service = svc
 
     @app.middleware("http")
@@ -122,6 +122,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/orders", tags=["office"], status_code=201)
     def add_order(o: NewOrder) -> Order:
         return svc.add_order(o)
+
+    @app.put("/orders/{order_id}", tags=["office"])
+    def update_order(order_id: Key, o: NewOrder) -> Order:
+        """Change an order. Before the trucks leave the plan follows by itself; after that, the Plan screen offers a new plan."""
+        return svc.update_order(order_id, o)
 
     @app.delete("/orders/{order_id}", tags=["office"], status_code=204)
     def remove_order(order_id: Key) -> None:

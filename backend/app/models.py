@@ -132,6 +132,7 @@ class NewOrder(Model):
     deliver_from: ClockTime
     deliver_until: ClockTime
     packed_on: dt.date
+    deliver_anyway: bool = False  # deliver even if some goods have already lost more freshness than shops accept
 
     @model_validator(mode="after")
     def _times(self):
@@ -228,6 +229,15 @@ class Conditions(Model):
     outside_high_c: float
 
 
+class StaleGoods(Model):
+    """Goods that have already lost more freshness than shops accept, before the truck even leaves."""
+    order_id: str
+    shop: str
+    product: str
+    freshness: float  # share left at dispatch, 0 to 1
+    planned: bool  # True when the office chose to deliver it anyway
+
+
 class Plan(Model):
     conditions: Conditions
     date: str
@@ -237,6 +247,7 @@ class Plan(Model):
     total_km: float
     checks: list[str]
     unplanned: list[str]
+    stale: list[StaleGoods]
     outdated: bool = False  # orders or trucks changed after the day started; the office decides when to re-plan
     routes: list[Route]
 

@@ -65,6 +65,15 @@ class Service:
         self.store.put("orders", order.id, order)
         return order
 
+    def update_order(self, order_id: str, new: NewOrder) -> Order:
+        old = self.store.get("orders", order_id, Order)
+        if not old:
+            raise NotFound(f"No order {order_id}")
+        position = old.position if new.drop.strip().lower() == old.drop.strip().lower() and old.position else geo.locate(new.drop, self.store)
+        order = Order(**new.model_dump(), id=order_id, position=position)
+        self.store.put("orders", order_id, order)
+        return order
+
     def remove_order(self, order_id: str) -> None:
         if not self.store.delete("orders", order_id):
             raise NotFound(f"No order {order_id}")

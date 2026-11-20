@@ -2,6 +2,7 @@ import { useState } from "react";
 import { api } from "@/api";
 import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, RiskTag, StopNo, Tabs, Tag } from "@/components/ui";
 import { NoPlan } from "@/components/NoPlan";
+import { StaleNotice } from "@/components/StaleNotice";
 import { count, riskText, rupees } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { ConditionsLine } from "./HomePage";
@@ -22,7 +23,7 @@ export function PlanPage() {
 
   return (
     <AsyncView state={state}>{(plan) => {
-      if (plan.routes.length === 0) return <NoPlan title="Plan" plan={plan} />;
+      if (plan.routes.length === 0) return <NoPlan title="Plan" plan={plan} onChanged={() => void state.reload()} />;
       const route = plan.routes.find((r) => r.truckId === truckId) ?? plan.routes[0];
       const stops = plan.routes.flatMap((r) => r.stops);
       const watch = stops.filter((s) => s.freshness === "Watch").length;
@@ -42,6 +43,7 @@ export function PlanPage() {
             </Notice>
           )}
           {plan.unplanned.length > 0 && <Notice tone="error"><b>Not in today's plan.</b> {plan.unplanned.join(" ")}</Notice>}
+          <StaleNotice plan={plan} onChanged={() => void state.reload()} />
           <Figures>
             <Figure label="Deliveries" value={stops.length} note={late ? `${late} after the shop's delivery time` : "All on time"} />
             <Figure label="Arriving Good or OK" value={`${stops.length - watch} of ${stops.length}`} note={watch ? `${watch} marked Watch, delivered early` : undefined} />
