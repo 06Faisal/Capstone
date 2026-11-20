@@ -29,10 +29,16 @@ button, input, select, textarea { font: inherit; color: inherit; }
 .row-between { display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between; gap: var(--s3); }
 .grow { flex: 1 1 0; min-width: 0; }
 .grid-2 { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s3); }
-.split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: start; }
-.split--wide-side { grid-template-columns: minmax(0, 1fr) 420px; }
-.split--form-first { grid-template-columns: 400px minmax(0, 1fr); }
-@media (max-width: 1080px) { .split, .split--wide-side, .split--form-first { grid-template-columns: minmax(0, 1fr); } }
+.split { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s5); align-items: stretch; }
+.split--wide-side { grid-template-columns: minmax(0, 1fr) 460px; }
+/* Panels side by side end at the same line: each fills its column, and a table's pages sit at the panel's bottom edge. */
+.split > .panel { display: flex; flex-direction: column; }
+.split > .panel > .table-wrap, .split > .panel > .panel__body { flex: 1; }
+/* Two panels of the same width (a form and its list). */
+.split--even { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+/* A map beside a long list stays in view while the list scrolls, as tall as the window allows. */
+.split > .map-sticky { align-self: start; position: sticky; top: 104px; }
+@media (max-width: 1080px) { .split, .split--wide-side, .split--even { grid-template-columns: minmax(0, 1fr); } .split > .map-sticky { position: static; } }
 
 .muted { color: var(--text-muted); }
 .faint { color: var(--text-faint); }

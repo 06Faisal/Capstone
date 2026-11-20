@@ -23,7 +23,7 @@ function label(className: string, text = "", colour?: { property: "background" |
   return L.divIcon({ className: "", html: el, iconSize: [0, 0] });
 }
 
-function Follow({ center, zoom, height }: { center: LatLng; zoom: number; height: number }) {
+function Follow({ center, zoom, height }: { center: LatLng; zoom: number; height: number | string }) {
   const map = useMap();
   useEffect(() => { map.invalidateSize(); }, [map, height]);
   useEffect(() => { map.flyTo(center, zoom, { duration: 0.8 }); }, [map, center[0], center[1], zoom]); // eslint-disable-line react-hooks/exhaustive-deps
@@ -38,7 +38,7 @@ interface Props {
   onSelect?: (truckId: string) => void;
   center: LatLng;
   zoom?: number;
-  height?: number;
+  height?: number | string;
   /** Driver view: show a "you are here" dot instead of truck labels. */
   driverView?: boolean;
   /** Inside a panel: no border or rounded corners of its own. */

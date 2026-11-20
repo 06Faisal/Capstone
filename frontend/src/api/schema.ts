@@ -750,6 +750,11 @@ export interface components {
             delivered: components["schemas"]["HistoryDelivery"][];
             /** Notdelivered */
             notDelivered: string[];
+            /**
+             * Missed
+             * @default []
+             */
+            missed: components["schemas"]["MissedDelivery"][];
             /** Problems */
             problems: components["schemas"]["HistoryProblem"][];
             /** Km */
@@ -826,6 +831,26 @@ export interface components {
             date: string;
             /** Dispatchtime */
             dispatchTime: string;
+        };
+        /**
+         * MissedDelivery
+         * @description A delivery that was planned but not made on that day (or before the day was planned again).
+         */
+        MissedDelivery: {
+            /** Orderid */
+            orderId: string;
+            /** Shop */
+            shop: string;
+            /** Address */
+            address: string;
+            /** Truckid */
+            truckId: string;
+            /** Driver */
+            driver: string;
+            /** Window */
+            window: string;
+            /** Products */
+            products: string[];
         };
         /** NewOrder */
         NewOrder: {

@@ -22,6 +22,7 @@ export type Order = S["Order"];
 export type OrderView = S["OrderView"];
 export type HistoryDay = S["HistoryDay"];
 export type HistoryDelivery = S["HistoryDelivery"];
+export type MissedDelivery = S["MissedDelivery"];
 export type NewTruck = S["NewTruck"];
 export type Truck = S["Truck"];
 

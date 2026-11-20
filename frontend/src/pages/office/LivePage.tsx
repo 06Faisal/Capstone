@@ -24,7 +24,9 @@ export function LivePage() {
           <PageHeader title="Live map" subtitle="Select a truck to see its route and remaining deliveries. Positions refresh every 30 seconds."
             actions={<Button variant="secondary" onClick={() => setExpanded(!expanded)}>{expanded ? "Show truck list" : "Widen map"}</Button>} />
           <div className={expanded ? "stack" : "split split--wide-side"}>
-            <MapView routes={plan.routes} depot={plan.depot} selectedId={selected.truckId} onSelect={setSelectedId} center={selected.position} zoom={12} height={expanded ? 720 : 620} />
+            <div className={expanded ? undefined : "map-sticky"}>
+              <MapView routes={plan.routes} depot={plan.depot} selectedId={selected.truckId} onSelect={setSelectedId} center={selected.position} zoom={12} height={expanded ? 720 : "max(560px, calc(100vh - 128px))"} />
+            </div>
             <div className="stack">
               <Panel title="Trucks" flush>
                 <table className="table table--select">

@@ -387,6 +387,17 @@ class HistoryDelivery(Model):
     signed: bool
 
 
+class MissedDelivery(Model):
+    """A delivery that was planned but not made on that day (or before the day was planned again)."""
+    order_id: str
+    shop: str
+    address: str
+    truck_id: str
+    driver: str
+    window: str
+    products: list[str]
+
+
 class HistoryProblem(Model):
     time: str
     title: str
@@ -399,7 +410,8 @@ class HistoryDay(Model):
     date: str
     label: str
     delivered: list[HistoryDelivery]
-    not_delivered: list[str]
+    not_delivered: list[str]  # one line per delivery, kept for days filed before `missed` existed
+    missed: list[MissedDelivery] = []  # the same, one row each, for the History table
     problems: list[HistoryProblem]
     km: float
     cost: float
