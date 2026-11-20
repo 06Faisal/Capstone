@@ -190,6 +190,7 @@ class Stop(Model):
     status: Literal["done", "next", "waiting", "later"]
     delivered_at: Optional[str] = None
     door_minutes: Optional[int] = None
+    late: bool  # arrives (or arrived) after the shop's delivery time
     risk: float  # exposure score: share of freshness expected to be lost on the road
     risky: bool  # risk at or above the limit, and not delivered yet
 

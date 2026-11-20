@@ -2,12 +2,12 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config
+from app import config, live
 from app.main import create_app
 from app.store import Store
 
 ITEM = {"product": "Milk", "category": "dairy", "quantity": 10, "unit": "crates", "halfLifeHours": 72, "storageMinC": 2, "storageMaxC": 4}
-ORDER = {"shop": "A", "pickup": "Peenya depot", "drop": "Jayanagar", "items": [ITEM], "deliverFrom": "08:00", "deliverUntil": "12:00", "packedOn": "2026-11-15"}
+ORDER = {"shop": "A", "pickup": "Peenya depot", "drop": "Jayanagar", "items": [ITEM], "deliverFrom": "08:00", "deliverUntil": "12:00", "packedOn": live.today().isoformat()}
 TRUCK = {"id": "KA-01", "type": "chilled", "capacity": 100, "driver": "Ravi"}
 SCREENS = ("/plan", "/summary", "/problems", "/trucks", "/orders")
 

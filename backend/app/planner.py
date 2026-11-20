@@ -295,20 +295,37 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     fleet = [t for t in trucks if t.available_today and not t.spare]
     unplanned: list[str] = []
 
-    # One stop per order and truck type (a delivery mixing frozen and chilled goods needs two trucks).
+    # One stop per order, truck type and group of goods that may travel together: a delivery mixing frozen and chilled
+    # goods needs two trucks, and so does one mixing goods that must be kept apart (e.g. apples and spinach).
     nodes: list[tuple[Order, TruckType, list[OrderItem]]] = []
     for o in orders:
         if o.position is None:
             unplanned.append(f"{o.shop}: could not find “{o.drop}” on the map.")
             continue
-        groups: dict[str, list[OrderItem]] = {}
+        groups: dict[str, list[list[OrderItem]]] = {}
         for it in o.items:
-            groups.setdefault(catalogue.truck_type_for(it.storage_min_c, it.storage_max_c), []).append(it)
-        for ttype, items in groups.items():
-            if not any(t.type == ttype for t in fleet):
-                unplanned.append(f"{o.shop}: no {catalogue.truck_phrase(ttype)} is available today for {', '.join(i.product for i in items)}.")
+            if starting_quality(it, o.packed_on, dispatch) < config.ACCEPT_QUALITY:
+                unplanned.append(f"{o.shop}: {it.product} packed on {o.packed_on:%d %b} has already lost more than {1 - config.ACCEPT_QUALITY:.0%} "
+                                 f"of its freshness, so the shop would refuse it.")
                 continue
-            nodes.append((o, ttype, items))  # type: ignore[arg-type]
+            same_type = groups.setdefault(catalogue.truck_type_for(it.storage_min_c, it.storage_max_c), [])
+            home = next((g for g in same_type if not any(catalogue.conflicts(it, x, products) for x in g)), None)
+            if home is None:
+                same_type.append([it])
+            else:
+                home.append(it)
+        for ttype, parts in groups.items():
+            trucks_of_type = [t for t in fleet if t.type == ttype]
+            for items in parts:
+                what = ", ".join(i.product for i in items)
+                if not trucks_of_type:
+                    unplanned.append(f"{o.shop}: no {catalogue.truck_phrase(ttype)} is available today for {what}.")
+                elif sum(item_load(it) for it in items) > max(t.capacity for t in trucks_of_type):
+                    biggest = max(t.capacity for t in trucks_of_type)
+                    unplanned.append(f"{o.shop}: {what} takes {sum(item_load(it) for it in items):g} crates, more than the biggest "
+                                     f"{catalogue.truck_phrase(ttype)} holds ({biggest:g}). Split it into smaller deliveries.")
+                else:
+                    nodes.append((o, ttype, items))  # type: ignore[arg-type]
 
     points = [depot, *[o.position for o, _, _ in nodes]]
     geo.refresh_live_traffic(points, store)  # type: ignore[arg-type]  # only with a Google key; otherwise typical traffic is used
@@ -320,7 +337,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     separate = []
     for a in range(len(nodes)):
         for b in range(a + 1, len(nodes)):
-            if nodes[a][0].id != nodes[b][0].id and any(catalogue.conflicts(x, y, products) for x in nodes[a][2] for y in nodes[b][2]):
+            if any(catalogue.conflicts(x, y, products) for x in nodes[a][2] for y in nodes[b][2]):
                 separate.append((a + 1, b + 1))
     inp = vrp.VrpInput(km=km, minutes=[[m * plan_factor for m in row] for row in minutes], service=[0.0] + [config.SERVICE_MINUTES] * len(nodes),
                        windows=[(0, 24 * 60)] + [(minute_of(o.deliver_from), minute_of(o.deliver_until)) for o, _, _ in nodes], load=loads,

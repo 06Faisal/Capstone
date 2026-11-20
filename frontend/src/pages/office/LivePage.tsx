@@ -57,7 +57,7 @@ export function LivePage() {
                         <td style={{ width: 40 }}><StopNo n={s.number} done={s.status === "done"} /></td>
                         <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}. {itemsLine(s.items)}</div><RiskTag risky={s.risky} /></td>
                         <td className="right small nowrap">
-                          {s.status === "done" ? <><div>Done {s.deliveredAt}</div><div className="muted">doors {s.doorMinutes} min</div></> : s.status === "waiting" ? <Tag tone="warn">Waiting</Tag> : `About ${s.eta}`}
+                          {s.status === "done" ? <><div>Done {s.deliveredAt}</div><div className="muted">doors {s.doorMinutes} min</div></> : s.status === "waiting" ? <Tag tone="warn">Waiting</Tag> : <>About {s.eta}{s.late && <div><Tag tone="warn">Late</Tag></div>}</>}
                         </td>
                       </tr>
                     ))}

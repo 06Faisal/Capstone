@@ -972,6 +972,8 @@ export interface components {
             deliveredAt: string | null;
             /** Doorminutes */
             doorMinutes: number | null;
+            /** Late */
+            late: boolean;
             /** Risk */
             risk: number;
             /** Risky */

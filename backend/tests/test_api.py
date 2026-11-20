@@ -159,3 +159,38 @@ def test_warm_reading_raises_a_cooling_problem_once_and_lowers_freshness(client)
 def test_temperature_reading_is_checked(client):
     assert client.post("/driver/C-01/temperature", json={"tempC": 500}).status_code == 422
     assert client.post("/driver/NOPE/temperature", json={"tempC": 3}).status_code == 404
+
+
+def _item(client, name, qty):
+    p = next(x for x in client.get("/products").json() if x["name"] == name)
+    return {"product": name, "category": p["category"], "quantity": qty, "unit": p["defaultUnit"], "halfLifeHours": p["halfLifeHours"],
+            "storageMinC": p["storageMinC"], "storageMaxC": p["storageMaxC"]}
+
+
+def _order(client, shop, drop, items, packed=None, start="07:00", end="12:00"):
+    day = packed or client.get("/meta").json()["date"]
+    assert client.post("/orders", json={"shop": shop, "pickup": "Peenya", "drop": drop, "items": items, "deliverFrom": start, "deliverUntil": end, "packedOn": day}).status_code == 201
+
+
+def test_plan_explains_what_cannot_go(empty):
+    import datetime as dt
+    for t in ("C-01", "C-02"):
+        empty.post("/trucks", json={"id": t, "type": "chilled", "capacity": 100, "driver": "D"})
+    old = (dt.date.fromisoformat(empty.get("/meta").json()["date"]) - dt.timedelta(days=4)).isoformat()
+    _order(empty, "Big", "Jayanagar", [_item(empty, "Toned milk (packet)", 5000)])
+    _order(empty, "Old", "Hebbal", [_item(empty, "Pomfret", 20)], packed=old)
+    _order(empty, "Late", "Electronic City", [_item(empty, "Curd (dahi)", 5)], start="06:05", end="06:20")
+    _order(empty, "Mixed", "Koramangala", [_item(empty, "Shimla apples", 5), _item(empty, "Spinach (palak)", 5)])
+    plan = empty.get("/plan").json()
+    reasons = " ".join(plan["unplanned"])
+    assert "Big: Toned milk (packet) takes 250 crates" in reasons and "biggest" in reasons
+    assert "Old: Pomfret" in reasons and "would refuse it" in reasons
+    stops = {(s["shop"], s["items"][0]["name"]): (r["truckId"], s) for r in plan["routes"] for s in r["stops"]}
+    assert stops[("Late", "Curd (dahi)")][1]["late"]
+    assert stops[("Mixed", "Shimla apples")][0] != stops[("Mixed", "Spinach (palak)")][0]  # kept apart even inside one delivery
+
+
+def test_cargo_temperature_follows_the_reading_after_a_failure(client):
+    client.post("/driver/F-01/temperature", json={"tempC": -5})
+    route = client.get("/driver/F-01/route").json()
+    assert route["status"] == "Cooling failed" and route["cargoTemp"] == -5

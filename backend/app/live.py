@@ -7,6 +7,7 @@ from typing import Optional, Sequence
 from . import config, geo, quality
 from .models import Conditions, LatLng, Model, Plan, Reading, Route, Stop, StopItem
 from .planner import PlanRoute, Schedule, StoredPlan, expected_cost, hhmm, is_late, item_load, schedule
+from .planner import minute_of as planner_minute
 from .store import Store
 
 
@@ -119,14 +120,15 @@ def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: d
                           window_from=hhmm(s.window_from), window_until=hhmm(s.window_until),
                           eta=hhmm(eta) if eta is not None else "Waiting", freshness=quality.label(min(qs)) if qs else "Good", status=st,
                           delivered_at=rec.time if rec else None, door_minutes=rec.door_minutes if rec else None,
+                          late=planner_minute(rec.time) > s.window_until if rec else eta is not None and is_late(eta, s.window_until),
                           risk=round(risk_of(route, s, now), 4), risky=not rec and risk_of(route, s, now) >= config.RISK_LIMIT))
     driven, position, remaining = geometry(sched, now, store)
     cargo = set_c + 0.3
-    past = [(m, c) for m, c in route.readings if m <= now]
-    if past:
-        cargo = past[-1][1]
     if status == "Cooling failed":
         cargo = quality.cargo_temp_after_failure(set_c, ambient[int(now // 60) % 24], (now - route.cooling_failed_minute) / 60.0)  # type: ignore[operator]
+    past = [c for m, c in route.readings if m <= now]
+    if past:  # what the driver read is what the truck is at; after a failure it only warms from there
+        cargo = max(cargo, past[-1]) if status == "Cooling failed" else past[-1]
     on_board = sum(item_load(it) for s in route.stops if s.order_id not in done for it in s.items)
     return Route(truck_id=route.truck_id, truck_type=route.truck_type, driver=route.driver, color=route.color, status=status,  # type: ignore[arg-type]
                  cargo_temp=round(cargo, 1), set_temp=set_c, km=round(sched.km, 1), loaded_crates=round(on_board, 1), capacity=route.capacity,

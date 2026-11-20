@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { api } from "@/api";
-import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, RiskTag, StopNo, Tabs } from "@/components/ui";
+import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, RiskTag, StopNo, Tabs, Tag } from "@/components/ui";
 import { NoPlan } from "@/components/NoPlan";
 import { count, riskText, rupees } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
@@ -27,6 +27,7 @@ export function PlanPage() {
       const stops = plan.routes.flatMap((r) => r.stops);
       const watch = stops.filter((s) => s.freshness === "Watch").length;
       const risky = stops.filter((s) => s.risky).length;
+      const late = stops.filter((s) => s.late).length;
       return (
         <>
           <PageHeader title="Plan" subtitle={`${count(plan.routes.length, "truck")} will make ${count(stops.length, "delivery", "deliveries")} on ${plan.date}.`}
@@ -42,7 +43,7 @@ export function PlanPage() {
           )}
           {plan.unplanned.length > 0 && <Notice tone="error"><b>Not in today's plan.</b> {plan.unplanned.join(" ")}</Notice>}
           <Figures>
-            <Figure label="Deliveries" value={stops.length} />
+            <Figure label="Deliveries" value={stops.length} note={late ? `${late} after the shop's delivery time` : "All on time"} />
             <Figure label="Arriving Good or OK" value={`${stops.length - watch} of ${stops.length}`} note={watch ? `${watch} marked Watch, delivered early` : undefined} />
             <Figure label="Risky trips" value={risky} tone={risky ? "warn" : undefined} note={risky ? "Long on the road for how fast the goods spoil" : "None"} />
             <Figure label="Total distance" value={`${plan.totalKm} km`} />
@@ -62,7 +63,7 @@ export function PlanPage() {
                       <tr key={s.number}>
                         <td><StopNo n={s.number} /></td>
                         <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}</div>{s.items.map((it) => <div key={it.name} className="muted small">{it.name}, {it.quantity} {it.unit}</div>)}</td>
-                        <td className="strong nowrap">{s.eta}</td>
+                        <td className="nowrap"><div className="strong">{s.eta}</div>{s.late && <Tag tone="warn">Late</Tag>}</td>
                         <td className="nowrap">{s.windowFrom} to {s.windowUntil}</td>
                         <td><FreshnessTag value={s.freshness} /></td>
                         <td className="nowrap"><div>{riskText(s.risk)}</div><RiskTag risky={s.risky} /></td>
