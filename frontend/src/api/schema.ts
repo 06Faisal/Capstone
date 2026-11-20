@@ -266,7 +266,7 @@ export interface paths {
         put?: never;
         /**
          * Rebuild
-         * @description Plan the day again with the current orders and trucks. Deliveries and problems recorded today are cleared.
+         * @description Plan the day again with the current orders and trucks. What happened so far is filed in the history first; delivered orders are not planned again.
          */
         post: operations["rebuild_plan_rebuild_post"];
         delete?: never;
@@ -318,6 +318,43 @@ export interface paths {
         };
         /** Summary */
         get: operations["summary_summary_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History
+         * @description Finished days, newest first: what was delivered, by whom, signed by whom, and what went wrong.
+         */
+        get: operations["history_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/{history_id}/signatures/{truck_id}/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** History Signature */
+        get: operations["history_signature_history__history_id__signatures__truck_id___order_id__get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -656,6 +693,64 @@ export interface components {
             /** Detail */
             detail?: components["schemas"]["ValidationError"][];
         };
+        /**
+         * HistoryDay
+         * @description One finished day (or the part of a day before it was planned again), kept after the day's records are cleared.
+         */
+        HistoryDay: {
+            /** Id */
+            id: string;
+            /** Date */
+            date: string;
+            /** Label */
+            label: string;
+            /** Delivered */
+            delivered: components["schemas"]["HistoryDelivery"][];
+            /** Notdelivered */
+            notDelivered: string[];
+            /** Problems */
+            problems: components["schemas"]["HistoryProblem"][];
+            /** Km */
+            km: number;
+            /** Cost */
+            cost: number;
+        };
+        /** HistoryDelivery */
+        HistoryDelivery: {
+            /** Orderid */
+            orderId: string;
+            /** Shop */
+            shop: string;
+            /** Address */
+            address: string;
+            /** Truckid */
+            truckId: string;
+            /** Driver */
+            driver: string;
+            /** Time */
+            time: string;
+            /** Window */
+            window: string;
+            /** Late */
+            late: boolean;
+            /** Lines */
+            lines: components["schemas"]["DeliveredLine"][];
+            /** Receivedby */
+            receivedBy: string;
+            /** Damaged */
+            damaged: boolean;
+            /** Signed */
+            signed: boolean;
+        };
+        /** HistoryProblem */
+        HistoryProblem: {
+            /** Time */
+            time: string;
+            /** Title */
+            title: string;
+            /** Outcome */
+            outcome: string;
+        };
         /** KeepApart */
         KeepApart: {
             /** Product */
@@ -828,6 +923,48 @@ export interface components {
              * @enum {string}
              */
             source: "list" | "entered";
+        };
+        /**
+         * OrderView
+         * @description An order as the Orders screen shows it: with where it is today.
+         */
+        OrderView: {
+            /** Shop */
+            shop: string;
+            /** Pickup */
+            pickup: string;
+            /** Drop */
+            drop: string;
+            /** Items */
+            items: components["schemas"]["OrderItem-Output"][];
+            /** Deliverfrom */
+            deliverFrom: string;
+            /** Deliveruntil */
+            deliverUntil: string;
+            /**
+             * Packedon
+             * Format: date
+             */
+            packedOn: string;
+            /**
+             * Deliveranyway
+             * @default false
+             */
+            deliverAnyway: boolean;
+            /** Id */
+            id: string;
+            /** Position */
+            position: [
+                number,
+                number
+            ] | null;
+            /** Deliveredat */
+            deliveredAt: string | null;
+            /**
+             * Truckids
+             * @default []
+             */
+            truckIds: string[];
         };
         /** Plan */
         Plan: {
@@ -1617,7 +1754,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Order"][];
+                    "application/json": components["schemas"]["OrderView"][];
                 };
             };
         };
@@ -1945,6 +2082,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["DaySummary"];
+                };
+            };
+        };
+    };
+    history_history_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryDay"][];
+                };
+            };
+        };
+    };
+    history_signature_history__history_id__signatures__truck_id___order_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                history_id: string;
+                truck_id: string;
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signature"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

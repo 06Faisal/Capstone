@@ -253,7 +253,7 @@ export function OrdersPage() {
       });
       return (
         <>
-          <PageHeader title="Orders" subtitle="One entry per delivery. A delivery can carry several products."
+          <PageHeader title="Orders" subtitle="Today's deliveries. Delivered orders move to the History at the end of the day, or when the day is planned again."
             actions={<><label className="btn btn--secondary" title="Columns: shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on. Save an Excel sheet as CSV first.">
               Upload a list (CSV)
               <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName); }} />
@@ -310,12 +310,15 @@ export function OrdersPage() {
                             <div className="strong">{o.shop}</div><div className="muted small">{o.drop}</div>
                             {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
                             {o.deliverAnyway && <Tag tone="warn">Deliver anyway</Tag>}
+                            {!o.deliveredAt && o.truckIds.length > 0 && <div className="muted small">On {o.truckIds.join(" and ")}</div>}
                           </td>
                           <td>{o.items.map((it) => (
                             <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, freshness halves after {halfLifeText(it.halfLifeHours)}</div></div>
                           ))}</td>
                           <td className="nowrap">{o.deliverFrom} to {o.deliverUntil}</td>
-                          <td className="right nowrap"><Button variant="secondary" small onClick={() => startEdit(o, meta.depotName)}>Edit</Button> <Button variant="ghost" small onClick={() => void remove(o.id, o.shop)}>Remove</Button></td>
+                          <td className="right nowrap">{o.deliveredAt
+                            ? <Tag tone="ok">Delivered {o.deliveredAt}</Tag>
+                            : <><Button variant="secondary" small onClick={() => startEdit(o, meta.depotName)}>Edit</Button> <Button variant="ghost" small onClick={() => void remove(o.id, o.shop)}>Remove</Button></>}</td>
                         </tr>
                       ))}
                     </tbody>

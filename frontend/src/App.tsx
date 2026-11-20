@@ -10,6 +10,7 @@ const TrucksPage = lazy(() => import("@/pages/office/TrucksPage").then((m) => ({
 const PlanPage = lazy(() => import("@/pages/office/PlanPage").then((m) => ({ default: m.PlanPage })));
 const LivePage = lazy(() => import("@/pages/office/LivePage").then((m) => ({ default: m.LivePage })));
 const ProblemsPage = lazy(() => import("@/pages/office/ProblemsPage").then((m) => ({ default: m.ProblemsPage })));
+const HistoryPage = lazy(() => import("@/pages/office/HistoryPage").then((m) => ({ default: m.HistoryPage })));
 const SummaryPage = lazy(() => import("@/pages/office/SummaryPage").then((m) => ({ default: m.SummaryPage })));
 const StopsPage = lazy(() => import("@/pages/driver/StopsPage").then((m) => ({ default: m.StopsPage })));
 const MapPage = lazy(() => import("@/pages/driver/MapPage").then((m) => ({ default: m.MapPage })));
@@ -51,6 +52,7 @@ function OfficeRoutes() {
         <Route path="/live" element={<LivePage />} />
         <Route path="/problems" element={<ProblemsPage />} />
         <Route path="/summary" element={<SummaryPage />} />
+        <Route path="/history" element={<HistoryPage />} />
       </Route>
       <Route path="/driver/*" element={<ToDriverSite />} />
       <Route path="*" element={<Navigate to="/" replace />} />

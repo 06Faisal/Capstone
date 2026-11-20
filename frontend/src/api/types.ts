@@ -19,6 +19,9 @@ export type ProblemKind = S["ProblemReport"]["kind"];
 export type OrderItem = S["OrderItem-Input"];
 export type NewOrder = S["NewOrder"];
 export type Order = S["Order"];
+export type OrderView = S["OrderView"];
+export type HistoryDay = S["HistoryDay"];
+export type HistoryDelivery = S["HistoryDelivery"];
 export type NewTruck = S["NewTruck"];
 export type Truck = S["Truck"];
 

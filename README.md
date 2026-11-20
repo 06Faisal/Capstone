@@ -17,6 +17,7 @@ There are two parts:
 4. **Live map.** See every truck on the map, which deliveries are done, and the temperatures each driver has entered.
 5. **Problems.** When a driver reports a breakdown, a cooling failure or heavy traffic, the app compares the choices (wait, send the spare truck, change the order) and suggests the cheapest.
 6. **Day report.** A summary of what was delivered, on time and fresh, and what it cost.
+7. **History.** Every finished day: each delivery with what was handed over, who received it and their signature, what was left over and the problems of the day. Searchable by shop, product, truck, driver or receiver.
 
 When adding a truck you can mark it as a **spare**: it stays at the depot and is used only when another truck has a problem.
 
@@ -102,7 +103,7 @@ Google charges for this after a free monthly allowance (5,000 lookups a month at
 - Addresses are found with OpenStreetMap. If an address cannot be found, the order is listed as not planned; add the area name (for example "Koramangala") to the address.
 - The map, address search and weather use free public services and need an internet connection.
 - Storage temperatures and half-lives in the built-in product list are typical values. Change them to match your own products.
-- Making a new plan during the day clears that day's recorded deliveries and problems.
+- Making a new plan during the day files what happened so far in the History; delivered orders are not planned again. At midnight the finished day is filed the same way.
 
 ## How it works
 

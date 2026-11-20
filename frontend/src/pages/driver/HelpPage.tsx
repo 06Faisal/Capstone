@@ -5,13 +5,14 @@ import { Button, Field, LinkButton, Notice } from "@/components/ui";
 import type { ProblemKind } from "@/api/types";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
+import { useMyRoute } from "./shared";
 
-/** The problems a driver can report. Add a line to offer another choice. */
-const KINDS: { id: ProblemKind; title: string; detail: string }[] = [
+/** The problems a driver can report. Add a line to offer another choice. `cargo`: only while goods are still on board. */
+const KINDS: { id: ProblemKind; title: string; detail: string; cargo?: boolean }[] = [
   { id: "breakdown", title: "Truck broke down", detail: "The truck cannot move" },
-  { id: "cooling", title: "Cooling stopped working", detail: "The cargo is getting warm" },
-  { id: "traffic", title: "Stuck in traffic", detail: "Road blocked or very slow" },
-  { id: "cannot-deliver", title: "Cannot deliver", detail: "Shop closed or refused the goods" },
+  { id: "cooling", title: "Cooling stopped working", detail: "The cargo is getting warm", cargo: true },
+  { id: "traffic", title: "Stuck in traffic", detail: "Road blocked or very slow", cargo: true },
+  { id: "cannot-deliver", title: "Cannot deliver", detail: "Shop closed or refused the goods", cargo: true },
   { id: "other", title: "Something else", detail: "Write it in the box below" },
 ];
 /** The office number for the call button, for example VITE_OFFICE_PHONE=+918012345678. Without it the button is not shown. */
@@ -19,17 +20,21 @@ const OFFICE_PHONE = /^\+?[0-9]{6,15}$/.test(import.meta.env.VITE_OFFICE_PHONE ?
 
 export function HelpPage() {
   const truck = useMyTruck();
+  const route = useMyRoute().data;
+  // Once every delivery is made there is nothing on board, so only problems with the truck itself can be reported.
+  const allDone = Boolean(route && route.stops.length > 0 && route.stops.every((s) => s.status === "done"));
+  const kinds = allDone ? KINDS.filter((k) => !k.cargo) : KINDS;
   const [kind, setKind] = useState<ProblemKind>(KINDS[0].id);
   const [note, setNote] = useState("");
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
-  const current = KINDS.find((k) => k.id === kind)!;
+  const current = kinds.find((k) => k.id === kind) ?? kinds[0];
 
   async function send() {
     setBusy(true); setError("");
-    try { await api.reportProblem(truck, kind, note.trim()); setSent(true); } catch (e) { setError((e as Error).message); }
+    try { await api.reportProblem(truck, current.id, note.trim()); setSent(true); } catch (e) { setError((e as Error).message); }
     setBusy(false); setConfirming(false);
   }
 
@@ -52,9 +57,11 @@ export function HelpPage() {
       </>}>
       {sent && <Notice tone="ok"><b>The office has been told.</b> Stay with the truck; instructions will appear here.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
-      <p className="muted">Select what happened. The office is told straight away.</p>
-      {KINDS.map((k) => (
-        <button key={k.id} type="button" className="option" aria-pressed={k.id === kind} onClick={() => { setKind(k.id); setSent(false); setConfirming(false); }}>
+      {allDone
+        ? <Notice tone="ok"><b>Every delivery is done.</b> You can still report a problem with the truck on the way back.</Notice>
+        : <p className="muted">Select what happened. The office is told straight away.</p>}
+      {kinds.map((k) => (
+        <button key={k.id} type="button" className="option" aria-pressed={k.id === current.id} onClick={() => { setKind(k.id); setSent(false); setConfirming(false); }}>
           <span className="strong" style={{ display: "block" }}>{k.title}</span><span className="muted small">{k.detail}</span>
         </button>
       ))}

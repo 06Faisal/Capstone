@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
 
 from . import ai, auth, catalogue, config, live
-from .models import (Availability, GpsFix, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
+from .models import (Availability, GpsFix, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
                      Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service
 from .store import Store
@@ -124,8 +124,8 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     # ---- office
     @app.get("/orders", tags=["office"])
-    def orders() -> list[Order]:
-        return svc.orders()
+    def orders() -> list[OrderView]:
+        return svc.orders_view()
 
     @app.post("/orders", tags=["office"], status_code=201)
     def add_order(o: NewOrder) -> Order:
@@ -162,7 +162,7 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/plan/rebuild", tags=["office"])
     def rebuild() -> Plan:
-        """Plan the day again with the current orders and trucks. Deliveries and problems recorded today are cleared."""
+        """Plan the day again with the current orders and trucks. What happened so far is filed in the history first; delivered orders are not planned again."""
         svc.rebuild()
         return svc.plan()
 
@@ -177,6 +177,15 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.get("/summary", tags=["office"])
     def summary() -> DaySummary:
         return svc.summary()
+
+    @app.get("/history", tags=["office"])
+    def history() -> list[HistoryDay]:
+        """Finished days, newest first: what was delivered, by whom, signed by whom, and what went wrong."""
+        return svc.history()
+
+    @app.get("/history/{history_id}/signatures/{truck_id}/{order_id}", tags=["office"])
+    def history_signature(history_id: Key, truck_id: TruckId, order_id: Key) -> Signature:
+        return svc.history_signature(history_id, truck_id, order_id)
 
     @app.get("/signatures/{truck_id}/{order_id}", tags=["office"])
     def signature(truck_id: TruckId, order_id: Key) -> Signature:

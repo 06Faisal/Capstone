@@ -65,7 +65,7 @@ export function SignaturePad({ onChange }: { onChange: (png: string) => void }) 
 }
 
 /** The office's view of a delivery's signature: a button that opens the image. */
-export function SignatureLink({ truckId, orderId, receivedBy }: { truckId: string; orderId: string; receivedBy?: string | null }) {
+export function SignatureLink({ truckId, orderId, receivedBy, historyId }: { truckId: string; orderId: string; receivedBy?: string | null; historyId?: string }) {
   const [open, setOpen] = useState(false);
   const [sig, setSig] = useState<Signature | null>(null);
   const [error, setError] = useState("");
@@ -75,7 +75,7 @@ export function SignatureLink({ truckId, orderId, receivedBy }: { truckId: strin
   async function show() {
     setOpen(true); setError("");
     if (!sig) {
-      try { setSig(await api.getSignature(truckId, orderId)); } catch (e) { setError((e as Error).message); }
+      try { setSig(await (historyId ? api.getHistorySignature(historyId, truckId, orderId) : api.getSignature(truckId, orderId))); } catch (e) { setError((e as Error).message); }
     }
   }
 
