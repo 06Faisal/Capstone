@@ -15,6 +15,8 @@ export interface Api {
   check(items: CheckItem[]): Promise<CheckResult>;
   getOrders(): Promise<Order[]>;
   addOrder(order: NewOrder): Promise<Order>;
+  /** Changes an order; the plan follows. */
+  updateOrder(id: string, order: NewOrder): Promise<Order>;
   removeOrder(id: string): Promise<void>;
   getTrucks(): Promise<Truck[]>;
   addTruck(truck: NewTruck): Promise<Truck>;

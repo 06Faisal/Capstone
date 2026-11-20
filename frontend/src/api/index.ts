@@ -35,6 +35,7 @@ export const api: Api = {
   check: (items) => call("/check", post(items)),
   getOrders: () => call("/orders"),
   addOrder: (order) => call("/orders", post(order)),
+  updateOrder: (orderId, order) => call(`/orders/${id(orderId)}`, { method: "PUT", body: JSON.stringify(order) }),
   removeOrder: (orderId) => call(`/orders/${id(orderId)}`, { method: "DELETE" }),
   getTrucks: () => call("/trucks"),
   addTruck: (truck) => call("/trucks", post(truck)),

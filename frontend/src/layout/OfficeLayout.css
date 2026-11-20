@@ -1,5 +1,6 @@
-.office { min-height: 100vh; padding: 18px 28px 40px; display: flex; flex-direction: column; gap: var(--s6); }
-.office__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); background: var(--surface); border-radius: 999px; padding: 8px 8px 8px 22px; box-shadow: var(--shadow); position: sticky; top: 12px; z-index: 1100; }
+.office { min-height: 100vh; padding: 0 28px 40px; display: flex; flex-direction: column; gap: var(--s5); }
+.office__bar { position: sticky; top: 0; z-index: 1100; margin: 0 -28px; padding: 12px 28px 10px; background: var(--bg); }
+.office__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); background: var(--surface); border-radius: 999px; padding: 8px 8px 8px 22px; box-shadow: var(--shadow); }
 .office__brand { font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: -0.02em; text-decoration: none; color: var(--text); }
 .office__nav { flex: 1 1 420px; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
 .office__link { display: inline-flex; align-items: center; gap: 6px; height: 40px; padding: 0 14px; border-radius: 999px; color: var(--text-muted); text-decoration: none; font-weight: 500; white-space: nowrap; transition: background-color 120ms, color 120ms; }
@@ -13,8 +14,9 @@
 .office__main { max-width: 1360px; width: 100%; margin: 0 auto; display: flex; flex-direction: column; gap: var(--s5); }
 
 @media (max-width: 820px) {
-  .office { padding: 12px 12px 32px; }
-  .office__top { border-radius: var(--radius-lg); position: static; padding: 10px 12px; }
+  .office { padding: 0 12px 32px; }
+  .office__bar { margin: 0 -12px; padding: 8px 12px; }
+  .office__top { border-radius: var(--radius-lg); padding: 10px 12px; }
   .office__nav { order: 3; flex-basis: 100%; justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; }
   .office__tools { margin-left: auto; }
 }

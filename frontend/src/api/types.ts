@@ -32,6 +32,7 @@ export type DoorEvent = S["DoorEvent"];
 export type DaySummary = S["DaySummary"];
 export type DeliveryRecord = S["DeliveryRecord"];
 export type Reading = S["Reading"];
+export type StaleGoods = S["StaleGoods"];
 export type TemperatureResult = S["TemperatureResult"];
 
 export type Meta = S["Meta"];

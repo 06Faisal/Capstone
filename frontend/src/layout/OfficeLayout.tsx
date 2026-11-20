@@ -27,6 +27,7 @@ export function OfficeLayout() {
   const c = counts.data;
   return (
     <div className="office">
+      <div className="office__bar">
       <header className="office__top">
         <NavLink to="/" className="office__brand" aria-label="Cold-Chain Console, overview">coldchain<span className="text-accent">.</span></NavLink>
         <nav className="office__nav" aria-label="Main">
@@ -43,6 +44,7 @@ export function OfficeLayout() {
           <button type="button" className="btn btn--ghost btn--small" onClick={() => void signOut()}><Icon name="signout" size={16} />Sign out</button>
         </div>
       </header>
+      </div>
       <main className="office__main"><Outlet /></main>
     </div>
   );

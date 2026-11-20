@@ -184,7 +184,7 @@ def test_plan_explains_what_cannot_go(empty):
     plan = empty.get("/plan").json()
     reasons = " ".join(plan["unplanned"])
     assert "Big: Toned milk (packet) takes 250 crates" in reasons and "biggest" in reasons
-    assert "Old: Pomfret" in reasons and "would refuse it" in reasons
+    assert any(x["shop"] == "Old" and x["product"] == "Pomfret" for x in plan["stale"])
     stops = {(s["shop"], s["items"][0]["name"]): (r["truckId"], s) for r in plan["routes"] for s in r["stops"]}
     assert stops[("Late", "Curd (dahi)")][1]["late"]
     assert stops[("Mixed", "Shimla apples")][0] != stops[("Mixed", "Spinach (palak)")][0]  # kept apart even inside one delivery
@@ -194,3 +194,28 @@ def test_cargo_temperature_follows_the_reading_after_a_failure(client):
     client.post("/driver/F-01/temperature", json={"tempC": -5})
     route = client.get("/driver/F-01/route").json()
     assert route["status"] == "Cooling failed" and route["cargoTemp"] == -5
+
+
+def test_an_order_can_be_edited(client):
+    order = client.get("/orders").json()[-1]
+    body = {k: order[k] for k in ("shop", "pickup", "drop", "items", "deliverFrom", "deliverUntil", "packedOn")}
+    body.update(shop="Metro Fresh Superstore", deliverUntil="10:00")
+    changed = client.put(f"/orders/{order['id']}", json=body).json()
+    assert changed["id"] == order["id"] and changed["shop"] == "Metro Fresh Superstore" and changed["position"] == order["position"]
+    assert client.put("/orders/nope", json=body).status_code == 404
+    assert client.put(f"/orders/{order['id']}", json={**body, "deliverFrom": "11:00"}).status_code == 422
+
+
+def test_stale_goods_are_held_back_until_the_office_says_deliver_anyway(empty):
+    import datetime as dt
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    old = (dt.date.fromisoformat(empty.get("/meta").json()["date"]) - dt.timedelta(days=4)).isoformat()
+    _order(empty, "Old", "Hebbal", [_item(empty, "Pomfret", 20)], packed=old)
+    plan = empty.get("/plan").json()
+    assert plan["routes"] == [] and plan["stale"][0]["shop"] == "Old" and not plan["stale"][0]["planned"]
+    assert 0.5 < plan["stale"][0]["freshness"] < 0.7
+    order = empty.get("/orders").json()[0]
+    body = {k: order[k] for k in ("shop", "pickup", "drop", "items", "deliverFrom", "deliverUntil", "packedOn")}
+    empty.put(f"/orders/{order['id']}", json={**body, "deliverAnyway": True})
+    plan = empty.get("/plan").json()
+    assert plan["stale"][0]["planned"] and plan["routes"][0]["stops"][0]["shop"] == "Old"

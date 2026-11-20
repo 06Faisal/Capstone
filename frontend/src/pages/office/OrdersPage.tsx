@@ -1,7 +1,7 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, OrderItem, Product, Unit } from "@/api/types";
-import { AsyncView, Button, Field, LinkButton, Notice, PageHeader, Panel, Select, Tag, TextInput } from "@/components/ui";
+import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, Order, OrderItem, Product, Unit } from "@/api/types";
+import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Panel, Select, Tag, TextInput } from "@/components/ui";
 import { ordersFromCsv } from "@/lib/csvOrders";
 import { localDate, halfLifeText } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
@@ -17,7 +17,26 @@ type ItemDraft = {
   edited: boolean;
 };
 const emptyItem = (): ItemDraft => ({ product: "", category: "", quantity: "", unit: "kg", life: "", lifeUnit: "days", minC: "", maxC: "", edited: false });
-const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), items: [emptyItem()] });
+const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()] });
+
+/** An order already added, put back into the form so it can be changed. */
+function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm> {
+  const items = o.items.map((it): ItemDraft => {
+    const life = it.halfLifeHours % 24 === 0 ? { life: String(it.halfLifeHours / 24), lifeUnit: "days" as const } : { life: String(it.halfLifeHours), lifeUnit: "hours" as const };
+    return { product: it.product, category: it.category, quantity: String(it.quantity), unit: it.unit, ...life, minC: String(it.storageMinC), maxC: String(it.storageMaxC), edited: it.source === "entered" };
+  });
+  const atDepot = o.pickup === depotName || depotName.toLowerCase().startsWith(o.pickup.trim().toLowerCase());
+  return { pickupChoice: atDepot ? DEPOT : "other", pickupAddress: atDepot ? "" : o.pickup, shop: o.shop, drop: o.drop, from: o.deliverFrom, until: o.deliverUntil,
+    packedOn: o.packedOn, deliverAnyway: o.deliverAnyway ?? false, items };
+}
+
+/** Share of freshness left when the trucks leave (06:00 today), from the packing date and half-life: the same model the planner uses. */
+function freshnessAtDispatch(packedOn: string, halfLifeHours: number): number {
+  const packed = new Date(`${packedOn}T00:00:00`);
+  const dispatch = new Date(`${localDate()}T06:00:00`);
+  const hours = Math.max(0, (dispatch.getTime() - packed.getTime()) / 3_600_000);
+  return Math.pow(0.5, hours / halfLifeHours);
+}
 
 /** Fills a line from the product list. */
 function fromList(p: Product, typed: string): ItemDraft {
@@ -130,6 +149,7 @@ export function OrdersPage() {
   const [error, setError] = useState("");
   const [saved, setSaved] = useState("");
   const [busy, setBusy] = useState(false);
+  const [editing, setEditing] = useState<Order | null>(null);
   const set = <K extends keyof ReturnType<typeof emptyForm>>(key: K, value: ReturnType<typeof emptyForm>[K]) => { setForm((f) => ({ ...f, [key]: value })); setError(""); setSaved(""); };
 
   async function upload(file: File, products: Product[], depotName: string) {
@@ -155,11 +175,11 @@ export function OrdersPage() {
     const items: OrderItem[] = [];
     for (const it of form.items) { const r = toOrderItem(it, products); if (typeof r === "string") return setError(r); items.push(r); }
     if (new Set(items.map((it) => it.product.toLowerCase())).size !== items.length) return setError("The same product is listed twice. Add the quantities together in one line.");
-    const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn };
+    const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn, deliverAnyway: form.deliverAnyway };
     const newOnes = items.filter((it) => !findProduct(it.product, products));
     setBusy(true);
     try {
-      await api.addOrder(order);
+      if (editing) await api.updateOrder(editing.id, order); else await api.addOrder(order);
       // New products are saved after the order is accepted, so next time their details fill in by themselves.
       await Promise.all(newOnes.map((it) => api.addProduct({ name: it.product, category: it.category, storageMinC: it.storageMinC, storageMaxC: it.storageMaxC, halfLifeHours: it.halfLifeHours, defaultUnit: it.unit }).catch(() => undefined)));
     } catch (e) {
@@ -168,9 +188,16 @@ export function OrdersPage() {
     }
     setBusy(false);
     setForm(emptyForm());
-    setSaved(`Order for ${order.shop} added.${newOnes.length ? ` ${newOnes.map((n) => n.product).join(", ")} saved to your product list.` : ""}`);
+    setSaved(`Order for ${order.shop} ${editing ? "changed" : "added"}.${newOnes.length ? ` ${newOnes.map((n) => n.product).join(", ")} saved to your product list.` : ""}`);
+    setEditing(null);
     await state.reload();
   }
+
+  function startEdit(o: Order, depotName: string) {
+    setEditing(o); setForm(formFromOrder(o, depotName)); setError(""); setSaved("");
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+  function stopEdit() { setEditing(null); setForm(emptyForm()); setError(""); }
 
   async function remove(id: string, shop: string) {
     if (!window.confirm(`Remove the order for ${shop}?`)) return;
@@ -181,6 +208,12 @@ export function OrdersPage() {
   return (
     <AsyncView state={state}>{({ orders, products, meta }) => {
       const clashes = check.clashes;
+      const stale = form.items.flatMap((it) => {
+        const lifeHours = num(it.life) * (it.lifeUnit === "days" ? 24 : 1);
+        if (!it.product.trim() || !(lifeHours >= 1) || !form.packedOn) return [];
+        const q = freshnessAtDispatch(form.packedOn, lifeHours);
+        return q < 0.7 ? [`${it.product.trim()} (about ${Math.round(q * 100)}% left)`] : [];
+      });
       return (
         <>
           <PageHeader title="Orders" subtitle="One entry per delivery. A delivery can carry several products."
@@ -190,7 +223,7 @@ export function OrdersPage() {
             </label><LinkButton to="/trucks">Check trucks</LinkButton></>} />
           {saved && <Notice tone="ok">{saved}</Notice>}
           <div className="split split--form-first">
-            <Panel title="New order">
+            <Panel title={editing ? `Edit order: ${editing.shop}` : "New order"} actions={editing ? <Button variant="ghost" small onClick={stopEdit}>Cancel</Button> : undefined}>
               <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void addOrder(products, meta.depotName); }}>
                 <div className="form-section">Where</div>
                 <Field label="Pick-up location">{(id) => (
@@ -216,8 +249,16 @@ export function OrdersPage() {
                   <Field label="Deliver from">{(id) => <TextInput id={id} type="time" value={form.from} onChange={(e) => set("from", e.target.value)} />}</Field>
                   <Field label="Deliver until">{(id) => <TextInput id={id} type="time" value={form.until} onChange={(e) => set("until", e.target.value)} />}</Field>
                 </div>
+                {stale.length > 0 && (
+                  <Notice tone="warn">
+                    <div className="stack-sm">
+                      <span><b>Freshness already low.</b> {stale.join(", ")} when the trucks leave. Shops usually refuse goods below 70%, so this is left out of the plan unless you choose otherwise.</span>
+                      <Checkbox checked={form.deliverAnyway} onChange={(v) => set("deliverAnyway", v)}>Deliver anyway</Checkbox>
+                    </div>
+                  </Notice>
+                )}
                 {error && <Notice tone="error">{error}</Notice>}
-                <Button type="submit" disabled={busy}>{busy ? "Adding…" : "Add order"}</Button>
+                <Button type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add order"}</Button>
               </form>
             </Panel>
             <Panel title="Orders for today" actions={<span className="muted small">{orders.length} {orders.length === 1 ? "order" : "orders"}</span>} flush>
@@ -227,16 +268,17 @@ export function OrdersPage() {
                     <thead><tr><th>Deliver to</th><th>Products</th><th>Window</th><th /></tr></thead>
                     <tbody>
                       {orders.map((o) => (
-                        <tr key={o.id}>
+                        <tr key={o.id} aria-selected={editing?.id === o.id}>
                           <td>
                             <div className="strong">{o.shop}</div><div className="muted small">{o.drop}</div>
                             {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
+                            {o.deliverAnyway && <Tag tone="warn">Deliver anyway</Tag>}
                           </td>
                           <td>{o.items.map((it) => (
                             <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, freshness halves after {halfLifeText(it.halfLifeHours)}</div></div>
                           ))}</td>
                           <td className="nowrap">{o.deliverFrom} to {o.deliverUntil}</td>
-                          <td className="right"><Button variant="ghost" small onClick={() => void remove(o.id, o.shop)}>Remove</Button></td>
+                          <td className="right nowrap"><Button variant="secondary" small onClick={() => startEdit(o, meta.depotName)}>Edit</Button> <Button variant="ghost" small onClick={() => void remove(o.id, o.shop)}>Remove</Button></td>
                         </tr>
                       ))}
                     </tbody>
