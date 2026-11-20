@@ -1,0 +1,278 @@
+"""What must stay true once real trucks are out: re-planning, deliveries, problems and saving from several servers at once."""
+import time
+
+from fastapi.testclient import TestClient
+
+from app import config, geo, live, planner, replan
+from app.main import create_app
+from app.models import StopMove
+from app.service import Conflict, Service
+from app.store import Store
+from tests.sample_day import SIGNATURE
+from tests.test_api import _item, _order
+
+
+def _svc(client) -> Service:
+    return client.app.state.service
+
+
+def _record(stop: dict, truck: str, take=None) -> dict:
+    return {"truckId": truck, "orderId": stop["orderId"], "doorSeconds": 120, "receivedBy": "R", "signature": SIGNATURE,
+            "delivered": [{"name": i["name"], "delivered": i["quantity"] if take is None else take, "expected": i["quantity"], "unit": i["unit"]} for i in stop["items"]]}
+
+
+def _at(clock: str):
+    """Runs the next lines as if it were `clock` (HH:MM)."""
+    class At:
+        def __enter__(self):
+            self.before, config.FIXED_CLOCK = config.FIXED_CLOCK, clock
+
+        def __exit__(self, *exc):
+            config.FIXED_CLOCK = self.before
+    return At()
+
+
+# ---------------- Planning again during the day
+def _choose_open_problems(client):
+    for p in client.get("/problems").json():
+        if p["options"] and not p["chosenOptionId"]:
+            client.post(f"/problems/{p['id']}/choose", json={"optionId": p["options"][0]["id"]})
+
+
+def test_planning_again_never_delivers_a_part_twice(client):
+    """Sai Stores' apples and fish travel on two trucks; one part was delivered. Planning again keeps only the other part."""
+    plan = client.get("/plan").json()
+    parts = [(r["truckId"], s) for r in plan["routes"] for s in r["stops"] if s["shop"] == "Sai Stores"]
+    assert len(parts) == 2
+    delivered = [it["name"] for _, s in parts if s["status"] == "done" for it in s["items"]]
+    open_part = [it["name"] for _, s in parts if s["status"] != "done" for it in s["items"]]
+    assert delivered and open_part
+    _choose_open_problems(client)
+    after = client.post("/plan/rebuild").json()
+    planned = [it["name"] for r in after["routes"] for s in r["stops"] if s["shop"] == "Sai Stores" for it in s["items"]]
+    assert planned == open_part
+    order = next(o for o in client.get("/orders").json() if o["shop"] == "Sai Stores")
+    assert [it["product"] for it in order["items"]] == open_part  # the delivered part left the order
+
+
+def test_planning_again_starts_now_and_trucks_on_the_road_keep_their_goods(client):
+    before = {r["truckId"]: {s["orderId"] for s in r["stops"] if s["status"] != "done"} for r in client.get("/plan").json()["routes"]}
+    _choose_open_problems(client)
+    after = client.post("/plan/rebuild").json()
+    now = planner.minute_of("08:42")
+    for r in after["routes"]:
+        assert all(planner.minute_of(s["eta"]) >= now for s in r["stops"] if s["eta"] != "Waiting"), r["truckId"]
+        if r["truckId"] in before and before[r["truckId"]]:  # loaded this morning and still out: same goods, no new loading
+            assert {s["orderId"] for s in r["stops"]} == before[r["truckId"]]
+            assert r["loadedAt"] or not r["needsLoading"]
+
+
+def test_a_new_plan_waits_for_open_decisions(client):
+    r = client.post("/plan/rebuild")
+    assert r.status_code == 409 and "Problems screen" in r.json()["detail"]
+
+
+# ---------------- Deliveries
+def test_a_delivery_is_recorded_for_the_order_even_if_the_stops_were_reordered(client):
+    route = client.get("/driver/C-04/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    later = [s for s in route["stops"] if s["status"] == "later"]
+    assert later
+    # The office moves the last stop in front while the driver is unloading at `nxt`.
+    _svc(client).move_stop(StopMove(from_truck="C-04", order_id=later[-1]["orderId"], to_truck="C-04", to_position=nxt["number"]))
+    assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04")).status_code == 204
+    after = {s["orderId"]: s for s in client.get("/driver/C-04/route").json()["stops"]}
+    assert after[nxt["orderId"]]["status"] == "done" and after[later[-1]["orderId"]]["status"] != "done"
+
+
+def test_a_delivery_is_checked_against_what_the_truck_carries(client):
+    route = client.get("/driver/C-04/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    too_much = _record(nxt, "C-04", take=10**4)
+    assert client.post("/driver/C-04/deliveries", json=too_much).status_code == 409
+    wrong = {**_record(nxt, "C-04"), "delivered": [{"name": "Gold bars", "delivered": 1, "expected": 1, "unit": "boxes"}]}
+    assert client.post("/driver/C-04/deliveries", json=wrong).status_code == 409
+    gone = {**_record(nxt, "C-04"), "orderId": "nope"}
+    assert client.post("/driver/C-04/deliveries", json=gone).status_code == 404
+
+
+def test_goods_a_shop_did_not_take_stay_on_board(client):
+    route = client.get("/driver/C-04/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    before = route["loadedCrates"]
+    assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04", take=0)).status_code == 204
+    assert client.get("/driver/C-04/route").json()["loadedCrates"] == before
+
+
+# ---------------- The live view follows what really happened
+def _one_truck_day(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "First", "Hebbal", [_item(empty, "Curd (dahi)", 10)], start="06:00", end="12:00")
+    _order(empty, "Second", "Yelahanka", [_item(empty, "Toned milk (packet)", 10)], start="06:00", end="12:00")
+
+
+def test_arrival_times_follow_the_real_loading_and_deliveries(empty):
+    _one_truck_day(empty)
+    with _at("05:00"):
+        planned = empty.get("/driver/C-01/route").json()
+    first = planned["stops"][0]
+    with _at("09:00"):  # not loaded yet at 09:00: it cannot arrive before it leaves
+        waiting = empty.get("/driver/C-01/route").json()
+        assert planner.minute_of(waiting["stops"][0]["eta"]) > planner.minute_of("09:00")
+        assert empty.post("/driver/C-01/loading", json={"doorSeconds": 600, "stopsLoaded": 2}).status_code == 204
+    with _at("10:30"):
+        assert empty.post("/driver/C-01/deliveries", json=_record(first, "C-01")).status_code == 204
+        after = empty.get("/driver/C-01/route").json()
+    assert after["stops"][0]["deliveredAt"] == "10:30"
+    assert planner.minute_of(after["stops"][1]["eta"]) > planner.minute_of("10:30")
+    assert planner.minute_of(after["stops"][1]["eta"]) > planner.minute_of(planned["stops"][1]["eta"])
+
+
+# ---------------- Problems
+def test_a_shop_that_cannot_take_its_goods_does_not_block_the_driver(client):
+    route = client.get("/driver/C-04/route").json()
+    stuck = next(s for s in route["stops"] if s["status"] == "next")
+    p = client.post("/driver/C-04/problems", json={"kind": "cannot-deliver", "note": "Shutter down"}).json()
+    assert {o["id"] for o in p["options"]} == {"later", "return"} and stuck["shop"] in p["summary"]
+    after = client.get("/driver/C-04/route").json()
+    assert after["stops"][-1]["orderId"] == stuck["orderId"]  # moved to the end until the office decides
+    if len([s for s in after["stops"] if s["status"] != "done"]) > 1:
+        assert next(s for s in after["stops"] if s["status"] == "next")["orderId"] != stuck["orderId"]
+    back = next(o for o in p["options"] if o["id"] == "return")
+    assert any(e["eta"] == "Not today" for e in back["effects"])
+    assert client.post(f"/problems/{p['id']}/choose", json={"optionId": "return"}).status_code == 200
+    assert stuck["orderId"] not in {s["orderId"] for s in client.get("/driver/C-04/route").json()["stops"]}
+    assert any(o["id"] == stuck["orderId"] for o in client.get("/orders").json())  # still on the order list, to plan again
+
+
+def test_a_mistyped_temperature_is_put_right_by_the_next_reading(client):
+    warm = client.post("/driver/C-04/temperature", json={"tempC": 30}).json()  # meant 3.0
+    assert warm["tooWarm"] and warm["problem"]
+    assert client.get("/driver/C-04/route").json()["status"] == "Cooling failed"
+    assert not client.post("/driver/C-04/temperature", json={"tempC": 3}).json()["tooWarm"]
+    assert client.get("/driver/C-04/route").json()["status"] != "Cooling failed"
+    assert any("works again" in e["title"] for e in client.get("/summary").json()["events"])
+    # A later real failure is reported again.
+    again = client.post("/driver/C-04/temperature", json={"tempC": 12}).json()
+    assert again["problem"] and client.get("/driver/C-04/route").json()["status"] == "Cooling failed"
+
+
+def test_options_worked_out_for_an_older_situation_are_not_applied(client):
+    traffic = client.post("/driver/C-04/problems", json={"kind": "traffic"}).json()
+    client.post("/driver/C-04/problems", json={"kind": "cooling"})  # the truck's situation changes before anyone chose
+    r = client.post(f"/problems/{traffic['id']}/choose", json={"optionId": "keep"})
+    assert r.status_code == 409 and "no longer apply" in r.json()["detail"]
+    kept = next(p for p in client.get("/problems").json() if p["id"] == traffic["id"])
+    assert kept["options"] == [] and "no longer apply" in kept["summary"]
+
+
+def test_one_spare_truck_is_never_sent_twice(client):
+    first = next(p for p in client.get("/problems").json() if p["truckId"] == "C-03")
+    second = client.post("/driver/C-04/problems", json={"kind": "breakdown"}).json()
+    assert any(o["id"] == "spare" for o in second["options"])
+    assert client.post(f"/problems/{first['id']}/choose", json={"optionId": "spare"}).status_code == 200
+    r = client.post(f"/problems/{second['id']}/choose", json={"optionId": "spare"})
+    assert r.status_code == 409 and "already out" in r.json()["detail"]
+    assert [r["truckId"] for r in client.get("/plan").json()["routes"]].count("C-05") == 1
+
+
+# ---------------- Trucks
+def test_a_truck_with_goods_on_board_cannot_be_removed_or_switched_off(client):
+    assert client.delete("/trucks/C-04").status_code == 409
+    assert client.post("/trucks/C-04/available", json={"available": False}).status_code == 409
+    assert client.post("/trucks/C-05/available", json={"available": False}).status_code == 204  # the spare is at the depot
+
+
+# ---------------- Saving
+def test_two_changes_at_the_same_moment_never_overwrite_each_other(client):
+    svc = _svc(client)
+    mine = svc.stored_plan()
+    svc.record_temperature("C-04", 3.5)  # someone else saves first
+    live.find_route(mine, "C-04").readings.append((600.0, 4.0))
+    try:
+        svc._save_plan(mine)
+        raise AssertionError("an outdated plan was saved")
+    except Conflict:
+        pass
+    assert [c for _, c in live.find_route(svc.stored_plan(), "C-04").readings][-1] == 3.5
+
+
+def test_unreadable_records_are_kept(tmp_path):
+    store = Store(str(tmp_path / "s.db"), url="")
+    store._run("INSERT INTO records (collection, id, body, seq) VALUES ('orders', 'bad', '{\"shop\": 1}', 1)")
+    svc = Service(store)
+    assert svc.orders() == [] and store.get_raw("orders", "bad") is not None
+
+
+def test_monthly_allowances_survive_quiet_days(tmp_path):
+    store = Store(str(tmp_path / "s.db"), url="")
+    assert store.spend("google-elements:2026-11", 4000, 4500)
+    store._run("DELETE FROM rate_limits WHERE window_start < ?", (int(time.time()) + 10,))  # what the clean-up of old request counts does
+    assert store.spent("google-elements:2026-11") == 4000 and not store.spend("google-elements:2026-11", 600, 4500)
+
+
+def test_production_needs_a_real_database(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "IS_PRODUCTION", True)
+    monkeypatch.setattr(config, "APP_PASSWORD", "x")
+    with TestClient(create_app(Store(str(tmp_path / "p.db"), url=""))) as c:
+        r = c.get("/trucks")
+        assert r.status_code == 503 and "DATABASE_URL" in r.json()["detail"]
+
+
+# ---------------- Places and products
+def test_known_areas_match_whole_words_only():
+    assert geo._known_area("5, bellary road, hebbal") is not None
+    assert geo._known_area("hebbalu cross, mysuru") is None
+
+
+def test_a_new_product_counts_as_a_change_to_the_plan(empty):
+    _one_truck_day(empty)
+    key = _svc(empty).stored_plan().key
+    product = {"name": "Kefir", "category": "dairy", "storageMinC": 2, "storageMaxC": 6, "halfLifeHours": 300, "defaultUnit": "litres"}
+    assert empty.post("/products", json=product).status_code == 201
+    assert _svc(empty).stored_plan().key != key
+
+
+def test_route_shape_ignores_what_only_adds_up_during_the_day(client):
+    r = live.find_route(_svc(client).stored_plan(), "C-04")
+    before = replan.shape(r)
+    r.readings.append((600.0, 3.0))
+    assert replan.shape(r) == before
+    r.stops.reverse()
+    assert replan.shape(r) != before
+
+
+# ---------------- Truck temperatures
+def test_each_truck_is_set_for_the_goods_it_carries(client):
+    for r in client.get("/plan").json()["routes"]:
+        items = [it for s in r["stops"] for it in s["items"]]
+        products = {p["name"]: p for p in client.get("/products").json()}
+        lo = max(products[it["name"]]["storageMinC"] for it in items)
+        hi = min(products[it["name"]]["storageMaxC"] for it in items)
+        assert lo <= r["setTemp"] <= hi, (r["truckId"], r["setTemp"], lo, hi)  # never outside what any product on board accepts
+
+
+def test_goods_no_truck_can_keep_are_left_out_with_the_reason(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    empty.post("/trucks", json={"id": "K-01", "type": "cool", "capacity": 100, "driver": "D"})
+    odd = {"product": "Seed potatoes", "category": "vegetables and greens", "quantity": 5, "unit": "crates", "halfLifeHours": 2000, "storageMinC": 8.5, "storageMaxC": 9.5}
+    _order(empty, "Farm", "Hebbal", [odd])
+    plan = empty.get("/plan").json()
+    assert plan["routes"] == [] and any("no truck can keep Seed potatoes" in u for u in plan["unplanned"])
+    line = empty.post("/check", json=[{k: odd[k] for k in ("product", "category", "storageMinC", "storageMaxC")}]).json()["lines"][0]
+    assert line["truckType"] is None and "No truck can keep" in line["problem"]
+
+
+def test_too_warm_depends_on_the_goods_on_board(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Fish shop", "Hebbal", [_item(empty, "Rohu fish", 50)])  # kept at 0 to 2 °C
+    route = empty.get("/driver/C-01/route").json()
+    assert route["setTemp"] == 1 and route["maxTemp"] == 3
+    assert empty.post("/driver/C-01/temperature", json={"tempC": 4}).json()["tooWarm"]  # fine for milk, too warm for fish
+
+
+def test_medicines_get_no_margin(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Clinic", "Hebbal", [_item(empty, "Insulin", 50)])  # 2 to 8 °C
+    assert empty.get("/driver/C-01/route").json()["maxTemp"] == 8
+    assert empty.post("/driver/C-01/temperature", json={"tempC": 8.4}).json()["tooWarm"]

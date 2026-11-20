@@ -7,16 +7,15 @@ from fastapi import Depends, FastAPI, HTTPException, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
-from pydantic import Field, StringConstraints
+from pydantic import Field
 
 from . import ai, auth, catalogue, config, live
 from .models import (Availability, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
-                     Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
+                     Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service
 from .store import Store
 
 log = logging.getLogger("coldchain.api")
-Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]  # ids the server made up itself
 
 FIELD_NAMES = {"capacity": "How many crates it holds", "id": "Truck name", "driver": "Driver's name", "shop": "Deliver to", "drop": "Drop location",
                "pickup": "Pick-up location", "quantity": "Quantity", "halfLifeHours": "Freshness halves after", "storageMinC": "Keep at least",
@@ -99,7 +98,8 @@ def create_app(store: Store | None = None) -> FastAPI:
     def meta() -> Meta:
         return Meta(units=list(typing.get_args(Unit)), categories=list(typing.get_args(Category)),
                     truck_types=[Option(id=k, label=v) for k, v in catalogue.TRUCK_LABEL.items()],
-                    depot_name=f"{config.DEPOT_NAME}, {config.CITY}", date=live.today().isoformat())
+                    depot_name=f"{config.DEPOT_NAME}, {config.CITY}", date=live.today().isoformat(),
+                    dispatch_time=config.DISPATCH_TIME)
 
     @app.get("/products", tags=["reference"])
     def products() -> list[Product]:

@@ -27,6 +27,8 @@ ClockTime = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$
 Temperature = Annotated[float, Field(ge=config.MIN_TEMP_C, le=config.MAX_TEMP_C, allow_inf_nan=False)]
 HalfLife = Annotated[float, Field(ge=config.MIN_HALF_LIFE_HOURS, le=config.MAX_HALF_LIFE_HOURS, allow_inf_nan=False)]
 Quantity = Annotated[float, Field(gt=0, le=config.MAX_QUANTITY, allow_inf_nan=False)]
+# An id the server made up itself (orders, problems, options).
+Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]
 
 
 def _from_shelf_life(data):
@@ -108,6 +110,7 @@ class KeepApart(Model):
 class CheckLine(Model):
     truck_type: Optional[TruckType]
     keep_apart: list[KeepApart]
+    problem: Optional[str] = None  # e.g. no truck can be set within its storage range
 
 
 class CheckResult(Model):
@@ -126,6 +129,7 @@ class Meta(Model):
     truck_types: list[Option]
     depot_name: str
     date: str
+    dispatch_time: str  # when the trucks leave the depot, e.g. "06:00"
 
 
 # ---------------- Orders and trucks
@@ -251,7 +255,8 @@ class Route(Model):
     color: str
     status: Literal["On time", "Running late", "Broken down", "Cooling failed"]
     cargo_temp: float
-    set_temp: float
+    set_temp: float  # what the truck is set to for the goods on board
+    max_temp: float  # a reading above this is too warm for the goods on board
     km: float
     loaded_crates: float
     capacity: float
@@ -415,7 +420,8 @@ class DeliveredLine(Model):
 
 class DeliveryRecord(Model):
     truck_id: TruckId
-    stop_number: int = Field(ge=1, le=config.MAX_ORDERS)
+    # The order being delivered, not the stop's number: the office may change the stop order while the driver is unloading.
+    order_id: Key
     door_seconds: int = Field(ge=0, le=config.MAX_DOOR_SECONDS)
     delivered: list[DeliveredLine] = Field(max_length=config.MAX_ITEMS_PER_ORDER)
     received_by: Name
@@ -443,7 +449,7 @@ class TemperatureResult(Model):
 class StopMove(Model):
     """The office moves one delivery to another place in the plan: another truck, or another place in the same truck's order."""
     from_truck: TruckId
-    stop_number: int = Field(ge=1, le=config.MAX_ORDERS)
+    order_id: Key  # which delivery; a stop number could point at another one if the list changed meanwhile
     to_truck: TruckId
     to_position: int = Field(ge=1, le=1000)  # place in the target truck's list of stops, 1 = first
 

@@ -35,10 +35,10 @@ function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm
     packedOn: o.packedOn, deliverAnyway: o.deliverAnyway ?? false, items };
 }
 
-/** Share of freshness left when the trucks leave (06:00 today), from the packing date and half-life: the same model the planner uses. */
-function freshnessAtDispatch(packedOn: string, halfLifeHours: number): number {
+/** Share of freshness left when the trucks leave (the depot's dispatch time today), from the packing date and half-life: the same model the planner uses. */
+function freshnessAtDispatch(packedOn: string, halfLifeHours: number, dispatchTime: string): number {
   const packed = new Date(`${packedOn}T00:00:00`);
-  const dispatch = new Date(`${localDate()}T06:00:00`);
+  const dispatch = new Date(`${localDate()}T${dispatchTime}:00`);
   const hours = Math.max(0, (dispatch.getTime() - packed.getTime()) / 3_600_000);
   return Math.pow(0.5, hours / halfLifeHours);
 }
@@ -164,6 +164,7 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
         </div>
       )}
 
+      {check?.problem && <Notice tone="warn">{check.problem} Check the storage temperatures.</Notice>}
       {truck && (
         <div className="small stack-sm">
           <div className="row-tight"><span className="muted">Travels in a</span><Tag>{truck}</Tag></div>
@@ -248,7 +249,7 @@ export function OrdersPage() {
       const stale = form.items.flatMap((it) => {
         const lifeHours = num(it.life) * (it.lifeUnit === "days" ? 24 : 1);
         if (!it.product.trim() || !(lifeHours >= 1) || !form.packedOn) return [];
-        const q = freshnessAtDispatch(form.packedOn, lifeHours);
+        const q = freshnessAtDispatch(form.packedOn, lifeHours, meta.dispatchTime);
         return q < 0.7 ? [`${it.product.trim()} (about ${Math.round(q * 100)}% left)`] : [];
       });
       return (

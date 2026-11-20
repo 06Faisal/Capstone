@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { useLocation, useNavigate, useParams } from "react-router-dom";
+import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "@/api";
 import { AsyncView, Button, Checkbox, Field, Notice, Panel, TextInput } from "@/components/ui";
 import { SignaturePad } from "@/components/SignaturePad";
@@ -10,8 +10,10 @@ import { cargoChip, useMyRoute } from "./shared";
 import type { UnloadResult } from "./UnloadPage";
 
 export function ProofPage() {
-  const { stopNumber } = useParams();
-  const result = (useLocation().state ?? { doorSeconds: 0, counts: {} }) as UnloadResult;
+  const { orderId = "" } = useParams();
+  // The counts come from the unloading screen. Without them (the page was reloaded) they are counted again there,
+  // never sent as "nothing delivered".
+  const result = useLocation().state as UnloadResult | null;
   const truck = useMyTruck();
   const state = useMyRoute();
   const navigate = useNavigate();
@@ -21,15 +23,16 @@ export function ProofPage() {
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const route = state.data;
-  const stop = route?.stops.find((s) => s.number === Number(stopNumber));
+  const stop = route?.stops.find((s) => s.orderId === orderId);
+  if (!result) return <Navigate to={`/driver/unload/${encodeURIComponent(orderId)}`} replace />;
 
   async function send() {
-    if (!stop) return;
+    if (!stop || !result) return;
     if (!receivedBy.trim()) return setError("Enter the name of the person who received the goods.");
     if (!signature) return setError("Ask the receiver to sign in the box.");
     setBusy(true);
     try {
-      await api.recordDelivery({ truckId: truck, stopNumber: stop.number, doorSeconds: result.doorSeconds, receivedBy: receivedBy.trim(), damaged, signature,
+      await api.recordDelivery({ truckId: truck, orderId: stop.orderId, doorSeconds: result.doorSeconds, receivedBy: receivedBy.trim(), damaged, signature,
         delivered: stop.items.map((it) => ({ name: it.name, delivered: result.counts[it.name] ?? 0, expected: it.quantity, unit: it.unit })) });
       navigate("/driver");
     } catch (e) {

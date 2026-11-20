@@ -10,13 +10,15 @@ import { useAsync } from "@/lib/useAsync";
 import { cargoChip, routeOf } from "./shared";
 
 /** The driver reads the temperature off the truck's display and enters it here. */
-function TemperatureEntry({ truck, onSaved }: { truck: string; onSaved: () => void }) {
+function TemperatureEntry({ truck, setTemp, onSaved }: { truck: string; setTemp: number; onSaved: () => void }) {
   const [value, setValue] = useState("");
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<{ tone: "ok" | "warn" | "error"; text: string }>();
   async function save() {
     const tempC = Number(value);
     if (value.trim() === "" || !Number.isFinite(tempC)) { setMessage({ tone: "error", text: "Enter the temperature shown on the display, for example 3.5." }); return; }
+    // A typing slip (30 for 3.0) would tell the office the cooling failed: check far-off readings once.
+    if (Math.abs(tempC - setTemp) >= 10 && !window.confirm(`You entered ${tempC} °C, but this truck is set to ${setTemp} °C. Is ${tempC} °C right?`)) return;
     setBusy(true); setMessage(undefined);
     try {
       const result = await api.recordTemperature(truck, tempC);
@@ -69,10 +71,10 @@ export function TruckPage() {
           <>
             <Panel tone={warm ? "warn" : undefined}>
               <div className="muted">Cargo temperature</div>
-              <div className="row-tight" style={{ alignItems: "baseline" }}><span className={`door__clock${warm ? " text-warn" : ""}`}>{temperature(route.cargoTemp)}</span><span className="muted">should be {route.setTemp} °C</span></div>
+              <div className="row-tight" style={{ alignItems: "baseline" }}><span className={`door__clock${warm ? " text-warn" : ""}`}>{temperature(route.cargoTemp)}</span><span className="muted">set to {route.setTemp} °C, at most {route.maxTemp} °C for these goods</span></div>
               <div className={`strong ${warm ? "text-warn" : "text-ok"}`} style={{ marginTop: 6 }}>{warm ? "A little warm. Keep the doors shut until the next stop." : "Normal"}</div>
             </Panel>
-            <TemperatureEntry truck={truck} onSaved={() => void state.reload()} />
+            <TemperatureEntry truck={truck} setTemp={route.setTemp} onSaved={() => void state.reload()} />
             <Figures>
               <Figure label="Cooling unit" value={route.status === "Cooling failed" ? "Not working" : "Working"} tone={route.status === "Cooling failed" ? "warn" : undefined} />
               <Figure label="Doors open today" value={`${doors.reduce((a, d) => a + d.minutes, 0)} min`} />

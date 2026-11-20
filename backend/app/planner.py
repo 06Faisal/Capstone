@@ -5,11 +5,13 @@ dispatcher compares are worked out the same way (paper, Section III-D).
 """
 import datetime as dt
 import hashlib
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Optional, Sequence
 
+from pydantic import PrivateAttr
+
 from . import catalogue, config, geo, quality, vrp
-from .models import LatLng, Model, Order, OrderItem, StaleGoods, Truck, TruckType
+from .models import LatLng, Model, Order, OrderItem, Product, StaleGoods, Truck, TruckType
 from .store import Store
 
 
@@ -70,6 +72,7 @@ class StoredPlan(Model):
     unplanned: list[str]
     checks: list[str]
     stale: list[StaleGoods] = []
+    _saved: Optional[str] = PrivateAttr(default=None)  # the record as read from the database, so a save can tell if someone else changed it meanwhile
 
 
 # ---------------- Working out a route
@@ -97,6 +100,29 @@ class RouteResult:
 
     def cost(self) -> float:
         return self.km * config.COST_PER_KM + self.late_minutes * config.COST_PER_LATE_MINUTE + sum(s.loss_rs for s in self.stops)
+
+
+def set_point(truck_type: TruckType, items: Sequence[OrderItem]) -> float:
+    """What the truck is set to for this load: the middle of the temperatures every product on board accepts, within what
+    the truck can do. Goods that share a truck always overlap (catalogue.conflicts), so the range is never empty."""
+    lo, hi = config.TRUCK_RANGE[truck_type]
+    for it in items:
+        lo, hi = max(lo, it.storage_min_c), min(hi, it.storage_max_c)
+    return round((lo + hi) / 2, 1) if items and lo <= hi else config.SET_TEMP[truck_type]
+
+
+def route_set_point(route: "PlanRoute") -> float:
+    """The setting for the whole load, as loaded at the depot (or taken over by a spare truck)."""
+    return set_point(route.truck_type, [it for s in route.stops for it in s.items])
+
+
+def alarm_limit(truck_type: TruckType, items: Sequence[OrderItem]) -> float:
+    """Above this reading the goods on board are too warm: the warmest temperature they all accept, plus a small margin
+    (none for medicines, where any reading above their range is an excursion)."""
+    if not items:
+        return config.TRUCK_RANGE[truck_type][1] + config.ALARM_MARGIN_C
+    margin = 0.0 if any(it.category == "vaccines and medicines" for it in items) else config.ALARM_MARGIN_C
+    return min(it.storage_max_c for it in items) + margin
 
 
 def item_load(it: OrderItem) -> float:
@@ -189,9 +215,20 @@ class Schedule:
         return self.km * config.COST_PER_KM + self.late_minutes * config.COST_PER_LATE_MINUTE + self.loss_rs
 
 
-def schedule(route: PlanRoute, store: Store, ambient: Sequence[float], now: Optional[float] = None) -> Schedule:
-    """Work out a route. Used for the morning plan, the live view and every recovery option, so all figures match."""
-    set_c = config.SET_TEMP[route.truck_type]
+@dataclass
+class Progress:
+    """What has really happened on a route so far, so times shown follow the truck and not only the plan."""
+    loaded_at: Optional[float] = None  # when loading at the depot finished; None: not loaded yet
+    delivered: dict[str, float] = field(default_factory=dict)  # order id -> minute the delivery was confirmed
+
+
+def schedule(route: PlanRoute, store: Store, ambient: Sequence[float], now: Optional[float] = None, progress: Optional[Progress] = None) -> Schedule:
+    """Work out a route. Used for the morning plan, the live view and every recovery option, so all figures match.
+    With `progress`, delivered stops keep their real times and the rest is worked out from the last delivery
+    (or from the real loading time, or from now if the truck has not left yet)."""
+    if progress is not None and (progress.delivered or route.via is None):
+        return _schedule_from(route, store, ambient, now, progress)
+    set_c = route_set_point(route)
     cooling = Cooling(route.cooling_failed_minute, route.cooling_restored_minute, list(ambient)) if route.cooling_failed_minute is not None else None
     sim = dict(store=store, set_c=set_c, cooling=cooling, slowdown_from=route.slowdown_from, slowdown=route.slowdown, depart_minute=route.loaded_minute,
                readings=route.readings)
@@ -238,11 +275,53 @@ def schedule(route: PlanRoute, store: Store, ambient: Sequence[float], now: Opti
     return Schedule(etas, quals, km, late, loss, points)
 
 
-def expected_cost(route: PlanRoute, store: Store, ambient: Sequence[float]) -> float:
+def _schedule_from(route: PlanRoute, store: Store, ambient: Sequence[float], now: Optional[float], progress: Progress) -> Schedule:
+    done = {s.order_id: progress.delivered[s.order_id] for s in route.stops if s.order_id in progress.delivered}
+    left = [s for s in route.stops if s.order_id not in done]
+    if not done:  # not delivered anything yet: it leaves when loading finished, or (still at the depot) not before now
+        start = max(route.start_minute, progress.loaded_at if progress.loaded_at is not None else now if now is not None else route.start_minute)
+        return schedule(route.model_copy(update={"start_minute": start}), store, ambient, now)
+    # Driven so far: from the start to each delivered stop, in the order they were delivered.
+    order = sorted(((done[s.order_id], i, s) for i, s in enumerate(route.stops) if s.order_id in done), key=lambda x: (x[0], x[1]))
+    first = Waypoint(route.start_position, None, max(route.start_minute, progress.loaded_at or 0))
+    waypoints, km = [first], 0.0
+    if route.via:  # a spare truck drove out and took the cargo over before its first delivery
+        mins, km = travel(route.start_position, route.via, route.start_minute, store)
+        waypoints.append(Waypoint(route.via, route.start_minute + mins, route.start_minute + mins + config.TRANSFER_MINUTES))
+    points = [waypoints[-1].position, *[s.position for _, _, s in order]]
+    _, km_table = geo.free_flow(points, store)
+    km += sum(km_table[i][i + 1] for i in range(len(order)))
+    t_last, _, last = order[-1]
+    held_before = sum(1 for s in route.stops[: route.hold_after] if s.order_id not in done)
+    rest = schedule(route.model_copy(update={"stops": left, "start_position": last.position, "start_minute": t_last, "via": None, "hold_after": held_before}), store, ambient, now)
+
+    set_c = route_set_point(route)
+    cooling = Cooling(route.cooling_failed_minute, route.cooling_restored_minute, list(ambient)) if route.cooling_failed_minute is not None else None
+    etas: list[Optional[float]] = []
+    quals: list[list[float]] = []
+    late, loss = rest.late_minutes, rest.loss_rs
+    upcoming = iter(zip(rest.etas, rest.qualities))
+    for s in route.stops:
+        if s.order_id in done:
+            t = done[s.order_id]
+            qs = [_item_quality(it, q0, route.loaded_minute, t, cooling, set_c, route.readings) for it, q0 in zip(s.items, s.q0)]
+            late += max(0.0, round(t) - s.window_until)
+            loss += sum(item_value(it) if q < config.ACCEPT_QUALITY else item_value(it) * (q0 - q) / q0 for it, q, q0 in zip(s.items, qs, s.q0))
+            etas.append(t)
+            quals.append(qs)
+        else:
+            eta, qs = next(upcoming)
+            etas.append(eta)
+            quals.append(qs)
+    waypoints += [Waypoint(s.position, t, t) for t, _, s in order] + rest.waypoints[1:]
+    return Schedule(etas, quals, km + rest.km, late, loss, waypoints)
+
+
+def expected_cost(route: PlanRoute, store: Store, ambient: Sequence[float], progress: Optional[Progress] = None) -> float:
     """Cost of a route; a truck still waiting for a decision is assumed repaired after the usual time."""
     if route.hold_position is not None and route.hold_until is None and route.hold_after < len(route.stops):
         route = route.model_copy(update={"hold_until": (route.hold_from or route.start_minute) + config.EXPECTED_REPAIR_HOURS * 60})
-    return schedule(route, store, ambient).cost
+    return schedule(route, store, ambient, progress=progress).cost
 
 
 def is_late(eta: float, window_until: float) -> bool:
@@ -278,9 +357,10 @@ def _where(k: int, n: int) -> str:
     return "middle" if k <= n // 2 else "rear"
 
 
-def plan_key(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date) -> str:
-    """Changes whenever the orders, trucks or day change, so the plan is rebuilt only then."""
-    body = day.isoformat() + "#" + "|".join(o.model_dump_json() for o in orders) + "#" + "|".join(t.model_dump_json() for t in trucks)
+def plan_key(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, products: Sequence[Product] = ()) -> str:
+    """Changes whenever the orders, trucks, products added by the office or day change, so the plan is rebuilt only then."""
+    body = (day.isoformat() + "#" + "|".join(o.model_dump_json() for o in orders) + "#" + "|".join(t.model_dump_json() for t in trucks)
+            + "#" + "|".join(p.model_dump_json() for p in products))
     return hashlib.sha1(body.encode()).hexdigest()
 
 
@@ -288,10 +368,12 @@ def depot_position(store: Store) -> LatLng:
     return geo.locate(config.DEPOT_PLACE, store) or (13.0285, 77.5201)
 
 
-def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store: Store, products) -> StoredPlan:
+def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store: Store, products, earliest: float = 0) -> StoredPlan:
+    """Plans `orders` on `trucks`. The trucks leave the depot at the dispatch time, or at `earliest` if that is later
+    (a plan made during the day starts from now, not from the morning)."""
     depot = depot_position(store)
     ambient = geo.hourly_temperature(depot, day, store)
-    dispatch_min = minute_of(config.DISPATCH_TIME)
+    dispatch_min = max(minute_of(config.DISPATCH_TIME), round(earliest))
     dispatch = dt.datetime.combine(day, dt.time()) + dt.timedelta(minutes=dispatch_min)
     fleet = [t for t in trucks if t.available_today and not t.spare]
     unplanned: list[str] = []
@@ -311,7 +393,11 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
                 stale.append(StaleGoods(order_id=o.id, shop=o.shop, product=it.product, freshness=round(q0, 3), planned=o.deliver_anyway))
                 if not o.deliver_anyway:
                     continue
-            same_type = groups.setdefault(catalogue.truck_type_for(it.storage_min_c, it.storage_max_c), [])
+            kind = catalogue.truck_type_for(it.storage_min_c, it.storage_max_c)
+            if kind is None:
+                unplanned.append(f"{o.shop}: {catalogue.no_truck_reason(it.product, it.storage_min_c, it.storage_max_c)}.")
+                continue
+            same_type = groups.setdefault(kind, [])
             home = next((g for g in same_type if not any(catalogue.conflicts(it, x, products) for x in g)), None)
             if home is None:
                 same_type.append([it])

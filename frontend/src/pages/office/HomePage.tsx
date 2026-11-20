@@ -8,7 +8,7 @@ import { StaleNotice } from "@/components/StaleNotice";
 import { SignatureLink } from "@/components/SignaturePad";
 import { AsyncView, LinkButton, Notice } from "@/components/ui";
 import { itemsLine, riskText, rupees, temperature } from "@/lib/format";
-import { useAsync } from "@/lib/useAsync";
+import { useAsync, useRefresh } from "@/lib/useAsync";
 import "./HomePage.css";
 
 /** One line saying what today's travel times and temperatures are based on. */
@@ -36,6 +36,7 @@ export function HomePage() {
     const [plan, problems, orders, trucks] = await Promise.all([api.getPlan(), api.getProblems(), api.getOrders(), api.getTrucks()]);
     return { plan, problems, orders, trucks };
   });
+  useRefresh(state.reload, 30_000);
   const [view, setViewState] = useState<View>(savedView);
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage blocked: the choice lasts until reload */ } };
 

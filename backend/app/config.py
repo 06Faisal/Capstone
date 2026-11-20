@@ -62,9 +62,14 @@ ACCEPT_QUALITY = _float("ACCEPT_QUALITY", 0.70)  # below this a delivery is reje
 GOOD_QUALITY = _float("GOOD_QUALITY", 0.90)  # "Good" at or above this
 OK_QUALITY = _float("OK_QUALITY", 0.80)  # "OK" at or above this, otherwise "Watch"
 WARMING_TAU_HOURS = _float("WARMING_TAU_HOURS", 6)  # cargo warming after a cooling failure
-SET_TEMP = {"chilled": 3.0, "cool": 13.0, "frozen": -18.0}
-# A driver's reading above this raises a cooling problem for the dispatcher.
-SAFE_MAX_TEMP = {"chilled": 5.0, "cool": 16.0, "frozen": -15.0}
+# What each kind of refrigerated truck can be set to (°C). Like a real reefer, a truck is set for the goods it carries on
+# the trip: the middle of what every product on board accepts (planner.set_point). Goods only travel together when their
+# storage ranges overlap, so there is always such a setting.
+TRUCK_RANGE = {"chilled": (0.0, 8.0), "cool": (10.0, 15.0), "frozen": (-30.0, -15.0)}
+SET_TEMP = {"chilled": 4.0, "cool": 12.5, "frozen": -18.0}  # the setting when nothing is on board
+# A driver's reading above the warmest temperature the goods on board accept, plus this margin, raises a cooling problem
+# for the dispatcher (doors opening and the display's accuracy). Medicines get no margin: above their range is an excursion.
+ALARM_MARGIN_C = _float("ALARM_MARGIN_C", 1.0)
 GPS_FRESH_MINUTES = _float("GPS_FRESH_MINUTES", 5)  # a phone position older than this is ignored; the estimate is shown
 MAX_READINGS = 500  # temperature readings kept per truck per day
 

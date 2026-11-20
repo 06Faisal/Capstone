@@ -15,16 +15,16 @@ export function PlanPage() {
   const [busy, setBusy] = useState(false);
 
   async function rebuild() {
-    if (!window.confirm("Make a new plan? What happened so far is filed in the History, delivered orders are not planned again, and the remaining orders are planned from the dispatch time.")) return;
+    if (!window.confirm("Make a new plan? What happened so far is filed in the History and delivered goods are not planned again. Trucks already on the road keep their goods; the rest is planned from now.")) return;
     setBusy(true); setError("");
     try { await api.rebuildPlan(); } catch (e) { setError((e as Error).message); }
     setBusy(false);
     await state.reload();
   }
 
-  async function move(fromTruck: string, stopNumber: number, toTruck: string, toPosition: number) {
+  async function move(fromTruck: string, orderId: string, toTruck: string, toPosition: number) {
     setBusy(true); setError("");
-    try { await api.moveStop({ fromTruck, stopNumber, toTruck, toPosition }); } catch (e) { setError((e as Error).message); }
+    try { await api.moveStop({ fromTruck, orderId, toTruck, toPosition }); } catch (e) { setError((e as Error).message); }
     setBusy(false);
     await state.reload();
   }
@@ -82,9 +82,9 @@ export function PlanPage() {
                         <td className="nowrap">
                           {s.status === "done" ? <><span className="muted small">Delivered</span>{s.signed && <div><SignatureLink truckId={route.truckId} orderId={s.orderId} receivedBy={s.receivedBy} /></div>}</> : (
                             <div className="plan-edit">
-                              <Button variant="secondary" disabled={busy || s.number === 1} aria-label="Earlier" onClick={() => void move(route.truckId, s.number, route.truckId, s.number - 1)}>↑</Button>
-                              <Button variant="secondary" disabled={busy || s.number === route.stops.length} aria-label="Later" onClick={() => void move(route.truckId, s.number, route.truckId, s.number + 1)}>↓</Button>
-                              <select className="input" disabled={busy} value="" aria-label="Move to truck" onChange={(e) => e.target.value && void move(route.truckId, s.number, e.target.value, 1000)}>
+                              <Button variant="secondary" disabled={busy || s.number === 1} aria-label="Earlier" onClick={() => void move(route.truckId, s.orderId, route.truckId, s.number - 1)}>↑</Button>
+                              <Button variant="secondary" disabled={busy || s.number === route.stops.length} aria-label="Later" onClick={() => void move(route.truckId, s.orderId, route.truckId, s.number + 1)}>↓</Button>
+                              <select className="input" disabled={busy} value="" aria-label="Move to truck" onChange={(e) => e.target.value && void move(route.truckId, s.orderId, e.target.value, 1000)}>
                                 <option value="">Move to…</option>
                                 {plan.routes.filter((r) => r.truckId !== route.truckId).map((r) => <option key={r.truckId} value={r.truckId}>{r.truckId} ({r.truckType})</option>)}
                               </select>

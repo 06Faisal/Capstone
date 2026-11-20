@@ -10,7 +10,7 @@ from typing import Optional, Sequence
 from . import config
 from .models import CheckItem, CheckLine, CheckResult, KeepApart, OrderItem, Product, Traits, TruckType
 
-TRUCK_LABEL: dict[str, str] = {"chilled": "Chilled truck (about 3 °C)", "cool": "Cool truck (about 13 °C)", "frozen": "Frozen truck (−18 °C)"}
+TRUCK_LABEL: dict[str, str] = {"chilled": "Chilled truck (0 to 8 °C)", "cool": "Cool truck (10 to 15 °C)", "frozen": "Frozen truck (−15 °C or colder)"}
 
 
 def truck_phrase(truck_type: str) -> str:
@@ -52,13 +52,20 @@ def traits_of(item: CheckItem | OrderItem, products: Sequence[Product]) -> Trait
     return given or find(item.product, products) or DEFAULT_TRAITS.get(item.category, Traits())
 
 
-def truck_type_for(storage_min_c: float, storage_max_c: float) -> TruckType:
-    """Frozen: kept at −15 °C or colder. Cool: must stay at 10 °C or warmer. Otherwise chilled."""
-    if storage_max_c <= -15:
-        return "frozen"
-    if storage_min_c >= 10:
-        return "cool"
-    return "chilled"
+def truck_type_for(storage_min_c: float, storage_max_c: float) -> Optional[TruckType]:
+    """The kind of truck that can be set within the product's storage range (the one sharing most of it, if two can).
+    None when no truck can: the range falls between what the trucks can be set to (e.g. 8.5 to 9.5 °C)."""
+    best, overlap = None, -1.0
+    for kind, (lo, hi) in config.TRUCK_RANGE.items():
+        shared = min(hi, storage_max_c) - max(lo, storage_min_c)
+        if shared >= 0 and shared > overlap:
+            best, overlap = kind, shared
+    return best  # type: ignore[return-value]
+
+
+def no_truck_reason(product: str, storage_min_c: float, storage_max_c: float) -> str:
+    ranges = "; ".join(f"{TRUCK_LABEL[k].split(' (')[0].lower()} {TRUCK_LABEL[k].split(' (')[1].rstrip(')')}" for k in config.TRUCK_RANGE)
+    return f"no truck can keep {product} at {storage_min_c:g} to {storage_max_c:g} °C (trucks: {ranges})"
 
 
 def find(name: str, products: Sequence[Product]) -> Optional[Product]:
@@ -98,7 +105,9 @@ def check(items: Sequence[CheckItem], products: Sequence[Product]) -> CheckResul
             reasons = [r for r in conflicts(it, other, products) if not r.startswith("they need different")]
             if reasons:
                 apart.append(KeepApart(product=p.name, reason=reasons[0]))
-        lines.append(CheckLine(truck_type=truck_type_for(it.storage_min_c, it.storage_max_c) if valid else None, keep_apart=apart))
+        kind = truck_type_for(it.storage_min_c, it.storage_max_c) if valid else None
+        problem = no_truck_reason(it.product, it.storage_min_c, it.storage_max_c).capitalize() + "." if valid and kind is None else None
+        lines.append(CheckLine(truck_type=kind, keep_apart=apart, problem=problem))
     clashes = []
     for i in range(len(items)):
         for j in range(i + 1, len(items)):
