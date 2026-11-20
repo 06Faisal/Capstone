@@ -9,9 +9,9 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
 
-from . import auth, catalogue, config, live
-from .models import (Availability, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
-                     Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, TemperatureRecord, TemperatureResult, Truck, TruckId, Unit)
+from . import ai, auth, catalogue, config, live
+from .models import (Availability, GpsFix, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
+                     Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service
 from .store import Store
 
@@ -21,7 +21,7 @@ Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern=r"^[
 FIELD_NAMES = {"capacity": "How many crates it holds", "id": "Truck name", "driver": "Driver's name", "shop": "Deliver to", "drop": "Drop location",
                "pickup": "Pick-up location", "quantity": "Quantity", "halfLifeHours": "Freshness halves after", "storageMinC": "Keep at least",
                "storageMaxC": "Keep at most", "deliverFrom": "Deliver from", "deliverUntil": "Deliver until", "packedOn": "Packed on", "product": "Product name",
-               "name": "Product name", "receivedBy": "Received by", "tempC": "Temperature", "note": "Note", "password": "Password", "items": "Products"}
+               "name": "Product name", "receivedBy": "Received by", "tempC": "Temperature", "lat": "Latitude", "lng": "Longitude", "note": "Note", "password": "Password", "items": "Products"}
 
 
 def _plain(errors: list[dict]) -> str:
@@ -109,6 +109,14 @@ def create_app(store: Store | None = None) -> FastAPI:
     def add_product(p: Product) -> Product:
         return svc.add_product(p)
 
+    @app.post("/products/traits", tags=["reference"])
+    def traits(q: TraitsQuestion) -> TraitsSuggestion:
+        """Suggested properties of a product typed in for the first time (Gemini when set up, otherwise the usual ones for its kind)."""
+        known = catalogue.find(q.name, svc.products())
+        if known:
+            return TraitsSuggestion(**{f: getattr(known, f) for f in ai.FIELDS}, source="list")
+        return ai.suggest(q.name, q.category, svc.store)
+
     @app.post("/check", tags=["reference"])
     def check(items: Annotated[list[CheckItem], Field(max_length=config.MAX_ITEMS_PER_ORDER)]) -> CheckResult:
         """Which truck each line needs, what it must be kept apart from, and clashes inside one delivery."""
@@ -170,6 +178,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     def summary() -> DaySummary:
         return svc.summary()
 
+    @app.get("/signatures/{truck_id}/{order_id}", tags=["office"])
+    def signature(truck_id: TruckId, order_id: Key) -> Signature:
+        """The receiver's signature for one delivery."""
+        return svc.signature(truck_id, order_id)
+
     # ---- driver
     @app.get("/driver/{truck_id}/route", tags=["driver"])
     def driver_route(truck_id: TruckId) -> Route:
@@ -186,6 +199,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/driver/{truck_id}/deliveries", tags=["driver"], status_code=204)
     def delivery(truck_id: TruckId, body: DeliveryRecord) -> None:
         svc.record_delivery(truck_id, body)
+
+    @app.post("/driver/{truck_id}/position", tags=["driver"], status_code=204)
+    def position(truck_id: TruckId, body: GpsFix) -> None:
+        """The phone's GPS position, sent by the driver app about every 30 seconds while it is open."""
+        svc.record_position(truck_id, body)
 
     @app.post("/driver/{truck_id}/temperature", tags=["driver"])
     def temperature(truck_id: TruckId, body: TemperatureRecord) -> TemperatureResult:

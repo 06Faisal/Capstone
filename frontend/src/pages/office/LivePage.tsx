@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { MapView } from "@/components/MapView";
 import { NoPlan } from "@/components/NoPlan";
+import { SignatureLink } from "@/components/SignaturePad";
 import { AsyncView, Button, LinkButton, PageHeader, Panel, RiskTag, StopNo, Tag } from "@/components/ui";
 import { doneStops, isWarm, itemsLine, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
@@ -31,17 +32,18 @@ export function LivePage() {
             <div className="stack">
               <Panel title="Trucks" flush>
                 <table className="table table--select">
-                  <thead><tr><th>Truck</th><th>Done</th><th>Cargo</th><th>Status</th></tr></thead>
+                  <thead><tr><th>Truck</th><th>Done</th><th>Cargo</th><th>Position</th><th>Status</th></tr></thead>
                   <tbody>
                     {plan.routes.map((r) => (
                       <tr key={r.truckId} aria-selected={r.truckId === selected.truckId} onClick={() => setSelectedId(r.truckId)}>
                         <td>
-                          <button type="button" className="row-tight strong" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }} onClick={() => setSelectedId(r.truckId)}>
+                          <button type="button" className="row-tight strong nowrap" style={{ background: "none", border: 0, padding: 0, cursor: "pointer" }} onClick={() => setSelectedId(r.truckId)}>
                             <span className="dot" style={{ background: r.color }} />{r.truckId}
                           </button>
                         </td>
                         <td className="nowrap">{doneStops(r).length} of {r.stops.length}</td>
                         <td className={`nowrap${isWarm(r) ? " text-warn strong" : ""}`}>{temperature(r.cargoTemp)}</td>
+                        <td className="nowrap small">{r.gps?.fresh ? <span title={`Accurate to about ${r.gps.accuracyM} m`}>GPS {r.gps.time}</span> : <span className="muted" title={r.gps ? `Last GPS at ${r.gps.time}` : "The driver app has not sent a position"}>Estimated</span>}</td>
                         <td><Tag tone={r.status === "On time" ? "ok" : "warn"}>{r.status}</Tag></td>
                       </tr>
                     ))}
@@ -57,7 +59,7 @@ export function LivePage() {
                         <td style={{ width: 40 }}><StopNo n={s.number} done={s.status === "done"} /></td>
                         <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}. {itemsLine(s.items)}</div><RiskTag risky={s.risky} /></td>
                         <td className="right small nowrap">
-                          {s.status === "done" ? <><div>Done {s.deliveredAt}</div><div className="muted">doors {s.doorMinutes} min</div></> : s.status === "waiting" ? <Tag tone="warn">Waiting</Tag> : <>About {s.eta}{s.late && <div><Tag tone="warn">Late</Tag></div>}</>}
+                          {s.status === "done" ? <><div>Done {s.deliveredAt}</div><div className="muted">doors {s.doorMinutes} min</div>{s.signed && <SignatureLink truckId={selected.truckId} orderId={s.orderId} receivedBy={s.receivedBy} />}</> : s.status === "waiting" ? <Tag tone="warn">Waiting</Tag> : <>About {s.eta}{s.late && <div><Tag tone="warn">Late</Tag></div>}</>}
                         </td>
                       </tr>
                     ))}

@@ -119,3 +119,28 @@ Google charges for this after a free monthly allowance (5,000 lookups a month at
 ### Why assignment and routing are solved together
 
 `experiments/compare_planners.py` compares this with assigning trucks first using OR-Tools CP-SAT and then ordering each truck's stops. On the test day and 10 random Bengaluru days, solving together was cheaper in 10 of 11 cases and 14% cheaper overall, so the app uses it. Run it with `python experiments/compare_planners.py` (offline, about a minute).
+
+## Two sites: office and driver
+
+The office app and the driver app are separate sites built from the same code:
+
+- **Office:** this project (`vercel.json`), for example https://coldchain-console.vercel.app
+- **Driver:** a second Vercel project with Root Directory `driver-site`, for example https://coldchain-driver.vercel.app
+
+The driver site forwards everything under `/api` to the office site, so both use one database and always show the same day.
+Set `DRIVER_APP_URL` on the office project to the driver site's address so the backend accepts changes made from there.
+Both sites use the same password.
+
+## Driver phone features
+
+- **Live position:** while the driver app is open it sends the phone's GPS position about every 30 seconds. The office's
+  Live map shows it ("GPS 08:41"); without a recent position it shows the estimated position from the plan.
+  Phones pause web pages in the background, so keep the app on screen while driving.
+- **Signature:** the receiver signs on the phone before a delivery is confirmed. The office opens it from the Overview or the Live map.
+
+## Product properties and AI
+
+Which products may share a truck follows from each product's properties: strong smell, picks up smells, gives off or is
+spoiled by ripening gas, raw meat or fish, eaten without cooking, medicine. When a new product is typed in, Google Gemini
+suggests its properties (set `GEMINI_API_KEY`, from Google AI Studio). The office checks and can change them before saving.
+Without a key, the usual properties of the product's kind are suggested.

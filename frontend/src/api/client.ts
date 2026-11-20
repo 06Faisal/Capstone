@@ -1,4 +1,4 @@
-import type { CheckItem, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, TemperatureResult, Truck } from "./types";
+import type { Category, CheckItem, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Signature, TemperatureResult, TraitsSuggestion, Truck } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`. */
 export interface Api {
@@ -11,6 +11,8 @@ export interface Api {
   getProducts(): Promise<Product[]>;
   /** Saves a product typed in an order, so it is found next time. */
   addProduct(product: NewProduct): Promise<Product>;
+  /** Suggested properties of a product typed in for the first time (Gemini when set up). */
+  suggestTraits(name: string, category: Category): Promise<TraitsSuggestion>;
   /** Which truck each line needs, what it is kept apart from, and clashes inside the delivery. */
   check(items: CheckItem[]): Promise<CheckResult>;
   getOrders(): Promise<Order[]>;
@@ -28,11 +30,15 @@ export interface Api {
   getProblems(): Promise<Problem[]>;
   chooseOption(problemId: string, optionId: string): Promise<Problem>;
   getSummary(): Promise<DaySummary>;
+  /** The receiver's signature for one delivery. */
+  getSignature(truckId: string, orderId: string): Promise<Signature>;
   getDriverRoute(truckId: string): Promise<Route>;
   getDoorEvents(truckId: string): Promise<DoorEvent[]>;
   recordLoading(truckId: string, doorSeconds: number, stopsLoaded: number): Promise<void>;
   recordDelivery(record: DeliveryRecord): Promise<void>;
   reportProblem(truckId: string, kind: ProblemKind, note: string): Promise<Problem>;
+  /** The phone's GPS position, about every 30 seconds. */
+  sendPosition(truckId: string, lat: number, lng: number, accuracyM: number): Promise<void>;
   /** A temperature read off the truck display. Too warm raises a cooling problem for the office. */
   recordTemperature(truckId: string, tempC: number): Promise<TemperatureResult>;
 }

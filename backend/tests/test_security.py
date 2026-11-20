@@ -179,3 +179,11 @@ def test_live_traffic_is_used_kept_and_capped(tmp_path, monkeypatch):
     assert geo.refresh_live_traffic([a, b], store) and calls == [4]  # already known today: not asked, not charged again
     assert geo.refresh_live_traffic([a, b, c], store) and sum(calls) == 4 + 3 + 2  # only the pairs with the new place
     assert geo.refresh_live_traffic([a, b, c, (12.8, 77.4)], store) and sum(calls) == 9  # allowance used up: nothing more is asked
+
+
+def test_the_driver_site_may_change_data(locked, monkeypatch):
+    locked.post("/auth/login", json={"password": "correct horse battery"})
+    driver = {"Origin": "https://coldchain-driver.vercel.app"}
+    assert locked.post("/trucks", json=TRUCK, headers=driver).status_code == 403  # not trusted until it is named
+    monkeypatch.setattr(config, "DRIVER_APP_URL", "https://coldchain-driver.vercel.app")
+    assert locked.post("/trucks", json=TRUCK, headers=driver).status_code == 201

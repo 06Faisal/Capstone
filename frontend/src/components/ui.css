@@ -1,7 +1,7 @@
 /* Styles for the shared building blocks in ui.tsx */
 
 /* ---------- Buttons ---------- */
-.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); height: 40px; padding: 0 16px; border-radius: 999px; border: 1px solid transparent; font-weight: 500; font-size: 14px; line-height: 1; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background-color 100ms, border-color 100ms; }
+.btn { display: inline-flex; align-items: center; justify-content: center; gap: var(--s2); min-height: var(--ctl-h); padding: 0 var(--ctl-pad); border-radius: 999px; border: 1px solid transparent; font-weight: 500; font-size: 1em; line-height: 1.15; text-decoration: none; white-space: nowrap; cursor: pointer; transition: background-color 100ms, border-color 100ms; }
 .btn--primary { background: var(--strong); color: var(--on-strong); }
 .btn--primary:hover:not(:disabled) { background: var(--strong-hover); }
 .btn--secondary { background: var(--surface); color: var(--text); border-color: var(--border-strong); }
@@ -10,10 +10,10 @@
 .btn--danger:hover:not(:disabled) { background: var(--danger-bg); }
 .btn--ghost { background: transparent; color: var(--text-muted); padding: 0 8px; }
 .btn--ghost:hover:not(:disabled) { background: var(--sunken); color: var(--text); }
-.btn--small { height: 32px; padding: 0 12px; font-size: 13px; }
+.btn--small { min-height: var(--ctl-h-sm); padding: 0 calc(var(--ctl-pad) * 0.75); font-size: 0.93em; }
 .btn--accent { background: var(--accent); color: var(--on-accent); font-weight: 600; }
 .btn--accent:hover:not(:disabled) { filter: brightness(1.08); }
-.btn--large { height: 52px; padding: 0 20px; font-size: 16px; font-weight: 600; }
+.btn--large { min-height: var(--ctl-h-lg); padding: 0 calc(var(--ctl-pad) * 1.2); font-size: 1.12em; font-weight: 600; }
 .btn--block { display: flex; width: 100%; }
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -53,12 +53,12 @@
 .field { display: block; }
 .field__label { display: block; font-weight: 500; font-size: 13px; margin-bottom: 5px; }
 .field__hint { display: block; font-size: 12.5px; color: var(--text-muted); margin-top: 4px; }
-.input { width: 100%; height: 40px; padding: 0 12px; border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
+.input { width: 100%; min-height: var(--ctl-h); padding: 0 12px; font-size: max(16px, 1em); border: 1px solid var(--border-strong); border-radius: var(--radius-sm); background: var(--surface); }
 textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .input::placeholder { color: var(--text-faint); }
 .input:hover { border-color: var(--text-faint); }
 .input:focus-visible { outline: 2px solid var(--focus); outline-offset: 0; border-color: transparent; }
-.input--large { height: 46px; font-size: 16px; }
+.input--large { min-height: var(--ctl-h-lg); font-size: 1.12em; }
 .check { display: flex; align-items: flex-start; gap: var(--s2); cursor: pointer; }
 .check input { width: 16px; height: 16px; margin: 2px 0 0; accent-color: var(--strong); flex-shrink: 0; }
 .fieldset { border: 1px solid var(--border); border-radius: var(--radius); padding: var(--s3); display: flex; flex-direction: column; gap: var(--s3); }
@@ -84,13 +84,13 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 
 /* ---------- Tabs ---------- */
 .tabs { display: flex; gap: 4px; overflow-x: auto; padding: var(--s3) var(--s4); }
-.tabs button { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: var(--sunken); color: var(--text-muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
+.tabs button { min-height: var(--ctl-h-sm); padding: 0 14px; border: 0; border-radius: 999px; background: var(--sunken); color: var(--text-muted); font-weight: 500; cursor: pointer; white-space: nowrap; }
 .tabs button:hover { color: var(--text); }
 .tabs button[aria-pressed="true"] { background: var(--strong); color: var(--on-strong); font-weight: 600; }
 
 /* ---------- Segmented switch (pills in a rounded box) ---------- */
 .seg { display: inline-flex; padding: 4px; border-radius: 999px; background: var(--surface); box-shadow: var(--shadow); }
-.seg button { height: 34px; padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font-weight: 500; font-size: 13px; cursor: pointer; white-space: nowrap; }
+.seg button { min-height: var(--ctl-h-sm); padding: 0 14px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font-weight: 500; font-size: 13px; cursor: pointer; white-space: nowrap; }
 .seg button:hover { color: var(--text); }
 .seg button[aria-pressed="true"] { background: var(--strong); color: var(--on-strong); font-weight: 600; }
 
@@ -107,11 +107,11 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 
 /* ---------- Quantity stepper (driver) ---------- */
 .stepper { display: flex; align-items: center; gap: var(--s2); }
-.stepper__btn { width: 46px; height: 46px; border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--surface); font-size: 22px; cursor: pointer; }
+.stepper__btn { width: var(--ctl-h-lg); height: var(--ctl-h-lg); border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--surface); font-size: 22px; cursor: pointer; }
 .stepper__btn:active { background: var(--sunken); }
 .stepper__value { min-width: 76px; text-align: center; font-variant-numeric: tabular-nums; }
 .stepper__value b { font-size: 20px; font-weight: 600; }
-.toggle { flex: 1 1 0; height: 46px; padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--surface); font-weight: 500; cursor: pointer; }
+.toggle { flex: 1 1 0; min-height: var(--ctl-h-lg); padding: 0 10px; border-radius: var(--radius); border: 1px solid var(--border-strong); background: var(--surface); font-weight: 500; cursor: pointer; }
 .toggle[aria-pressed="true"] { background: var(--ok-bg); border-color: var(--ok-border); color: var(--ok); font-weight: 600; }
 
 /* ---------- Door timer (driver) ---------- */
@@ -145,3 +145,15 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .compare tr:last-child .is-picked { box-shadow: inset 2px 0 0 var(--strong), inset -2px 0 0 var(--strong), inset 0 -2px 0 var(--strong); }
 .table th:first-child, .table td:first-child { padding-left: var(--s4); }
 .table th:last-child, .table td:last-child { padding-right: var(--s4); }
+
+/* ---------- Product properties (order form) ---------- */
+.traits { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px 12px; }
+
+/* ---------- Signatures ---------- */
+.sigpad { position: relative; display: flex; flex-direction: column; gap: 6px; }
+.sigpad__canvas { width: 100%; height: clamp(150px, 28vh, 240px); border-radius: var(--radius); border: 1px dashed var(--border-strong); background: #fff; touch-action: none; cursor: crosshair; }
+.sigpad__hint { position: absolute; left: 50%; top: calc(clamp(150px, 28vh, 240px) / 2); transform: translate(-50%, -50%); color: #9ca3af; font-size: 15px; pointer-events: none; }
+.sig-link { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
+.sig-dialog { text-align: left; border: 0; border-radius: var(--radius-lg); padding: var(--s5); width: min(92vw, 460px); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
+.sig-dialog::backdrop { background: rgba(6, 10, 19, 0.55); }
+.sig-dialog__img { display: block; width: 100%; margin: var(--s3) 0 var(--s4); border-radius: var(--radius); border: 1px solid var(--border); background: #fff; }

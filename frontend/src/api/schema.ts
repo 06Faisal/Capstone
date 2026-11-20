@@ -107,6 +107,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/products/traits": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Traits
+         * @description Suggested properties of a product typed in for the first time (Gemini when set up, otherwise the usual ones for its kind).
+         */
+        post: operations["traits_products_traits_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/check": {
         parameters: {
             query?: never;
@@ -306,6 +326,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/signatures/{truck_id}/{order_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Signature
+         * @description The receiver's signature for one delivery.
+         */
+        get: operations["signature_signatures__truck_id___order_id__get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/driver/{truck_id}/route": {
         parameters: {
             query?: never;
@@ -374,6 +414,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/driver/{truck_id}/position": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Position
+         * @description The phone's GPS position, sent by the driver app about every 30 seconds while it is open.
+         */
+        post: operations["position_driver__truck_id__position_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/driver/{truck_id}/temperature": {
         parameters: {
             query?: never;
@@ -436,6 +496,7 @@ export interface components {
             storageMinC: number;
             /** Storagemaxc */
             storageMaxC: number;
+            traits?: components["schemas"]["Traits"] | null;
         };
         /** CheckLine */
         CheckLine: {
@@ -524,6 +585,8 @@ export interface components {
              * @default false
              */
             damaged?: boolean;
+            /** Signature */
+            signature: string;
         };
         /** DoorEvent */
         DoorEvent: {
@@ -553,6 +616,40 @@ export interface components {
              * @enum {string}
              */
             freshness: "Good" | "OK" | "Watch";
+        };
+        /**
+         * Gps
+         * @description The last position the driver's phone sent.
+         */
+        Gps: {
+            /** Time */
+            time: string;
+            /** Minute */
+            minute: number;
+            /** Position */
+            position: [
+                number,
+                number
+            ];
+            /** Accuracym */
+            accuracyM: number;
+            /** Fresh */
+            fresh: boolean;
+        };
+        /**
+         * GpsFix
+         * @description Where the driver's phone is, from its GPS.
+         */
+        GpsFix: {
+            /** Lat */
+            lat: number;
+            /** Lng */
+            lng: number;
+            /**
+             * Accuracym
+             * @default 0
+             */
+            accuracyM?: number;
         };
         /** HTTPValidationError */
         HTTPValidationError: {
@@ -822,24 +919,16 @@ export interface components {
         };
         /** Product */
         "Product-Input": {
-            /** Name */
-            name: string;
             /**
-             * Category
-             * @enum {string}
+             * Strongodour
+             * @default false
              */
-            category: "dairy" | "fish and seafood" | "meat and poultry" | "eggs" | "fruit (chill-safe)" | "fruit (keep cool, not cold)" | "vegetables and greens" | "frozen food" | "vaccines and medicines" | "other";
-            /** Storageminc */
-            storageMinC: number;
-            /** Storagemaxc */
-            storageMaxC: number;
-            /** Halflifehours */
-            halfLifeHours: number;
+            strongOdour?: boolean;
             /**
-             * Defaultunit
-             * @enum {string}
+             * Absorbsodour
+             * @default false
              */
-            defaultUnit: "kg" | "litres" | "crates" | "boxes" | "packets" | "trays" | "pieces" | "vials" | "doses";
+            absorbsOdour?: boolean;
             /**
              * Ethyleneproducer
              * @default false
@@ -850,9 +939,21 @@ export interface components {
              * @default false
              */
             ethyleneSensitive?: boolean;
-        };
-        /** Product */
-        "Product-Output": {
+            /**
+             * Rawmeatorfish
+             * @default false
+             */
+            rawMeatOrFish?: boolean;
+            /**
+             * Readytoeat
+             * @default false
+             */
+            readyToEat?: boolean;
+            /**
+             * Medicine
+             * @default false
+             */
+            medicine?: boolean;
             /** Name */
             name: string;
             /**
@@ -872,6 +973,25 @@ export interface components {
              */
             defaultUnit: "kg" | "litres" | "crates" | "boxes" | "packets" | "trays" | "pieces" | "vials" | "doses";
             /**
+             * Traitssource
+             * @default entered
+             * @enum {string}
+             */
+            traitsSource?: "list" | "ai" | "default" | "entered";
+        };
+        /** Product */
+        "Product-Output": {
+            /**
+             * Strongodour
+             * @default false
+             */
+            strongOdour: boolean;
+            /**
+             * Absorbsodour
+             * @default false
+             */
+            absorbsOdour: boolean;
+            /**
              * Ethyleneproducer
              * @default false
              */
@@ -881,6 +1001,45 @@ export interface components {
              * @default false
              */
             ethyleneSensitive: boolean;
+            /**
+             * Rawmeatorfish
+             * @default false
+             */
+            rawMeatOrFish: boolean;
+            /**
+             * Readytoeat
+             * @default false
+             */
+            readyToEat: boolean;
+            /**
+             * Medicine
+             * @default false
+             */
+            medicine: boolean;
+            /** Name */
+            name: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "dairy" | "fish and seafood" | "meat and poultry" | "eggs" | "fruit (chill-safe)" | "fruit (keep cool, not cold)" | "vegetables and greens" | "frozen food" | "vaccines and medicines" | "other";
+            /** Storageminc */
+            storageMinC: number;
+            /** Storagemaxc */
+            storageMaxC: number;
+            /** Halflifehours */
+            halfLifeHours: number;
+            /**
+             * Defaultunit
+             * @enum {string}
+             */
+            defaultUnit: "kg" | "litres" | "crates" | "boxes" | "packets" | "trays" | "pieces" | "vials" | "doses";
+            /**
+             * Traitssource
+             * @default entered
+             * @enum {string}
+             */
+            traitsSource: "list" | "ai" | "default" | "entered";
         };
         /**
          * Reading
@@ -937,6 +1096,7 @@ export interface components {
                 number,
                 number
             ];
+            gps: components["schemas"]["Gps"] | null;
             /** Stops */
             stops: components["schemas"]["Stop"][];
             /** Readings */
@@ -948,6 +1108,17 @@ export interface components {
             signedIn: boolean;
             /** Required */
             required: boolean;
+        };
+        /** Signature */
+        Signature: {
+            /** Shop */
+            shop: string;
+            /** Receivedby */
+            receivedBy: string;
+            /** Time */
+            time: string;
+            /** Image */
+            image: string;
         };
         /**
          * StaleGoods
@@ -1004,6 +1175,13 @@ export interface components {
             deliveredAt: string | null;
             /** Doorminutes */
             doorMinutes: number | null;
+            /** Receivedby */
+            receivedBy: string | null;
+            /**
+             * Signed
+             * @default false
+             */
+            signed: boolean;
             /** Late */
             late: boolean;
             /** Risk */
@@ -1044,6 +1222,100 @@ export interface components {
             /** Toowarm */
             tooWarm: boolean;
             problem: components["schemas"]["Problem"] | null;
+        };
+        /**
+         * Traits
+         * @description What a product does to others and what harms it. The keep-apart rules follow from these (catalogue.conflicts).
+         */
+        Traits: {
+            /**
+             * Strongodour
+             * @default false
+             */
+            strongOdour?: boolean;
+            /**
+             * Absorbsodour
+             * @default false
+             */
+            absorbsOdour?: boolean;
+            /**
+             * Ethyleneproducer
+             * @default false
+             */
+            ethyleneProducer?: boolean;
+            /**
+             * Ethylenesensitive
+             * @default false
+             */
+            ethyleneSensitive?: boolean;
+            /**
+             * Rawmeatorfish
+             * @default false
+             */
+            rawMeatOrFish?: boolean;
+            /**
+             * Readytoeat
+             * @default false
+             */
+            readyToEat?: boolean;
+            /**
+             * Medicine
+             * @default false
+             */
+            medicine?: boolean;
+        };
+        /** TraitsQuestion */
+        TraitsQuestion: {
+            /** Name */
+            name: string;
+            /**
+             * Category
+             * @enum {string}
+             */
+            category: "dairy" | "fish and seafood" | "meat and poultry" | "eggs" | "fruit (chill-safe)" | "fruit (keep cool, not cold)" | "vegetables and greens" | "frozen food" | "vaccines and medicines" | "other";
+        };
+        /** TraitsSuggestion */
+        TraitsSuggestion: {
+            /**
+             * Strongodour
+             * @default false
+             */
+            strongOdour: boolean;
+            /**
+             * Absorbsodour
+             * @default false
+             */
+            absorbsOdour: boolean;
+            /**
+             * Ethyleneproducer
+             * @default false
+             */
+            ethyleneProducer: boolean;
+            /**
+             * Ethylenesensitive
+             * @default false
+             */
+            ethyleneSensitive: boolean;
+            /**
+             * Rawmeatorfish
+             * @default false
+             */
+            rawMeatOrFish: boolean;
+            /**
+             * Readytoeat
+             * @default false
+             */
+            readyToEat: boolean;
+            /**
+             * Medicine
+             * @default false
+             */
+            medicine: boolean;
+            /**
+             * Source
+             * @enum {string}
+             */
+            source: "list" | "ai" | "default" | "entered";
         };
         /** Truck */
         Truck: {
@@ -1251,6 +1523,39 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Product-Output"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    traits_products_traits_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TraitsQuestion"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TraitsSuggestion"];
                 };
             };
             /** @description Validation Error */
@@ -1644,6 +1949,38 @@ export interface operations {
             };
         };
     };
+    signature_signatures__truck_id___order_id__get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+                order_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Signature"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     driver_route_driver__truck_id__route_get: {
         parameters: {
             query?: never;
@@ -1751,6 +2088,39 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DeliveryRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    position_driver__truck_id__position_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["GpsFix"];
             };
         };
         responses: {

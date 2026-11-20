@@ -91,7 +91,7 @@ def _same_site(request: Request) -> bool:
     origin = request.headers.get("origin")
     if not origin:  # not sent by a browser page (a script or test); the cookie rules already cover browsers
         return True
-    if origin in config.CORS_ORIGINS:
+    if origin in config.CORS_ORIGINS or (config.DRIVER_APP_URL and origin == config.DRIVER_APP_URL):
         return True
     host = request.headers.get("x-forwarded-host") or request.headers.get("host", "")
     return urlsplit(origin).netloc == host

@@ -39,8 +39,11 @@ def test_conflicts():
     fish, curd = item("Rohu fish", "fish and seafood", 0, 2), item("Curd (dahi)", "dairy", 2, 4)
     apple, spinach = item("Shimla apples", "fruit (chill-safe)", 0, 4), item("Spinach (palak)", "vegetables and greens", 0, 4)
     mango = item("Alphonso mango", "fruit (keep cool, not cold)", 12, 14)
-    assert "fish smell passes into dairy" in catalogue.conflicts(fish, curd, products)
-    assert "gas from ripening fruit spoils leafy produce" in catalogue.conflicts(apple, spinach, products)
+    assert catalogue.SMELL in catalogue.conflicts(fish, curd, products)
+    assert catalogue.GAS in catalogue.conflicts(apple, spinach, products)
+    assert catalogue.RAW in catalogue.conflicts(fish, apple, products)
+    frozen_chicken, ice_cream = item("Frozen chicken", "frozen food", -25, -18), item("Ice cream", "frozen food", -25, -18)
+    assert catalogue.conflicts(frozen_chicken, ice_cream, products) == []  # both frozen solid and sealed
     assert any(r.startswith("they need different temperatures") for r in catalogue.conflicts(mango, curd, products))
     assert catalogue.conflicts(curd, item("Toned milk (packet)", "dairy", 2, 4), products) == []
 
@@ -74,3 +77,24 @@ def test_records_saved_with_shelf_life_still_load():
     from app.models import Product
     p = Product.model_validate_json('{"name": "Milk", "category": "dairy", "storageMinC": 2, "storageMaxC": 4, "shelfLifeHours": 72, "defaultUnit": "litres"}')
     assert p.half_life_hours == 140  # 72 h to 70% freshness = 140 h to 50%
+
+
+def test_new_products_get_suggested_traits(tmp_path, monkeypatch):
+    from app import ai, config
+    from app.store import Store
+    store = Store(str(tmp_path / "t.db"), url="")
+    assert ai.suggest("Durian", "fruit (chill-safe)", store).source == "default"  # no key: the usual traits of its kind
+    calls = []
+
+    class Answer:
+        status_code = 200
+        def json(self):
+            return {"candidates": [{"content": {"parts": [{"text": '{"strong_odour": true, "absorbs_odour": false, "ethylene_producer": true, '
+                                                                     '"ethylene_sensitive": false, "raw_meat_or_fish": false, "ready_to_eat": true, "medicine": false}'}]}}]}
+    monkeypatch.setattr(config, "GEMINI_API_KEY", "test-key")
+    monkeypatch.setattr(config, "USE_ONLINE_SERVICES", True)
+    monkeypatch.setattr(ai.httpx, "post", lambda *a, **k: calls.append(k) or Answer())
+    first = ai.suggest("Durian", "fruit (chill-safe)", store)
+    assert first.source == "ai" and first.strong_odour and first.ethylene_producer
+    assert ai.suggest("durian ", "fruit (chill-safe)", store).strong_odour and len(calls) == 1  # remembered, asked once
+    assert calls[0]["headers"]["x-goog-api-key"] == "test-key"

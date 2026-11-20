@@ -33,6 +33,9 @@ export type DaySummary = S["DaySummary"];
 export type DeliveryRecord = S["DeliveryRecord"];
 export type Reading = S["Reading"];
 export type StaleGoods = S["StaleGoods"];
+export type Signature = S["Signature"];
+export type Traits = Required<S["Traits"]>;
+export type TraitsSuggestion = S["TraitsSuggestion"];
 export type TemperatureResult = S["TemperatureResult"];
 
 export type Meta = S["Meta"];

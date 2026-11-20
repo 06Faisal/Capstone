@@ -340,7 +340,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     separate = []
     for a in range(len(nodes)):
         for b in range(a + 1, len(nodes)):
-            if any(catalogue.conflicts(x, y, products) for x in nodes[a][2] for y in nodes[b][2]):
+            if nodes[a][1] == nodes[b][1] and any(catalogue.conflicts(x, y, products) for x in nodes[a][2] for y in nodes[b][2]):
                 separate.append((a + 1, b + 1))
     inp = vrp.VrpInput(km=km, minutes=[[m * plan_factor for m in row] for row in minutes], service=[0.0] + [config.SERVICE_MINUTES] * len(nodes),
                        windows=[(0, 24 * 60)] + [(minute_of(o.deliver_from), minute_of(o.deliver_until)) for o, _, _ in nodes], load=loads,

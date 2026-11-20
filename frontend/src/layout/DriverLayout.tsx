@@ -3,6 +3,8 @@ import { NavLink } from "react-router-dom";
 import { Icon, type IconName } from "@/components/Icon";
 import { Tag } from "@/components/ui";
 import { temperature } from "@/lib/format";
+import { useGps } from "@/lib/gps";
+import { useMyTruck } from "@/lib/myTruck";
 import "./DriverLayout.css";
 
 const TABS: { to: string; label: string; icon: IconName }[] = [
@@ -24,14 +26,22 @@ interface Props {
 }
 
 /** The frame around every driver screen: top bar, content, pinned action, bottom tabs. */
+const GPS_TEXT = { starting: "GPS starting", on: "GPS on", denied: "GPS blocked", unavailable: "No GPS" } as const;
+
 export function DriverScreen({ title, subtitle, cargo, action, flush, children }: Props) {
+  const truck = useMyTruck();
+  const gps = useGps(truck);
   return (
     <div className="driver-stage">
       <div className="driver">
         <header className="driver__top">
           <div className="grow"><div className="driver__title">{title}</div>{subtitle && <div className="muted small">{subtitle}</div>}</div>
-          {cargo && <Tag tone={cargo.warm ? "warn" : "ok"}>Cargo {temperature(cargo.temp)}</Tag>}
+          <div className="driver__chips">
+            {cargo && <Tag tone={cargo.warm ? "warn" : "ok"}>Cargo {temperature(cargo.temp)}</Tag>}
+            {truck && <Tag tone={gps === "on" ? "ok" : gps === "starting" ? undefined : "warn"}>{GPS_TEXT[gps]}</Tag>}
+          </div>
         </header>
+        {truck && gps === "denied" && <div className="driver__gps-off">Location is blocked, so the office cannot see where you are. Allow location for this site in the browser settings.</div>}
         <div className={`driver__body${flush ? " driver__body--flush" : ""}`}>{children}</div>
         {action && <div className="driver__action">{action}</div>}
         <nav className="driver__tabs" aria-label="Driver app">

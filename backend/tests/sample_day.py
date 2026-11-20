@@ -5,6 +5,9 @@ from app.models import DeliveredLine, DeliveryRecord, LoadingRecord, NewOrder, N
 from app.planner import minute_of
 from app.service import Service
 
+# A 1×1 PNG, standing in for a receiver's signature.
+SIGNATURE = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR42mNkYPhfDwAChwGA60e6kgAAAABJRU5ErkJggg=="
+
 TRUCKS = [("C-01", "chilled", 300, "Ravi"), ("C-02", "chilled", 300, "Imran"), ("C-03", "chilled", 300, "Suresh"), ("C-04", "chilled", 300, "Joseph"),
           ("K-01", "cool", 200, "Anil"), ("F-01", "frozen", 250, "Manju")]
 SPARE = ("C-05", "chilled", 300, "Venkat (on call)")
@@ -65,7 +68,7 @@ def seed(svc: Service) -> None:
             if s.eta + config.SERVICE_MINUTES <= limit:
                 svc.record_delivery(r.truck_id, DeliveryRecord(truck_id=r.truck_id, stop_number=n, door_seconds=300 + 37 * ((n + k) % 4),
                                                                delivered=[DeliveredLine(name=it.product, delivered=it.quantity, expected=it.quantity, unit=it.unit) for it in s.items],
-                                                               received_by=s.shop), at=s.eta + 5)
+                                                               received_by=s.shop, signature=SIGNATURE), at=s.eta + 5)
     if broken and now > breakdown_at:
         svc.report_problem(broken.truck_id, "breakdown", at=breakdown_at)
 
