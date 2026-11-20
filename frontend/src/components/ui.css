@@ -34,6 +34,16 @@
 .table tr[aria-selected="true"] td { background: var(--sunken); }
 .table tr[aria-selected="true"] td { font-weight: 600; }
 .table-wrap { overflow-x: auto; }
+
+/* ---------- Pages under a table ---------- */
+.panel, .history-day { scroll-margin-top: 110px; }  /* clear of the fixed navigation bar */
+.pager { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: var(--s3); padding: 10px var(--s4); border-top: 1px solid var(--border); }
+.pager__pages { display: flex; align-items: center; gap: 4px; }
+.pager__page { min-width: var(--ctl-h-sm); height: var(--ctl-h-sm); padding: 0 6px; border: 0; border-radius: 999px; background: transparent; color: var(--text-muted); font: inherit; font-weight: 500; font-variant-numeric: tabular-nums; cursor: pointer; }
+.pager__page:hover { background: var(--sunken); color: var(--text); }
+.pager__page[aria-current="page"] { background: var(--strong); color: var(--on-strong); font-weight: 600; }
+.pager__gap { padding: 0 4px; color: var(--text-faint); }
+@media (max-width: 560px) { .pager__page:not([aria-current="page"]), .pager__gap { display: none; } }
 .empty { padding: var(--s6) var(--s4); color: var(--text-muted); text-align: center; }
 
 /* ---------- Status tags ---------- */
@@ -164,7 +174,6 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .history-search { display: block; max-width: 520px; }
 .history-day > summary { padding: 10px var(--s5); cursor: pointer; color: var(--text-muted); font-size: 13px; border-bottom: 1px solid var(--border); }
 .history-day:not([open]) > summary { border-bottom: 0; }
-.history-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); padding: var(--s4) var(--s5); border-top: 1px solid var(--border); }
 .toggle--compact { flex: 0 0 auto; min-width: 84px; min-height: 40px; padding: 0 14px; }
 .plan-edit { display: flex; gap: 6px; align-items: center; }
 .plan-edit .btn { min-height: 32px; padding: 0 10px; }

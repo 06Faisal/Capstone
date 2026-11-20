@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from . import catalogue, config, geo, live, planner, replan
 from .live import Delivered
 from .models import (Choice, DeliveredLine, StopMove, Gps, GpsFix, Model, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
-                     HistoryDay, HistoryDelivery, HistoryProblem, OrderView, Signature, SummaryEvent, TemperatureResult, Truck, TruckLine)
+                     HistoryDay, HistoryDelivery, HistoryProblem, MissedDelivery, OrderView, Signature, SummaryEvent, TemperatureResult, Truck, TruckLine)
 from .planner import PlanRoute, StoredPlan, hhmm
 from .store import Store
 
@@ -377,12 +377,14 @@ class Service:
     def _day_record(self, plan: StoredPlan, hid: str, label: str, keep_signatures: bool) -> HistoryDay:
         delivered = self.delivered()
         done = {(d.truck_id, d.order_id): d for d in delivered}
-        rows, missing = [], []
+        rows, missing, missed = [], [], []
         for r in plan.routes:
             for s in r.stops:
                 d = done.get((r.truck_id, s.order_id))
                 if not d:
                     missing.append(f"{s.shop} ({', '.join(it.product for it in s.items)})")
+                    missed.append(MissedDelivery(order_id=s.order_id, shop=s.shop, address=s.address, truck_id=r.truck_id, driver=r.driver,
+                                                 window=f"{hhmm(s.window_from)} to {hhmm(s.window_until)}", products=[it.product for it in s.items]))
                     continue
                 rec = d.record
                 lines = [DeliveredLine.model_validate(x) for x in rec.get("delivered", [])]
@@ -399,7 +401,7 @@ class Service:
         ambient, now = self.ambient(plan), live.now_minute()
         km = sum(planner.schedule(r, self.store, ambient, now, self._progress(r, delivered)).km for r in plan.routes)
         cost = sum(planner.expected_cost(r, self.store, ambient, self._progress(r, delivered)) for r in plan.routes)
-        return HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing,
+        return HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing, missed=missed,
                           problems=sorted(problems, key=lambda x: x.time), km=round(km, 1), cost=round(cost))
 
     def history(self) -> list[HistoryDay]:

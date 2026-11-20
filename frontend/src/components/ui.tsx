@@ -122,6 +122,43 @@ export function QuantityStepper({ value, max, allLabel, onChange }: { value: num
   );
 }
 
+/** Page numbers to show: all of them when few, otherwise the first, the last and those around the current one. */
+function pageList(page: number, pages: number): (number | "gap")[] {
+  if (pages <= 7) return Array.from({ length: pages }, (_, i) => i + 1);
+  const near = [1, page - 1, page, page + 1, pages].filter((p) => p >= 1 && p <= pages);
+  const out: (number | "gap")[] = [];
+  for (const p of [...new Set(near)].sort((a, b) => a - b)) {
+    const last = out[out.length - 1];
+    if (typeof last === "number" && p - last > 1) out.push(p - last === 2 ? last + 1 : "gap");
+    out.push(p);
+  }
+  return out;
+}
+
+/** "11–20 of 38" with Previous, page numbers and Next, under a table. Not shown when everything fits on one page. */
+export function Pager({ page, pages, total, size, onPage, noun = "rows" }: { page: number; pages: number; total: number; size: number; onPage: (p: number) => void; noun?: string }) {
+  if (pages <= 1) return null;
+  const from = (page - 1) * size + 1, to = Math.min(total, page * size);
+  // A new page starts at the top of its table, even when the button pressed was at the bottom of a long one.
+  const go = (p: number, from: HTMLElement) => {
+    onPage(p);
+    const table = from.closest(".panel, details") as HTMLElement | null;
+    if (table && table.getBoundingClientRect().top < 0) table.scrollIntoView({ block: "start", behavior: "smooth" });
+  };
+  return (
+    <nav className="pager" aria-label={`Pages of ${noun}`}>
+      <span className="muted small num">{from}–{to} of {total} {noun}</span>
+      <div className="pager__pages">
+        <Button variant="secondary" small disabled={page === 1} onClick={(e) => go(page - 1, e.currentTarget)}>Previous</Button>
+        {pageList(page, pages).map((p, i) => p === "gap"
+          ? <span key={`gap-${i}`} className="pager__gap" aria-hidden="true">…</span>
+          : <button key={p} type="button" className="pager__page" aria-current={p === page ? "page" : undefined} aria-label={`Page ${p}`} onClick={(e) => go(p, e.currentTarget)}>{p}</button>)}
+        <Button variant="secondary" small disabled={page === pages} onClick={(e) => go(page + 1, e.currentTarget)}>Next</Button>
+      </div>
+    </nav>
+  );
+}
+
 /** Shows a loading line or the error until data is there, then renders the screen. */
 export function AsyncView<T>({ state, children }: { state: { data: T | null; loading: boolean; error: string | null; reload: () => unknown }; children: (data: T) => ReactNode }) {
   if (state.error && !state.data) {

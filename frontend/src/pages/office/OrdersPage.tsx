@@ -1,10 +1,11 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, Order, OrderItem, Product, Traits, Unit } from "@/api/types";
-import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Panel, Select, Tag, TextInput } from "@/components/ui";
+import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, Order, OrderItem, OrderView, Product, Traits, Unit } from "@/api/types";
+import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Pager, Panel, Select, Tag, TextInput } from "@/components/ui";
 import { ordersFromCsv } from "@/lib/csvOrders";
 import { localDate, halfLifeText } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
+import { usePage } from "@/lib/usePage";
 
 const DEPOT = "depot";
 const findProduct = (name: string, products: Product[]) => products.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
@@ -175,6 +176,46 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
   );
 }
 
+const ORDERS_PER_PAGE = 12;
+
+/** Today's orders, a page at a time, newest first. */
+function OrderList({ orders, editingId, onEdit, onRemove }: { orders: OrderView[]; editingId?: string; onEdit: (o: OrderView) => void; onRemove: (o: OrderView) => void }) {
+  const { rows, pager } = usePage(orders, ORDERS_PER_PAGE);
+  return (
+    <Panel title="Orders for today" actions={<span className="muted small">{orders.length} {orders.length === 1 ? "order" : "orders"}</span>} flush>
+      {orders.length === 0 ? <p className="empty">No orders yet. Add the first one with the form, or upload a list.</p> : (
+        <>
+          <div className="table-wrap">
+            <table className="table">
+              <thead><tr><th>Deliver to</th><th>Products</th><th>Window</th><th /></tr></thead>
+              <tbody>
+                {rows.map((o) => (
+                  <tr key={o.id} aria-selected={editingId === o.id}>
+                    <td>
+                      <div className="strong">{o.shop}</div><div className="muted small">{o.drop}</div>
+                      {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
+                      {o.deliverAnyway && <Tag tone="warn">Deliver anyway</Tag>}
+                      {!o.deliveredAt && o.truckIds.length > 0 && <div className="muted small">On {o.truckIds.join(" and ")}</div>}
+                    </td>
+                    <td>{o.items.map((it) => (
+                      <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, freshness halves after {halfLifeText(it.halfLifeHours)}</div></div>
+                    ))}</td>
+                    <td className="nowrap">{o.deliverFrom} to {o.deliverUntil}</td>
+                    <td className="right nowrap">{o.deliveredAt
+                      ? <Tag tone="ok">Delivered {o.deliveredAt}</Tag>
+                      : <><Button variant="secondary" small onClick={() => onEdit(o)}>Edit</Button> <Button variant="ghost" small onClick={() => onRemove(o)}>Remove</Button></>}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+          <Pager {...pager} noun="orders" />
+        </>
+      )}
+    </Panel>
+  );
+}
+
 export function OrdersPage() {
   const state = useAsync(async () => { const [orders, products, meta] = await Promise.all([api.getOrders(), api.getProducts(), api.getMeta()]); return { orders, products, meta }; });
   const [form, setForm] = useState(emptyForm);
@@ -299,34 +340,7 @@ export function OrdersPage() {
                 <Button type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add order"}</Button>
               </form>
             </Panel>
-            <Panel title="Orders for today" actions={<span className="muted small">{orders.length} {orders.length === 1 ? "order" : "orders"}</span>} flush>
-              {orders.length === 0 ? <p className="empty">No orders yet. Add the first one with the form, or upload a list.</p> : (
-                <div className="table-wrap">
-                  <table className="table">
-                    <thead><tr><th>Deliver to</th><th>Products</th><th>Window</th><th /></tr></thead>
-                    <tbody>
-                      {orders.map((o) => (
-                        <tr key={o.id} aria-selected={editing?.id === o.id}>
-                          <td>
-                            <div className="strong">{o.shop}</div><div className="muted small">{o.drop}</div>
-                            {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
-                            {o.deliverAnyway && <Tag tone="warn">Deliver anyway</Tag>}
-                            {!o.deliveredAt && o.truckIds.length > 0 && <div className="muted small">On {o.truckIds.join(" and ")}</div>}
-                          </td>
-                          <td>{o.items.map((it) => (
-                            <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, freshness halves after {halfLifeText(it.halfLifeHours)}</div></div>
-                          ))}</td>
-                          <td className="nowrap">{o.deliverFrom} to {o.deliverUntil}</td>
-                          <td className="right nowrap">{o.deliveredAt
-                            ? <Tag tone="ok">Delivered {o.deliveredAt}</Tag>
-                            : <><Button variant="secondary" small onClick={() => startEdit(o, meta.depotName)}>Edit</Button> <Button variant="ghost" small onClick={() => void remove(o.id, o.shop)}>Remove</Button></>}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                </div>
-              )}
-            </Panel>
+            <OrderList orders={orders} editingId={editing?.id} onEdit={(o) => startEdit(o, meta.depotName)} onRemove={(o) => void remove(o.id, o.shop)} />
           </div>
         </>
       );
