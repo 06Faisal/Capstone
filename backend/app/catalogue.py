@@ -1,10 +1,14 @@
-"""Products, which truck each needs, and what may travel together. Rules are data (data/rules.json)."""
+"""Products, which truck each needs, and what may travel together.
+
+There is no fixed list of product pairs. Each product has a few properties (models.Traits) and the rules
+below follow from them, so they cover any number of products, including ones added later.
+"""
 import json
 from functools import lru_cache
 from typing import Optional, Sequence
 
 from . import config
-from .models import CheckItem, CheckLine, CheckResult, KeepApart, OrderItem, Product, TruckType
+from .models import CheckItem, CheckLine, CheckResult, KeepApart, OrderItem, Product, Traits, TruckType
 
 TRUCK_LABEL: dict[str, str] = {"chilled": "Chilled truck (about 3 °C)", "cool": "Cool truck (about 13 °C)", "frozen": "Frozen truck (−18 °C)"}
 
@@ -21,9 +25,31 @@ def default_products() -> list[Product]:
     return [Product.model_validate(p) for p in raw["products"]]
 
 
-@lru_cache
-def _keep_apart() -> list[dict]:
-    return json.loads((config.DATA_DIR / "rules.json").read_text(encoding="utf-8"))["keepApart"]
+# Only used when a product is not in the product list and no AI suggestion is available: the usual properties of its kind.
+DEFAULT_TRAITS: dict[str, Traits] = {
+    "dairy": Traits(absorbs_odour=True, ready_to_eat=True),
+    "fish and seafood": Traits(strong_odour=True, raw_meat_or_fish=True),
+    "meat and poultry": Traits(raw_meat_or_fish=True),
+    "eggs": Traits(absorbs_odour=True),
+    "fruit (chill-safe)": Traits(ready_to_eat=True),
+    "fruit (keep cool, not cold)": Traits(ethylene_producer=True, ready_to_eat=True),
+    "vegetables and greens": Traits(ethylene_sensitive=True),
+    "frozen food": Traits(),
+    "vaccines and medicines": Traits(medicine=True),
+    "other": Traits(),
+}
+
+# Why two products must be kept apart, worked out from their properties. Each reason is phrased generally,
+# so the plan's list of checks stays short however many products there are.
+SMELL = "strong smells pass into food that absorbs them"
+GAS = "gas from ripening fruit spoils produce that is sensitive to it"
+RAW = "raw meat or fish must not travel with ready-to-eat food"
+MEDICINE = "medicines travel separately from food"
+
+
+def traits_of(item: CheckItem | OrderItem, products: Sequence[Product]) -> Traits:
+    given = getattr(item, "traits", None)
+    return given or find(item.product, products) or DEFAULT_TRAITS.get(item.category, Traits())
 
 
 def truck_type_for(storage_min_c: float, storage_max_c: float) -> TruckType:
@@ -45,12 +71,17 @@ def conflicts(a: CheckItem | OrderItem, b: CheckItem | OrderItem, products: Sequ
     reasons = []
     if max(a.storage_min_c, b.storage_min_c) > min(a.storage_max_c, b.storage_max_c):
         reasons.append(f"they need different temperatures ({a.storage_min_c:g} to {a.storage_max_c:g} °C and {b.storage_min_c:g} to {b.storage_max_c:g} °C)")
-    for r in _keep_apart():
-        if {a.category, b.category} == {r["a"], r["b"]}:
-            reasons.append(r["reason"])
-    pa, pb = find(a.product, products), find(b.product, products)
-    if pa and pb and ((pa.ethylene_producer and pb.ethylene_sensitive) or (pb.ethylene_producer and pa.ethylene_sensitive)):
-        reasons.append("gas from ripening fruit spoils leafy produce")
+    ta, tb = traits_of(a, products), traits_of(b, products)
+    either = lambda f, g: (f(ta) and g(tb)) or (f(tb) and g(ta))  # noqa: E731
+    both_frozen = a.storage_max_c <= -15 and b.storage_max_c <= -15  # frozen solid and sealed: no smell or drip passes
+    if not both_frozen and either(lambda t: t.strong_odour, lambda t: t.absorbs_odour):
+        reasons.append(SMELL)
+    if either(lambda t: t.ethylene_producer, lambda t: t.ethylene_sensitive):
+        reasons.append(GAS)
+    if not both_frozen and either(lambda t: t.raw_meat_or_fish, lambda t: t.ready_to_eat):
+        reasons.append(RAW)
+    if ta.medicine != tb.medicine:
+        reasons.append(MEDICINE)
     return reasons
 
 

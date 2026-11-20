@@ -6,12 +6,17 @@ from typing import Optional
 
 from . import catalogue, config, geo, live, planner, replan
 from .live import Delivered
-from .models import (Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
-                     SummaryEvent, TemperatureResult, Truck, TruckLine)
+from .models import (Choice, Gps, GpsFix, Model, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
+                     Signature, SummaryEvent, TemperatureResult, Truck, TruckLine)
 from .planner import StoredPlan, hhmm
 from .store import Store
 
-DAY_COLLECTIONS = ("plan", "problems", "options", "deliveries", "loading", "events")
+DAY_COLLECTIONS = ("plan", "problems", "options", "deliveries", "loading", "events", "signatures", "positions")
+
+
+class TruckGps(Model):
+    truck_id: str
+    fix: Gps
 
 
 class NotFound(Exception):
@@ -133,7 +138,8 @@ class Service:
 
     def plan(self) -> Plan:
         plan = self.stored_plan()
-        view = live.view_plan(plan, self.store, self.ambient(plan), self.delivered(), live.now_minute(), f"{config.DEPOT_NAME}, {config.CITY}")
+        gps = {g.truck_id: g.fix for g in self.store.all("positions", TruckGps)}
+        view = live.view_plan(plan, self.store, self.ambient(plan), self.delivered(), live.now_minute(), f"{config.DEPOT_NAME}, {config.CITY}", gps)
         view.outdated = not self._is_current(plan)
         return view
 
@@ -147,7 +153,15 @@ class Service:
         plan = self.stored_plan()
         route = self._route(plan, truck_id)
         done = {d.order_id: d for d in self.delivered() if d.truck_id == route.truck_id}
-        return live.view_route(route, self.store, self.ambient(plan), done, live.now_minute())
+        gps = self.store.get("positions", route.truck_id, TruckGps)
+        return live.view_route(route, self.store, self.ambient(plan), done, live.now_minute(), gps.fix if gps else None)
+
+    def record_position(self, truck_id: str, fix: GpsFix, at: Optional[float] = None) -> None:
+        """The driver's phone reports where it is. Kept for today; the office map shows it while it is fresh."""
+        route = self._route(self.stored_plan(), truck_id)
+        minute = at if at is not None else live.now_minute()
+        gps = Gps(time=hhmm(minute), minute=minute, position=(round(fix.lat, 6), round(fix.lng, 6)), accuracy_m=round(fix.accuracy_m), fresh=True)
+        self.store.put("positions", route.truck_id, TruckGps(truck_id=route.truck_id, fix=gps))
 
     # ---------------- Driver records
     def door_events(self, truck_id: str) -> list[DoorEvent]:
@@ -173,8 +187,12 @@ class Service:
             raise NotFound(f"Truck {truck_id} has no stop {rec.stop_number}")
         stop = route.stops[rec.stop_number - 1]
         when = hhmm(at if at is not None else live.now_minute())
-        self.store.put("deliveries", f"{route.truck_id}:{stop.order_id}", Delivered(truck_id=route.truck_id, order_id=stop.order_id, time=when,
-                                                                                     door_minutes=max(1, round(rec.door_seconds / 60)), record=rec.model_dump(by_alias=True)))
+        key = f"{route.truck_id}:{stop.order_id}"
+        # The signature image is kept on its own, so the screens that list deliveries every few seconds stay light.
+        self.store.put("signatures", key, Signature(shop=f"{stop.shop}, {stop.area}", received_by=rec.received_by, time=when, image=rec.signature))
+        record = {**rec.model_dump(by_alias=True, exclude={"signature"}), "signed": True}
+        self.store.put("deliveries", key, Delivered(truck_id=route.truck_id, order_id=stop.order_id, time=when,
+                                                    door_minutes=max(1, round(rec.door_seconds / 60)), record=record))
         short = [f"{l.name}: {l.delivered:g} of {l.expected:g} {l.unit}" for l in rec.delivered if l.delivered < l.expected]
         if short or rec.damaged:
             detail = "; ".join(short + (["goods reported damaged"] if rec.damaged else []))
@@ -196,6 +214,12 @@ class Service:
         note = f"Truck reads {temp_c:g} °C; it should stay at or below {limit:g} °C."
         return TemperatureResult(too_warm=True, problem=self.report_problem(route.truck_id, "cooling", note, at=minute))
 
+    def signature(self, truck_id: str, order_id: str) -> Signature:
+        sig = self.store.get("signatures", f"{truck_id}:{order_id}", Signature)
+        if not sig:
+            raise NotFound("No signature for this delivery")
+        return sig
+
     # ---------------- Problems
     def problems(self) -> list[Problem]:
         self.stored_plan()
@@ -215,16 +239,21 @@ class Service:
             summary += f" Driver's note: {note}"
         spares = replan.free_spares(plan, self.trucks(), route.truck_type)
         color = config.ROUTE_COLORS[len(plan.routes) % len(config.ROUTE_COLORS)]
-        options, stored = replan.evaluate(plan, sit, replan.candidates(kind, sit, spares, plan.depot, color, self.store, ambient), self.store, ambient)
+        if sit.left:
+            options, stored = replan.evaluate(plan, sit, replan.candidates(kind, sit, spares, plan.depot, color, self.store, ambient), self.store, ambient)
+        else:  # everything is delivered: nothing to re-plan, the report is only recorded for the office
+            options, stored = [], []
+            summary += " All deliveries were already made, so there is nothing to re-plan."
         problem = Problem(id=uuid.uuid4().hex[:8], truck_id=route.truck_id, kind=kind, title=title, summary=summary, raised_at=hhmm(minute), options=options)
-        if kind == "breakdown" and not spares:
+        if kind == "breakdown" and not spares and sit.left:
             problem.summary += " No spare truck of this type is free."
         self.store.put("problems", problem.id, problem)
         for o, s in zip(options, stored):
             self.store.put("options", f"{problem.id}:{o.id}", s)
         if not options:  # nothing to decide; it goes straight into the day's record
             self.add_event(problem.raised_at, title, summary)
-        self._mark_on_route(plan, route, kind, sit)
+        if sit.left:
+            self._mark_on_route(plan, route, kind, sit)
         return problem
 
     def _mark_on_route(self, plan: StoredPlan, route, kind: ProblemKind, sit) -> None:

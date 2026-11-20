@@ -1,5 +1,6 @@
 """The whole day through the API, as the two apps use it."""
 from app import planner
+from tests.sample_day import SIGNATURE
 
 
 def test_reference_data(client):
@@ -27,7 +28,7 @@ def test_demo_plan_respects_the_rules(client):
     for r in plan["routes"]:
         load = 0.0
         for s in r["stops"]:
-            seen.append((s["orderId"], r["truckType"]))
+            seen.append((s["orderId"], r["truckType"], tuple(sorted(x["name"] for x in s["items"]))))
             for it in orders[s["orderId"]]["items"]:
                 if it["product"] in {x["name"] for x in s["items"]}:
                     assert planner.catalogue.truck_type_for(it["storageMinC"], it["storageMaxC"]) == r["truckType"]
@@ -35,7 +36,7 @@ def test_demo_plan_respects_the_rules(client):
         assert load <= trucks[r["truckId"]]["capacity"]
         cats = {orders[s["orderId"]]["items"][0]["category"] for s in r["stops"]}
         assert not ({"fish and seafood", "dairy"} <= cats)
-    assert len(seen) == len(set(seen)) == 26  # every delivery exactly once
+    assert len(seen) == len(set(seen)) and len({x[0] for x in seen}) == 26  # every delivery, each part exactly once
 
 
 def test_breakdown_options_and_choice(client):
@@ -70,9 +71,15 @@ def test_driver_day(client):
     assert client.post("/driver/C-02/loading", json={"doorSeconds": 900, "stopsLoaded": len(route["stops"])}).status_code == 204
     record = {"truckId": "C-02", "stopNumber": nxt["number"], "doorSeconds": 400, "receivedBy": "Shop owner", "damaged": False,
               "delivered": [{"name": i["name"], "delivered": i["quantity"] - 1, "expected": i["quantity"], "unit": i["unit"]} for i in nxt["items"]]}
-    assert client.post("/driver/C-02/deliveries", json=record).status_code == 204
+    assert client.post("/driver/C-02/deliveries", json=record).status_code == 422  # the receiver must sign
+    assert client.post("/driver/C-02/deliveries", json={**record, "signature": "data:image/svg+xml;base64,PHN2Zz4="}).status_code == 422
+    assert client.post("/driver/C-02/deliveries", json={**record, "signature": SIGNATURE}).status_code == 204
     after = client.get("/driver/C-02/route").json()
-    assert next(s for s in after["stops"] if s["number"] == nxt["number"])["status"] == "done"
+    done = next(s for s in after["stops"] if s["number"] == nxt["number"])
+    assert done["status"] == "done" and done["signed"] and done["receivedBy"] == "Shop owner"
+    sig = client.get(f"/signatures/C-02/{done['orderId']}").json()
+    assert sig["image"] == SIGNATURE and sig["receivedBy"] == "Shop owner"
+    assert "signature" not in str(client.get("/plan").json()).lower() or SIGNATURE not in str(client.get("/plan").json())
     doors = client.get("/driver/C-02/doors").json()
     assert doors[0]["minutes"] == 15 and any(d["minutes"] == 7 for d in doors)
     assert any("received less" in e["title"] for e in client.get("/summary").json()["events"])
@@ -219,3 +226,23 @@ def test_stale_goods_are_held_back_until_the_office_says_deliver_anyway(empty):
     empty.put(f"/orders/{order['id']}", json={**body, "deliverAnyway": True})
     plan = empty.get("/plan").json()
     assert plan["stale"][0]["planned"] and plan["routes"][0]["stops"][0]["shop"] == "Old"
+
+
+def test_report_after_every_delivery_is_only_recorded(client):
+    route = client.get("/driver/K-01/route").json()
+    assert all(s["status"] == "done" for s in route["stops"])  # K-01 delivered its only stop in the sample morning
+    problem = client.post("/driver/K-01/problems", json={"kind": "breakdown", "note": ""}).json()
+    assert problem["options"] == [] and "nothing to re-plan" in problem["summary"]
+    assert client.get("/driver/K-01/route").json()["status"] != "Broken down"
+    assert any(e["title"] == problem["title"] for e in client.get("/summary").json()["events"])
+
+
+def test_phone_gps_moves_the_truck_on_the_map(client):
+    before = client.get("/plan").json()
+    c01 = next(r for r in before["routes"] if r["truckId"] == "C-01")
+    assert c01["gps"] is None
+    assert client.post("/driver/C-01/position", json={"lat": 12.9352, "lng": 77.6245, "accuracyM": 12}).status_code == 204
+    after = next(r for r in client.get("/plan").json()["routes"] if r["truckId"] == "C-01")
+    assert after["position"] == [12.9352, 77.6245] and after["gps"]["fresh"] and after["gps"]["time"] == "08:42"
+    assert client.post("/driver/C-01/position", json={"lat": 120, "lng": 77}).status_code == 422
+    assert client.post("/driver/NOPE/position", json={"lat": 12, "lng": 77}).status_code == 404

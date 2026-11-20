@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
-import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, Order, OrderItem, Product, Unit } from "@/api/types";
+import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, Order, OrderItem, Product, Traits, Unit } from "@/api/types";
 import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Panel, Select, Tag, TextInput } from "@/components/ui";
 import { ordersFromCsv } from "@/lib/csvOrders";
 import { localDate, halfLifeText } from "@/lib/format";
@@ -15,15 +15,20 @@ type ItemDraft = {
   life: string; lifeUnit: "days" | "hours"; minC: string; maxC: string;
   /** True once the user changed a value the product list had filled in. */
   edited: boolean;
+  /** For a product not in the list yet: its properties, suggested (by Gemini or from its kind) and then checked by the user. */
+  traits: Traits | null; traitsFrom: "ai" | "default" | "entered" | "";
 };
-const emptyItem = (): ItemDraft => ({ product: "", category: "", quantity: "", unit: "kg", life: "", lifeUnit: "days", minC: "", maxC: "", edited: false });
+const NO_TRAITS: Traits = { strongOdour: false, absorbsOdour: false, ethyleneProducer: false, ethyleneSensitive: false, rawMeatOrFish: false, readyToEat: false, medicine: false };
+const TRAIT_LABELS: [keyof Traits, string][] = [["strongOdour", "Gives off a strong smell"], ["absorbsOdour", "Picks up smells"], ["ethyleneProducer", "Gives off ripening gas"],
+  ["ethyleneSensitive", "Spoiled by ripening gas"], ["rawMeatOrFish", "Raw meat or fish"], ["readyToEat", "Eaten without cooking"], ["medicine", "Medicine or vaccine"]];
+const emptyItem = (): ItemDraft => ({ product: "", category: "", quantity: "", unit: "kg", life: "", lifeUnit: "days", minC: "", maxC: "", edited: false, traits: null, traitsFrom: "" });
 const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()] });
 
 /** An order already added, put back into the form so it can be changed. */
 function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm> {
   const items = o.items.map((it): ItemDraft => {
     const life = it.halfLifeHours % 24 === 0 ? { life: String(it.halfLifeHours / 24), lifeUnit: "days" as const } : { life: String(it.halfLifeHours), lifeUnit: "hours" as const };
-    return { product: it.product, category: it.category, quantity: String(it.quantity), unit: it.unit, ...life, minC: String(it.storageMinC), maxC: String(it.storageMaxC), edited: it.source === "entered" };
+    return { product: it.product, category: it.category, quantity: String(it.quantity), unit: it.unit, ...life, minC: String(it.storageMinC), maxC: String(it.storageMaxC), edited: it.source === "entered", traits: null, traitsFrom: "" };
   });
   const atDepot = o.pickup === depotName || depotName.toLowerCase().startsWith(o.pickup.trim().toLowerCase());
   return { pickupChoice: atDepot ? DEPOT : "other", pickupAddress: atDepot ? "" : o.pickup, shop: o.shop, drop: o.drop, from: o.deliverFrom, until: o.deliverUntil,
@@ -41,7 +46,7 @@ function freshnessAtDispatch(packedOn: string, halfLifeHours: number): number {
 /** Fills a line from the product list. */
 function fromList(p: Product, typed: string): ItemDraft {
   const life = p.halfLifeHours % 24 === 0 ? { life: String(p.halfLifeHours / 24), lifeUnit: "days" as const } : { life: String(p.halfLifeHours), lifeUnit: "hours" as const };
-  return { product: typed, category: p.category, quantity: "", unit: p.defaultUnit, ...life, minC: String(p.storageMinC), maxC: String(p.storageMaxC), edited: false };
+  return { product: typed, category: p.category, quantity: "", unit: p.defaultUnit, ...life, minC: String(p.storageMinC), maxC: String(p.storageMaxC), edited: false, traits: null, traitsFrom: "" };
 }
 
 const num = (v: string) => (v.trim() === "" ? NaN : Number(v));
@@ -69,7 +74,7 @@ function toOrderItem(it: ItemDraft, products: Product[]): OrderItem | string {
 /** The lines the backend can check: those with a kind and both temperatures filled in. */
 const checkable = (items: ItemDraft[]): (CheckItem | null)[] =>
   items.map((it) => (it.category && !Number.isNaN(num(it.minC)) && !Number.isNaN(num(it.maxC))
-    ? { product: it.product.trim() || "this product", category: it.category, storageMinC: num(it.minC), storageMaxC: num(it.maxC) } : null));
+    ? { product: it.product.trim() || "this product", category: it.category, storageMinC: num(it.minC), storageMaxC: num(it.maxC), traits: it.traits } : null));
 
 /** Asks the backend which truck each line needs and what clashes, shortly after the user stops typing. */
 function useCheck(items: ItemDraft[]) {
@@ -97,6 +102,20 @@ interface LineProps { it: ItemDraft; index: number; count: number; products: Pro
 function ProductLine({ it, index, count, products, meta, check, onChange, onRemove }: LineProps) {
   const known = it.product.trim() ? findProduct(it.product, products) : undefined;
   const edit = (patch: Partial<ItemDraft>) => onChange({ ...it, ...patch, edited: true });
+  // A new product: ask once for its properties when its name and kind are known, unless the user already set them.
+  const askKey = !known && it.product.trim() && it.category && it.traitsFrom !== "entered" ? `${it.product.trim().toLowerCase()}|${it.category}` : "";
+  const [asked, setAsked] = useState("");
+  useEffect(() => {
+    if (!askKey || askKey === asked) return;
+    const timer = setTimeout(() => {
+      setAsked(askKey);
+      void api.suggestTraits(it.product.trim(), it.category as Category).then((s) => {
+        const { source, ...traits } = s;
+        onChange({ ...it, traits, traitsFrom: source === "ai" ? "ai" : "default" });
+      }).catch(() => onChange({ ...it, traits: it.traits ?? NO_TRAITS, traitsFrom: "default" }));
+    }, 600);
+    return () => clearTimeout(timer);
+  }, [askKey]); // eslint-disable-line react-hooks/exhaustive-deps
   const truck = check?.truckType ? meta.truckTypes.find((t) => t.id === check.truckType)?.label : undefined;
   const apart = check?.keepApart ?? [];
   // One line per reason: "Kept apart from A, B, C and 4 more: reason."
@@ -131,6 +150,19 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
         <Field label="Keep at least (°C)">{(id) => <TextInput id={id} type="number" inputMode="decimal" min={LIMITS.minC} max={LIMITS.maxC} step="any" placeholder="2" value={it.minC} onChange={(e) => edit({ minC: e.target.value })} />}</Field>
         <Field label="Keep at most (°C)">{(id) => <TextInput id={id} type="number" inputMode="decimal" min={LIMITS.minC} max={LIMITS.maxC} step="any" placeholder="8" value={it.maxC} onChange={(e) => edit({ maxC: e.target.value })} />}</Field>
       </div>
+
+      {!known && it.traits && (
+        <div className="stack-sm">
+          <div className="row-between"><span className="field__label" style={{ margin: 0 }}>What it is like</span>
+            <span className="muted small">{it.traitsFrom === "ai" ? "Suggested by Gemini. Check them." : it.traitsFrom === "default" ? "Usual for this kind. Check them." : "Set by you."}</span></div>
+          <div className="traits">
+            {TRAIT_LABELS.map(([k, label]) => (
+              <Checkbox key={k} checked={it.traits![k]} onChange={(v) => onChange({ ...it, traits: { ...it.traits!, [k]: v }, traitsFrom: "entered", edited: true })}>{label}</Checkbox>
+            ))}
+          </div>
+          <span className="field__hint" style={{ margin: 0 }}>Decides what it may share a truck with, for example raw fish never travels with milk.</span>
+        </div>
+      )}
 
       {truck && (
         <div className="small stack-sm">
@@ -181,7 +213,12 @@ export function OrdersPage() {
     try {
       if (editing) await api.updateOrder(editing.id, order); else await api.addOrder(order);
       // New products are saved after the order is accepted, so next time their details fill in by themselves.
-      await Promise.all(newOnes.map((it) => api.addProduct({ name: it.product, category: it.category, storageMinC: it.storageMinC, storageMaxC: it.storageMaxC, halfLifeHours: it.halfLifeHours, defaultUnit: it.unit }).catch(() => undefined)));
+      await Promise.all(newOnes.map((it) => {
+        const draft = form.items.find((d) => d.product.trim().toLowerCase() === it.product.toLowerCase());
+        const traitsSource = draft?.traitsFrom === "ai" ? "ai" : draft?.traitsFrom === "default" ? "default" : "entered";
+        return api.addProduct({ name: it.product, category: it.category, storageMinC: it.storageMinC, storageMaxC: it.storageMaxC, halfLifeHours: it.halfLifeHours, defaultUnit: it.unit,
+          ...(draft?.traits ?? NO_TRAITS), traitsSource }).catch(() => undefined);
+      }));
     } catch (e) {
       setBusy(false);
       return setError((e as Error).message);

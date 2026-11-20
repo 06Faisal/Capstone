@@ -89,17 +89,31 @@ def candidates(kind: ProblemKind, sit: Situation, spares: Sequence[Truck], depot
     return out
 
 
+def from_here(r: PlanRoute, sit: Situation) -> PlanRoute:
+    """The part of a route still to come: only the stops not delivered yet, starting where the truck is now.
+    Delivered stops are history, so they are never simulated again when the options are compared."""
+    left_ids = {s.order_id for s in sit.left}
+    if r.via is not None:  # a spare truck: starts at the depot and carries only what is left already
+        return r
+    stops = [s for s in r.stops if s.order_id in left_ids]
+    gone = len(r.stops) - len(stops)
+    return r.model_copy(update={"stops": stops, "start_position": sit.position, "start_minute": sit.minute,
+                                "hold_after": max(0, r.hold_after - gone), "hold_from": sit.minute if r.hold_position is not None else r.hold_from})
+
+
 def evaluate(plan: StoredPlan, sit: Situation, options, store: Store, ambient) -> tuple[list[ProblemOption], list[OptionRoutes]]:
+    """Cost of each option for the rest of the day. The other trucks are worked out once; for the truck with the problem only
+    its remaining stops are simulated, from where it is now."""
     others = sum(expected_cost(r, store, ambient) for r in plan.routes if r.truck_id != sit.route.truck_id)
-    base_km = schedule(sit.route, store, ambient).km
+    base_km = schedule(from_here(sit.route, sit), store, ambient).km
     left_ids = {s.order_id for s in sit.left}
     results = []
     for oid, name, desc, routes in options:
-        scheds = [schedule(r, store, ambient) for r in routes]
+        scheds = [schedule(from_here(r, sit), store, ambient) for r in routes]
         cost = others + sum(s.cost for s in scheds)
         effects, late_min, on_time = [], 0.0, 0
         for r, sc in zip(routes, scheds):
-            for s, eta, qs in zip(r.stops, sc.etas, sc.qualities):
+            for s, eta, qs in zip(from_here(r, sit).stops, sc.etas, sc.qualities):
                 if s.order_id not in left_ids or eta is None:
                     continue
                 late = is_late(eta, s.window_until)

@@ -2,6 +2,7 @@ import { useState } from "react";
 import { useLocation, useNavigate, useParams } from "react-router-dom";
 import { api } from "@/api";
 import { AsyncView, Button, Checkbox, Field, Notice, Panel, TextInput } from "@/components/ui";
+import { SignaturePad } from "@/components/SignaturePad";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { spokenTime } from "@/lib/format";
@@ -16,6 +17,7 @@ export function ProofPage() {
   const navigate = useNavigate();
   const [receivedBy, setReceivedBy] = useState("");
   const [damaged, setDamaged] = useState(false);
+  const [signature, setSignature] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
   const route = state.data;
@@ -24,9 +26,10 @@ export function ProofPage() {
   async function send() {
     if (!stop) return;
     if (!receivedBy.trim()) return setError("Enter the name of the person who received the goods.");
+    if (!signature) return setError("Ask the receiver to sign in the box.");
     setBusy(true);
     try {
-      await api.recordDelivery({ truckId: truck, stopNumber: stop.number, doorSeconds: result.doorSeconds, receivedBy: receivedBy.trim(), damaged,
+      await api.recordDelivery({ truckId: truck, stopNumber: stop.number, doorSeconds: result.doorSeconds, receivedBy: receivedBy.trim(), damaged, signature,
         delivered: stop.items.map((it) => ({ name: it.name, delivered: result.counts[it.name] ?? 0, expected: it.quantity, unit: it.unit })) });
       navigate("/driver");
     } catch (e) {
@@ -46,6 +49,7 @@ export function ProofPage() {
             </div>
           </Panel>
           <Field label="Received by" hint="Name of the person at the shop.">{(id) => <TextInput id={id} maxLength={80} autoComplete="off" value={receivedBy} onChange={(e) => { setReceivedBy(e.target.value); setError(""); }} />}</Field>
+          <div className="field"><span className="field__label">Receiver's signature</span><SignaturePad onChange={(png) => { setSignature(png); setError(""); }} /></div>
           <Checkbox checked={damaged} onChange={setDamaged}>The shop reported damaged or missing goods</Checkbox>
           {error && <Notice tone="error">{error}</Notice>}
         </>

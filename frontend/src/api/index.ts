@@ -32,6 +32,7 @@ export const api: Api = {
   getMeta: () => call("/meta"),
   getProducts: () => call("/products"),
   addProduct: (product) => call("/products", post(product)),
+  suggestTraits: (name, category) => call("/products/traits", post({ name, category })),
   check: (items) => call("/check", post(items)),
   getOrders: () => call("/orders"),
   addOrder: (order) => call("/orders", post(order)),
@@ -46,11 +47,13 @@ export const api: Api = {
   getProblems: () => call("/problems"),
   chooseOption: (problemId, optionId) => call(`/problems/${id(problemId)}/choose`, post({ optionId })),
   getSummary: () => call("/summary"),
+  getSignature: (truckId, orderId) => call(`/signatures/${id(truckId)}/${id(orderId)}`),
   getDriverRoute: (truckId) => call(`/driver/${id(truckId)}/route`),
   getDoorEvents: (truckId) => call(`/driver/${id(truckId)}/doors`),
   recordLoading: (truckId, doorSeconds, stopsLoaded) => call(`/driver/${id(truckId)}/loading`, post({ doorSeconds, stopsLoaded })),
   recordDelivery: (record) => call(`/driver/${id(record.truckId)}/deliveries`, post(record)),
   reportProblem: (truckId, kind, note) => call(`/driver/${id(truckId)}/problems`, post({ kind, note })),
+  sendPosition: (truckId, lat, lng, accuracyM) => call(`/driver/${id(truckId)}/position`, post({ lat, lng, accuracyM })),
   recordTemperature: (truckId, tempC) => call(`/driver/${id(truckId)}/temperature`, post({ tempC })),
 };
 export type * from "./types";

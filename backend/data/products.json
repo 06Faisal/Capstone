@@ -1,5 +1,5 @@
 {
- "note": "Typical storage ranges, and how long each product takes to lose half its freshness at that temperature (half-life), from general cold-storage guidance. For demonstration; replace with your own figures.",
+ "note": "Typical storage ranges, half-lives and properties (smell, ripening gas, raw meat or fish, ready to eat, medicine) from general cold-storage guidance. The keep-apart rules follow from the properties. For demonstration; replace with your own figures.",
  "products": [
   {
    "name": "Toned milk (packet)",
@@ -7,7 +7,10 @@
    "storageMinC": 2,
    "storageMaxC": 4,
    "halfLifeHours": 240,
-   "defaultUnit": "litres"
+   "defaultUnit": "litres",
+   "absorbsOdour": true,
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Full cream milk (packet)",
@@ -15,7 +18,10 @@
    "storageMinC": 2,
    "storageMaxC": 4,
    "halfLifeHours": 240,
-   "defaultUnit": "litres"
+   "defaultUnit": "litres",
+   "absorbsOdour": true,
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Curd (dahi)",
@@ -23,7 +29,10 @@
    "storageMinC": 2,
    "storageMaxC": 5,
    "halfLifeHours": 336,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "absorbsOdour": true,
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Fresh paneer",
@@ -31,7 +40,10 @@
    "storageMinC": 2,
    "storageMaxC": 4,
    "halfLifeHours": 240,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "absorbsOdour": true,
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Butter",
@@ -39,7 +51,10 @@
    "storageMinC": 2,
    "storageMaxC": 5,
    "halfLifeHours": 2808,
-   "defaultUnit": "packets"
+   "defaultUnit": "packets",
+   "absorbsOdour": true,
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Processed cheese",
@@ -47,7 +62,10 @@
    "storageMinC": 2,
    "storageMaxC": 6,
    "halfLifeHours": 4200,
-   "defaultUnit": "packets"
+   "defaultUnit": "packets",
+   "absorbsOdour": true,
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Rohu fish",
@@ -55,7 +73,10 @@
    "storageMinC": 0,
    "storageMaxC": 2,
    "halfLifeHours": 120,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "strongOdour": true,
+   "rawMeatOrFish": true,
+   "traitsSource": "list"
   },
   {
    "name": "Pomfret",
@@ -63,7 +84,10 @@
    "storageMinC": 0,
    "storageMaxC": 2,
    "halfLifeHours": 120,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "strongOdour": true,
+   "rawMeatOrFish": true,
+   "traitsSource": "list"
   },
   {
    "name": "Prawns",
@@ -71,7 +95,10 @@
    "storageMinC": 0,
    "storageMaxC": 2,
    "halfLifeHours": 120,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "strongOdour": true,
+   "rawMeatOrFish": true,
+   "traitsSource": "list"
   },
   {
    "name": "Fresh chicken",
@@ -79,7 +106,9 @@
    "storageMinC": 0,
    "storageMaxC": 4,
    "halfLifeHours": 96,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "rawMeatOrFish": true,
+   "traitsSource": "list"
   },
   {
    "name": "Fresh mutton",
@@ -87,7 +116,9 @@
    "storageMinC": 0,
    "storageMaxC": 4,
    "halfLifeHours": 144,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "rawMeatOrFish": true,
+   "traitsSource": "list"
   },
   {
    "name": "Eggs",
@@ -95,7 +126,9 @@
    "storageMinC": 4,
    "storageMaxC": 8,
    "halfLifeHours": 1392,
-   "defaultUnit": "trays"
+   "defaultUnit": "trays",
+   "absorbsOdour": true,
+   "traitsSource": "list"
   },
   {
    "name": "Shimla apples",
@@ -104,7 +137,9 @@
    "storageMaxC": 4,
    "halfLifeHours": 2808,
    "defaultUnit": "crates",
-   "ethyleneProducer": true
+   "readyToEat": true,
+   "ethyleneProducer": true,
+   "traitsSource": "list"
   },
   {
    "name": "Grapes",
@@ -112,7 +147,9 @@
    "storageMinC": 0,
    "storageMaxC": 2,
    "halfLifeHours": 984,
-   "defaultUnit": "crates"
+   "defaultUnit": "crates",
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Strawberries",
@@ -120,7 +157,9 @@
    "storageMinC": 0,
    "storageMaxC": 2,
    "halfLifeHours": 240,
-   "defaultUnit": "boxes"
+   "defaultUnit": "boxes",
+   "readyToEat": true,
+   "traitsSource": "list"
   },
   {
    "name": "Pears",
@@ -129,7 +168,9 @@
    "storageMaxC": 2,
    "halfLifeHours": 1392,
    "defaultUnit": "crates",
-   "ethyleneProducer": true
+   "readyToEat": true,
+   "ethyleneProducer": true,
+   "traitsSource": "list"
   },
   {
    "name": "Alphonso mango",
@@ -138,7 +179,9 @@
    "storageMaxC": 14,
    "halfLifeHours": 648,
    "defaultUnit": "boxes",
-   "ethyleneProducer": true
+   "readyToEat": true,
+   "ethyleneProducer": true,
+   "traitsSource": "list"
   },
   {
    "name": "Bananas",
@@ -147,7 +190,9 @@
    "storageMaxC": 15,
    "halfLifeHours": 456,
    "defaultUnit": "kg",
-   "ethyleneProducer": true
+   "readyToEat": true,
+   "ethyleneProducer": true,
+   "traitsSource": "list"
   },
   {
    "name": "Papaya",
@@ -156,7 +201,9 @@
    "storageMaxC": 13,
    "halfLifeHours": 456,
    "defaultUnit": "kg",
-   "ethyleneProducer": true
+   "readyToEat": true,
+   "ethyleneProducer": true,
+   "traitsSource": "list"
   },
   {
    "name": "Spinach (palak)",
@@ -165,7 +212,8 @@
    "storageMaxC": 2,
    "halfLifeHours": 456,
    "defaultUnit": "crates",
-   "ethyleneSensitive": true
+   "ethyleneSensitive": true,
+   "traitsSource": "list"
   },
   {
    "name": "Coriander leaves",
@@ -174,7 +222,9 @@
    "storageMaxC": 2,
    "halfLifeHours": 336,
    "defaultUnit": "crates",
-   "ethyleneSensitive": true
+   "readyToEat": true,
+   "ethyleneSensitive": true,
+   "traitsSource": "list"
   },
   {
    "name": "Lettuce",
@@ -183,7 +233,9 @@
    "storageMaxC": 2,
    "halfLifeHours": 648,
    "defaultUnit": "crates",
-   "ethyleneSensitive": true
+   "readyToEat": true,
+   "ethyleneSensitive": true,
+   "traitsSource": "list"
   },
   {
    "name": "Broccoli",
@@ -192,7 +244,8 @@
    "storageMaxC": 2,
    "halfLifeHours": 648,
    "defaultUnit": "kg",
-   "ethyleneSensitive": true
+   "ethyleneSensitive": true,
+   "traitsSource": "list"
   },
   {
    "name": "Cabbage",
@@ -201,7 +254,8 @@
    "storageMaxC": 2,
    "halfLifeHours": 2808,
    "defaultUnit": "kg",
-   "ethyleneSensitive": true
+   "ethyleneSensitive": true,
+   "traitsSource": "list"
   },
   {
    "name": "Frozen green peas",
@@ -209,7 +263,8 @@
    "storageMinC": -25,
    "storageMaxC": -18,
    "halfLifeHours": 4320,
-   "defaultUnit": "packets"
+   "defaultUnit": "packets",
+   "traitsSource": "list"
   },
   {
    "name": "Ice cream",
@@ -217,7 +272,10 @@
    "storageMinC": -25,
    "storageMaxC": -18,
    "halfLifeHours": 4320,
-   "defaultUnit": "litres"
+   "defaultUnit": "litres",
+   "readyToEat": true,
+   "absorbsOdour": true,
+   "traitsSource": "list"
   },
   {
    "name": "Frozen chicken",
@@ -225,7 +283,9 @@
    "storageMinC": -25,
    "storageMaxC": -18,
    "halfLifeHours": 4320,
-   "defaultUnit": "kg"
+   "defaultUnit": "kg",
+   "rawMeatOrFish": true,
+   "traitsSource": "list"
   },
   {
    "name": "Covishield (COVID-19 vaccine)",
@@ -233,7 +293,9 @@
    "storageMinC": 2,
    "storageMaxC": 8,
    "halfLifeHours": 8400,
-   "defaultUnit": "vials"
+   "defaultUnit": "vials",
+   "medicine": true,
+   "traitsSource": "list"
   },
   {
    "name": "Measles-Rubella vaccine",
@@ -241,7 +303,9 @@
    "storageMinC": 2,
    "storageMaxC": 8,
    "halfLifeHours": 17016,
-   "defaultUnit": "vials"
+   "defaultUnit": "vials",
+   "medicine": true,
+   "traitsSource": "list"
   },
   {
    "name": "Insulin",
@@ -249,7 +313,9 @@
    "storageMinC": 2,
    "storageMaxC": 8,
    "halfLifeHours": 17016,
-   "defaultUnit": "pieces"
+   "defaultUnit": "pieces",
+   "medicine": true,
+   "traitsSource": "list"
   }
  ]
 }

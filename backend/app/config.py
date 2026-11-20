@@ -65,6 +65,7 @@ WARMING_TAU_HOURS = _float("WARMING_TAU_HOURS", 6)  # cargo warming after a cool
 SET_TEMP = {"chilled": 3.0, "cool": 13.0, "frozen": -18.0}
 # A driver's reading above this raises a cooling problem for the dispatcher.
 SAFE_MAX_TEMP = {"chilled": 5.0, "cool": 16.0, "frozen": -15.0}
+GPS_FRESH_MINUTES = _float("GPS_FRESH_MINUTES", 5)  # a phone position older than this is ignored; the estimate is shown
 MAX_READINGS = 500  # temperature readings kept per truck per day
 
 # ---- Risk (paper, Section VI-E): exposure score = planned hours on the road × the product's spoilage rate,
@@ -91,6 +92,12 @@ USER_AGENT = os.getenv("USER_AGENT", "coldchain-console/1.0 (student capstone pr
 GOOGLE_MAPS_SERVER_KEY = os.getenv("GOOGLE_MAPS_SERVER_KEY", "")
 GOOGLE_MONTHLY_ELEMENTS = int(_float("GOOGLE_MONTHLY_ELEMENTS", 4500))
 GOOGLE_MATRIX_URL = "https://routes.googleapis.com/distanceMatrix/v2:computeRouteMatrix"
+# Optional: Google Gemini suggests the properties of a product typed in for the first time (smell, ripening gas, ...).
+# Set the key in the server settings only. Without it, the usual properties of the product's kind are suggested.
+GEMINI_API_KEY = os.getenv("GEMINI_API_KEY", "")
+GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
+GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
+GEMINI_MONTHLY_CALLS = int(_float("GEMINI_MONTHLY_CALLS", 1000))  # each new product is asked about once, then remembered
 OUTBOUND_PER_MINUTE = int(_float("OUTBOUND_PER_MINUTE", 90))  # most requests this server sends to those services
 FALLBACK_SPEED_KMH = _float("FALLBACK_SPEED_KMH", 35)
 FALLBACK_ROAD_FACTOR = _float("FALLBACK_ROAD_FACTOR", 1.35)
@@ -98,3 +105,5 @@ FALLBACK_ROAD_FACTOR = _float("FALLBACK_ROAD_FACTOR", 1.35)
 ROUTE_COLORS = ["#1A73E8", "#0F766E", "#C2410C", "#6D28D9", "#334155", "#B45309", "#0E7490", "#9D174D"]
 # Only needed when the web app is served from a different address than the API. Normally both are on one site.
 CORS_ORIGINS = [o.strip() for o in os.getenv("CORS_ORIGINS", "").split(",") if o.strip()]
+# The driver app's own site (e.g. https://coldchain-driver.vercel.app). It forwards /api here, so its pages may change data.
+DRIVER_APP_URL = os.getenv("DRIVER_APP_URL", "").strip().rstrip("/")

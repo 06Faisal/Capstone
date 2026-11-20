@@ -51,15 +51,37 @@ class Model(BaseModel):
 
 
 # ---------------- Products and checks
-class Product(Model):
+class Traits(Model):
+    """What a product does to others and what harms it. The keep-apart rules follow from these (catalogue.conflicts)."""
+    strong_odour: bool = False  # gives off a strong smell (fish, onions, durian)
+    absorbs_odour: bool = False  # picks up smells (milk, butter, eggs, ice cream)
+    ethylene_producer: bool = False  # ripening gas (apples, bananas, mangoes)
+    ethylene_sensitive: bool = False  # spoiled by ripening gas (leafy greens)
+    raw_meat_or_fish: bool = False
+    ready_to_eat: bool = False  # eaten without cooking, so must not touch raw meat or fish
+    medicine: bool = False  # vaccines and medicines travel apart from food
+
+
+TraitSource = Literal["list", "ai", "default", "entered"]
+
+
+class TraitsSuggestion(Traits):
+    source: TraitSource  # ai: suggested by Gemini; default: from the kind of product, when AI is not set up or not reachable
+
+
+class TraitsQuestion(Model):
+    name: Name
+    category: Category
+
+
+class Product(Traits):
     name: Name
     category: Category
     storage_min_c: Temperature
     storage_max_c: Temperature
     half_life_hours: HalfLife
     default_unit: Unit
-    ethylene_producer: bool = False
-    ethylene_sensitive: bool = False
+    traits_source: TraitSource = "entered"
 
     _old_records = model_validator(mode="before")(_from_shelf_life)
 
@@ -75,6 +97,7 @@ class CheckItem(Model):
     category: Category
     storage_min_c: Temperature
     storage_max_c: Temperature
+    traits: Optional[Traits] = None  # for a product not in the list yet: the properties shown in the form
 
 
 class KeepApart(Model):
@@ -191,9 +214,27 @@ class Stop(Model):
     status: Literal["done", "next", "waiting", "later"]
     delivered_at: Optional[str] = None
     door_minutes: Optional[int] = None
+    received_by: Optional[str] = None
+    signed: bool = False  # the receiver signed on the driver's phone (GET /signatures/{truck}/{order})
     late: bool  # arrives (or arrived) after the shop's delivery time
     risk: float  # exposure score: share of freshness expected to be lost on the road
     risky: bool  # risk at or above the limit, and not delivered yet
+
+
+class GpsFix(Model):
+    """Where the driver's phone is, from its GPS."""
+    lat: float = Field(ge=-90, le=90, allow_inf_nan=False)
+    lng: float = Field(ge=-180, le=180, allow_inf_nan=False)
+    accuracy_m: float = Field(default=0, ge=0, le=100_000, allow_inf_nan=False)
+
+
+class Gps(Model):
+    """The last position the driver's phone sent."""
+    time: str
+    minute: float
+    position: LatLng
+    accuracy_m: float
+    fresh: bool  # sent within the last few minutes, so the map shows it instead of the estimate
 
 
 class Reading(Model):
@@ -216,7 +257,8 @@ class Route(Model):
     capacity: float
     driven: list[LatLng]
     remaining: list[LatLng]
-    position: LatLng
+    position: LatLng  # the phone's GPS position when fresh, otherwise where the truck should be by the plan
+    gps: Optional[Gps] = None
     stops: list[Stop]
     readings: list[Reading]
 
@@ -337,6 +379,15 @@ class DeliveryRecord(Model):
     delivered: list[DeliveredLine] = Field(max_length=config.MAX_ITEMS_PER_ORDER)
     received_by: Name
     damaged: bool = False
+    # The receiver's signature, drawn on the driver's phone: a PNG image as a data URL (at most about 150 KB).
+    signature: Annotated[str, StringConstraints(max_length=200_000, pattern=r"^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$")]
+
+
+class Signature(Model):
+    shop: str
+    received_by: str
+    time: str
+    image: str  # data:image/png;base64,...
 
 
 class TemperatureRecord(Model):

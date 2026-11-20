@@ -5,6 +5,7 @@ import type { Plan, Problem, Route, Stop } from "@/api/types";
 import { Icon } from "@/components/Icon";
 import { NoPlan } from "@/components/NoPlan";
 import { StaleNotice } from "@/components/StaleNotice";
+import { SignatureLink } from "@/components/SignaturePad";
 import { AsyncView, LinkButton, Notice } from "@/components/ui";
 import { itemsLine, riskText, rupees, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
@@ -141,7 +142,11 @@ function ByStatus({ plan, open }: { plan: Plan; open: Problem[] }) {
       </Column>
       <Column title="Delivered" n={String(done.length)} tone="ok">
         {done.length === 0 && <p className="ov-empty">Nothing delivered yet.</p>}
-        {done.slice(0, 6).map(({ r, s }) => <Card key={`${r.truckId}-${s.number}`} tone="done" title={s.shop} sub={`${r.truckId} · ${itemsLine(s.items)}${s.late ? " · late" : ""}`} meta={s.deliveredAt ?? undefined} />)}
+        {done.slice(0, 6).map(({ r, s }) => (
+          <Card key={`${r.truckId}-${s.number}`} tone="done" title={s.shop} sub={`${r.truckId} · ${itemsLine(s.items)}${s.late ? " · late" : ""}`} meta={s.deliveredAt ?? undefined}>
+            {s.signed && <SignatureLink truckId={r.truckId} orderId={s.orderId} receivedBy={s.receivedBy} />}
+          </Card>
+        ))}
         {done.length > 6 && <Link to="/summary" className="ov-more">See all {done.length} in the day report</Link>}
       </Column>
     </div>

@@ -24,25 +24,37 @@ export function HelpPage() {
   const [sent, setSent] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
+  const [confirming, setConfirming] = useState(false);
   const current = KINDS.find((k) => k.id === kind)!;
 
   async function send() {
     setBusy(true); setError("");
     try { await api.reportProblem(truck, kind, note.trim()); setSent(true); } catch (e) { setError((e as Error).message); }
-    setBusy(false);
+    setBusy(false); setConfirming(false);
   }
 
   return (
     <DriverScreen title="Report a problem" subtitle={truck ? `Truck ${truck}` : "Choose your truck on the Truck tab first"}
       action={<>
-        <Button block large disabled={sent || busy || !truck} onClick={() => void send()}>{sent ? "Sent to the office" : busy ? "Sending…" : `Send: ${current.title}`}</Button>
+        {confirming ? (
+          <div className="confirm" role="alertdialog" aria-labelledby="confirm-title">
+            <div id="confirm-title" className="strong">Send “{current.title}” to the office?</div>
+            {note.trim() && <div className="muted small">Note: {note.trim()}</div>}
+            <div className="grid-2">
+              <Button variant="secondary" large disabled={busy} onClick={() => setConfirming(false)}>Go back</Button>
+              <Button variant="accent" large disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : "Confirm"}</Button>
+            </div>
+          </div>
+        ) : (
+          <Button block large disabled={sent || !truck} onClick={() => setConfirming(true)}>{sent ? "Sent to the office" : `Send: ${current.title}`}</Button>
+        )}
         {OFFICE_PHONE && <LinkButton to={OFFICE_PHONE} variant="secondary" block><Icon name="phone" size={18} />Call the office</LinkButton>}
       </>}>
       {sent && <Notice tone="ok"><b>The office has been told.</b> Stay with the truck; instructions will appear here.</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       <p className="muted">Select what happened. The office is told straight away.</p>
       {KINDS.map((k) => (
-        <button key={k.id} type="button" className="option" aria-pressed={k.id === kind} onClick={() => { setKind(k.id); setSent(false); }}>
+        <button key={k.id} type="button" className="option" aria-pressed={k.id === kind} onClick={() => { setKind(k.id); setSent(false); setConfirming(false); }}>
           <span className="strong" style={{ display: "block" }}>{k.title}</span><span className="muted small">{k.detail}</span>
         </button>
       ))}
