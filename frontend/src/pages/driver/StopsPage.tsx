@@ -6,7 +6,7 @@ import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { itemsLine, nextStop, onBoard, openStops } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
-import { cargoChip, ItemList, routeOf } from "./shared";
+import { cargoChip, ItemList, routeOf, mustLoadFirst } from "./shared";
 
 export function StopsPage() {
   const truck = useMyTruck();
@@ -30,10 +30,11 @@ export function StopsPage() {
                   <div className="row-between"><span className="muted">Next stop, {next.number} of {route.stops.length}</span>{next.status === "waiting" ? <Tag tone="warn">Waiting for the office</Tag> : <Tag tone="ok">{route.status}</Tag>}</div>
                   <div><div className="next-stop__name">{next.shop}</div><div className="muted">{next.address}</div></div>
                   <ItemList items={next.items} />
+                  {mustLoadFirst(route) && <Notice tone="warn">Load the truck at the depot first. Deliveries open once the goods are on board.</Notice>}
                   <div className="muted small">Arrive about {next.eta}. The shop accepts {next.windowFrom} to {next.windowUntil}.</div>
                   <div className="grid-2">
                     <LinkButton to="/driver/map" variant="secondary"><Icon name="navigate" size={18} />Navigate</LinkButton>
-                    <LinkButton to={`/driver/unload/${next.number}`}>I have arrived</LinkButton>
+                    {mustLoadFirst(route) ? <LinkButton to="/driver/load">Load the truck</LinkButton> : <LinkButton to={`/driver/unload/${next.number}`}>I have arrived</LinkButton>}
                   </div>
                 </section>
               ) : <Notice tone="ok"><b>All deliveries are done.</b> Drive back to the depot.</Notice>}

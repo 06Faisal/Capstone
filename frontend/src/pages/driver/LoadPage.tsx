@@ -3,12 +3,12 @@ import { useNavigate } from "react-router-dom";
 import { api } from "@/api";
 import { useAsync } from "@/lib/useAsync";
 import { DoorTimer } from "@/components/DoorTimer";
-import { AsyncView, Button, Notice, Panel } from "@/components/ui";
+import { AsyncView, Button, LinkButton, Notice, Panel } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { quantityLabel, spokenTime } from "@/lib/format";
 import { useDoorTimer } from "@/lib/useDoorTimer";
-import { cargoChip, useMyRoute } from "./shared";
+import { cargoChip, mustLoadFirst, useMyRoute } from "./shared";
 
 const LOADING_TARGET_MINUTES = 20;
 
@@ -25,10 +25,13 @@ export function LoadPage() {
   const done = route ? route.stops.filter((s) => loaded[s.number]).length : 0;
 
   async function start() {
+    if (done < total && !window.confirm(`Only ${done} of ${total} stops are marked as loaded. Start the route anyway?`)) return;
     try { await api.recordLoading(truck, timer.seconds, done); navigate("/driver"); } catch (e) { setError((e as Error).message); }
   }
 
-  const action = timer.phase === "closed" ? <Button block large onClick={timer.open}>Doors opened: start loading</Button>
+  const finished = route && !mustLoadFirst(route);
+  const action = finished ? <LinkButton to="/driver" block large>Go to my stops</LinkButton>
+    : timer.phase === "closed" ? <Button block large onClick={timer.open}>Doors opened: start loading</Button>
     : timer.phase === "open" ? <Button block large onClick={timer.close}>Doors closed: loading finished</Button>
     : <>
         <div className="strong" style={{ textAlign: "center" }}>Doors open {spokenTime(timer.seconds)}. {done} of {total} stops loaded.</div>
@@ -40,7 +43,8 @@ export function LoadPage() {
       <AsyncView state={state}>{(route) => (
         <>
           {error && <Notice tone="error">{error}</Notice>}
-          <DoorTimer timer={timer} />
+          {finished ? <Notice tone="ok"><b>{route.loadedAt ? `Loaded at ${route.loadedAt}.` : "This truck takes its cargo over on the road."}</b> The list below shows where each stop's goods are.</Notice>
+            : <DoorTimer timer={timer} />}
           <Panel title="Load in this order" actions={<span className="muted small">{done} of {total} stops</span>} flush>
             <div className="list">
               {[...route.stops].reverse().map((s) => (
@@ -49,9 +53,11 @@ export function LoadPage() {
                     <span className="strong">{s.number}. {s.shop}</span>
                     {s.items.map((it) => <span key={it.name} className="muted small" style={{ display: "block" }}>{it.name}, {it.quantity} {it.unit}. {it.whereInTruck}</span>)}
                   </span>
-                  <button type="button" className="toggle" style={{ flex: "0 0 108px" }} aria-pressed={Boolean(loaded[s.number])} onClick={() => setLoaded({ ...loaded, [s.number]: !loaded[s.number] })}>
-                    {loaded[s.number] ? "Loaded" : `Load ${quantityLabel(s.items)}`}
-                  </button>
+                  {!finished && (
+                    <button type="button" className="toggle toggle--compact" aria-pressed={Boolean(loaded[s.number])} aria-label={`${s.shop}: ${loaded[s.number] ? "loaded" : `load ${quantityLabel(s.items)}`}`} onClick={() => setLoaded({ ...loaded, [s.number]: !loaded[s.number] })}>
+                      {loaded[s.number] ? "Loaded" : "Load"}
+                    </button>
+                  )}
                 </div>
               ))}
             </div>

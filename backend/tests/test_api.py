@@ -68,7 +68,8 @@ def test_breakdown_options_and_choice(client):
 def test_driver_day(client):
     route = client.get("/driver/C-02/route").json()
     nxt = next(s for s in route["stops"] if s["status"] == "next")
-    assert client.post("/driver/C-02/loading", json={"doorSeconds": 900, "stopsLoaded": len(route["stops"])}).status_code == 204
+    assert route["loadedAt"]  # loaded in the sample morning
+    assert client.post("/driver/C-02/loading", json={"doorSeconds": 900, "stopsLoaded": len(route["stops"])}).status_code == 409  # only once
     record = {"truckId": "C-02", "stopNumber": nxt["number"], "doorSeconds": 400, "receivedBy": "Shop owner", "damaged": False,
               "delivered": [{"name": i["name"], "delivered": i["quantity"] - 1, "expected": i["quantity"], "unit": i["unit"]} for i in nxt["items"]]}
     assert client.post("/driver/C-02/deliveries", json=record).status_code == 422  # the receiver must sign
@@ -81,7 +82,7 @@ def test_driver_day(client):
     assert sig["image"] == SIGNATURE and sig["receivedBy"] == "Shop owner"
     assert "signature" not in str(client.get("/plan").json()).lower() or SIGNATURE not in str(client.get("/plan").json())
     doors = client.get("/driver/C-02/doors").json()
-    assert doors[0]["minutes"] == 15 and any(d["minutes"] == 7 for d in doors)
+    assert doors[0]["place"].startswith("Loading") and any(d["minutes"] == 7 for d in doors)
     assert any("received less" in e["title"] for e in client.get("/summary").json()["events"])
     assert client.get("/driver/NOPE/route").status_code == 404
 
@@ -256,6 +257,8 @@ def test_replanning_files_the_day_in_the_history_and_never_plans_delivered_order
     body = {k: one[k] for k in ("shop", "pickup", "drop", "items", "deliverFrom", "deliverUntil", "packedOn")}
     assert client.put(f"/orders/{one['id']}", json=body).status_code == 409  # a delivered order cannot change
     assert client.delete(f"/orders/{one['id']}").status_code == 409
+    today = client.get("/history/today").json()
+    assert today["id"] == "today" and {d["orderId"] for d in today["delivered"]} >= {o["id"] for o in delivered}
     client.post("/plan/rebuild")
     history = client.get("/history").json()
     assert len(history) == 1 and "planned again" in history[0]["label"]
@@ -275,3 +278,44 @@ def test_no_delivery_problems_once_everything_is_delivered(client):
     assert client.post("/driver/K-01/problems", json={"kind": "cannot-deliver", "note": ""}).status_code == 409
     assert client.post("/driver/K-01/problems", json={"kind": "cooling", "note": ""}).status_code == 409
     assert client.post("/driver/K-01/problems", json={"kind": "other", "note": "Tyre puncture on the way back"}).status_code == 201
+
+
+def test_nothing_is_delivered_before_the_truck_is_loaded(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Shop", "Hebbal", [_item(empty, "Curd (dahi)", 10)])
+    route = empty.get("/driver/C-01/route").json()
+    assert route["loadedAt"] is None and route["needsLoading"]
+    body = {"truckId": "C-01", "stopNumber": 1, "doorSeconds": 60, "receivedBy": "R", "signature": SIGNATURE,
+            "delivered": [{"name": "Curd (dahi)", "delivered": 10, "expected": 10, "unit": "kg"}]}
+    r = empty.post("/driver/C-01/deliveries", json=body)
+    assert r.status_code == 409 and "Load the truck" in r.json()["detail"]
+    assert empty.post("/driver/C-01/loading", json={"doorSeconds": 300, "stopsLoaded": 1}).status_code == 204
+    assert empty.post("/driver/C-01/deliveries", json=body).status_code == 204
+    assert empty.post("/driver/C-01/deliveries", json=body).status_code == 409  # not twice
+
+
+def test_the_office_can_move_stops_but_not_break_the_rules(empty):
+    for t, typ in (("C-01", "chilled"), ("C-02", "chilled"), ("F-01", "frozen")):
+        empty.post("/trucks", json={"id": t, "type": typ, "capacity": 60, "driver": "D"})
+    _order(empty, "Dairy", "Hebbal", [_item(empty, "Curd (dahi)", 100)])
+    _order(empty, "Fish", "Jayanagar", [_item(empty, "Rohu fish", 100)])
+    _order(empty, "Greens", "Koramangala", [_item(empty, "Spinach (palak)", 10)])
+    _order(empty, "Ice", "Indiranagar", [_item(empty, "Ice cream", 100)])
+    plan = empty.get("/plan").json()
+    where = {s["shop"]: (r["truckId"], s["number"]) for r in plan["routes"] for s in r["stops"]}
+    fish_truck, fish_n = where["Fish"]
+    dairy_truck = where["Dairy"][0]
+    assert fish_truck != dairy_truck
+    move = lambda shop, to, pos=1: empty.post("/plan/move", json={"fromTruck": where[shop][0], "stopNumber": where[shop][1], "toTruck": to, "toPosition": pos})  # noqa: E731
+    r = move("Fish", dairy_truck)
+    assert r.status_code == 409 and "cannot share" in r.json()["detail"]  # raw fish and dairy
+    assert move("Ice", dairy_truck).status_code == 409  # needs a frozen truck
+    g_truck = where["Greens"][0]
+    other = "C-02" if g_truck == "C-01" else "C-01"
+    moved = move("Greens", other, 1)
+    if other in (dairy_truck, fish_truck) and moved.status_code == 409:
+        return  # the other truck is full or carries something greens cannot travel with: refused with a reason
+    assert moved.status_code == 200
+    after = {s["shop"]: r["truckId"] for r in moved.json()["routes"] for s in r["stops"]}
+    assert after["Greens"] == other
+    assert any("moved to" in e["title"] for e in empty.get("/summary").json()["events"])

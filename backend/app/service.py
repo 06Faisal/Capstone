@@ -7,9 +7,9 @@ from typing import Optional
 
 from . import catalogue, config, geo, live, planner, replan
 from .live import Delivered
-from .models import (Choice, DeliveredLine, Gps, GpsFix, Model, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
+from .models import (Choice, DeliveredLine, StopMove, Gps, GpsFix, Model, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
                      HistoryDay, HistoryDelivery, HistoryProblem, OrderView, Signature, SummaryEvent, TemperatureResult, Truck, TruckLine)
-from .planner import StoredPlan, hhmm
+from .planner import PlanRoute, StoredPlan, hhmm
 from .store import Store
 
 DAY_COLLECTIONS = ("plan", "problems", "options", "deliveries", "loading", "events", "signatures", "positions")
@@ -165,13 +165,81 @@ class Service:
         self.store.put("plan", "today", plan)
         return plan
 
+    # ---------------- Changing the plan by hand
+    def move_stop(self, move: StopMove) -> Plan:
+        """Moves one delivery to another truck or to another place in the same truck's order, if every rule still holds:
+        the right kind of truck, room on board, nothing it must be kept apart from, and no goods loaded yet on either truck.
+        Arrival times, freshness and lateness follow by themselves; a late arrival is shown, not refused."""
+        plan = self.stored_plan()
+        src = self._route(plan, move.from_truck)
+        if not 1 <= move.stop_number <= len(src.stops):
+            raise NotFound(f"Truck {src.truck_id} has no stop {move.stop_number}")
+        stop = src.stops[move.stop_number - 1]
+        done = {(d.truck_id, d.order_id) for d in self.delivered()}
+        if (src.truck_id, stop.order_id) in done:
+            raise Conflict(f"{stop.shop} has already been delivered.")
+        dst = next((r for r in plan.routes if r.truck_id.upper() == move.to_truck.upper()), None)
+        if dst is None:  # a truck that has no deliveries yet today gets a route of its own
+            truck = next((t for t in self.trucks() if t.id.upper() == move.to_truck.upper() and t.available_today), None)
+            if truck is None:
+                raise NotFound(f"No truck {move.to_truck} is available today")
+            dst = PlanRoute(truck_id=truck.id, truck_type=truck.type, driver=truck.driver, color=config.ROUTE_COLORS[len(plan.routes) % len(config.ROUTE_COLORS)],
+                            capacity=truck.capacity, loaded_minute=src.loaded_minute, start_minute=src.loaded_minute, start_position=plan.depot,
+                            stops=[], end_position=plan.depot)
+            plan.routes.append(dst)
+        for r in {src.truck_id: src, dst.truck_id: dst}.values():
+            if r.hold_position is not None or r.via is not None or r.cooling_failed_minute is not None:
+                raise Conflict(f"Truck {r.truck_id} has a problem being handled. Change its stops on the Problems screen.")
+        same = dst is src
+        if not same:
+            for r in (src, dst):
+                ev = self.store.get("loading", r.truck_id, DoorEvent)
+                if ev:
+                    raise Conflict(f"Truck {r.truck_id} was loaded at {ev.time}, so its goods can no longer move to another truck.")
+            need = catalogue.truck_type_for(min(it.storage_min_c for it in stop.items), max(it.storage_max_c for it in stop.items))
+            if dst.truck_type != need:
+                raise Conflict(f"{stop.shop}'s goods need a {catalogue.truck_phrase(need)}; {dst.truck_id} is a {catalogue.truck_phrase(dst.truck_type)}.")
+            load = sum(planner.item_load(it) for s in dst.stops for it in s.items) + sum(planner.item_load(it) for it in stop.items)
+            if load > dst.capacity + 1e-6:
+                raise Conflict(f"{dst.truck_id} holds {dst.capacity:g} crates; with {stop.shop} it would carry {load:g}.")
+            products = self.products()
+            for other in dst.stops:
+                for a in stop.items:
+                    for b in other.items:
+                        reasons = [r for r in catalogue.conflicts(a, b, products) if not r.startswith("they need different")]
+                        if reasons and other.order_id != stop.order_id:
+                            raise Conflict(f"{a.product} for {stop.shop} cannot share {dst.truck_id} with {b.product} for {other.shop}: {reasons[0]}.")
+        src.stops.remove(stop)
+        delivered_first = sum(1 for s in dst.stops if (dst.truck_id, s.order_id) in done)
+        at = min(max(move.to_position - 1, delivered_first), len(dst.stops))  # delivered stops stay where they were
+        dst.stops.insert(at, stop)
+        ambient = self.ambient(plan)
+        for r in {src.truck_id: src, dst.truck_id: dst}.values():
+            planner.set_etas(r, planner.schedule(r, self.store, ambient))
+        plan.routes = [r for r in plan.routes if r.stops]
+        self.store.put("plan", "today", plan)
+        what = "moved to" if not same else "moved within"
+        self.add_event(hhmm(live.now_minute()), f"{stop.shop} {what} {dst.truck_id}", f"Changed by the office (stop {at + 1} of {len(dst.stops)}).")
+        return self.plan()
+
     # ---------------- History
     def _archive(self, plan: StoredPlan, new_day: bool) -> None:
-        delivered_ids = self._delivered_order_ids(plan)
-        done = {(d.truck_id, d.order_id): d for d in self.delivered()}
         day = dt.date.fromisoformat(plan.date)
         hid = f"{plan.date}-{uuid.uuid4().hex[:6]}"
         label = f"{day:%a} {day.day} {day:%b} {day.year}" + ("" if new_day else f", until it was planned again at {hhmm(live.now_minute())}")
+        record = self._day_record(plan, hid, label, keep_signatures=True)
+        self.store.put("history", hid, record)
+        for oid in self._delivered_order_ids(plan):  # delivered orders are finished: they live in the history from now on
+            self.store.delete("orders", oid)
+
+    def today_record(self) -> HistoryDay:
+        """Today so far, in the same form as a filed day."""
+        plan = self.stored_plan()
+        day = dt.date.fromisoformat(plan.date)
+        return self._day_record(plan, "today", f"Today, {day:%a} {day.day} {day:%b}, so far", keep_signatures=False)
+
+    def _day_record(self, plan: StoredPlan, hid: str, label: str, keep_signatures: bool) -> HistoryDay:
+        done = {(d.truck_id, d.order_id): d for d in self.delivered()}
         rows, missing = [], []
         for r in plan.routes:
             for s in r.stops:
@@ -184,7 +252,7 @@ class Service:
                 rows.append(HistoryDelivery(order_id=s.order_id, shop=s.shop, address=s.address, truck_id=r.truck_id, driver=r.driver, time=d.time,
                                             window=f"{hhmm(s.window_from)} to {hhmm(s.window_until)}", late=planner.minute_of(d.time) > s.window_until,
                                             lines=lines, received_by=rec.get("receivedBy", ""), damaged=bool(rec.get("damaged")), signed=bool(rec.get("signed"))))
-                sig = self.store.get("signatures", f"{r.truck_id}:{s.order_id}", Signature)
+                sig = self.store.get("signatures", f"{r.truck_id}:{s.order_id}", Signature) if keep_signatures else None
                 if sig:
                     self.store.put("history-signatures", f"{hid}:{r.truck_id}:{s.order_id}", sig)
         problems = []
@@ -194,10 +262,8 @@ class Service:
         ambient = self.ambient(plan)
         km = sum(planner.schedule(r, self.store, ambient).km for r in plan.routes)
         cost = sum(planner.expected_cost(r, self.store, ambient) for r in plan.routes)
-        self.store.put("history", hid, HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing,
-                                                   problems=sorted(problems, key=lambda x: x.time), km=round(km, 1), cost=round(cost)))
-        for oid in delivered_ids:  # delivered orders are finished: they live in the history from now on
-            self.store.delete("orders", oid)
+        return HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing,
+                          problems=sorted(problems, key=lambda x: x.time), km=round(km, 1), cost=round(cost))
 
     def history(self) -> list[HistoryDay]:
         self.stored_plan()  # a new day files yesterday first
@@ -218,7 +284,8 @@ class Service:
     def plan(self) -> Plan:
         plan = self.stored_plan()
         gps = {g.truck_id: g.fix for g in self.store.all("positions", TruckGps)}
-        view = live.view_plan(plan, self.store, self.ambient(plan), self.delivered(), live.now_minute(), f"{config.DEPOT_NAME}, {config.CITY}", gps)
+        loaded = {r.truck_id: ev.time for r in plan.routes if (ev := self.store.get("loading", r.truck_id, DoorEvent))}
+        view = live.view_plan(plan, self.store, self.ambient(plan), self.delivered(), live.now_minute(), f"{config.DEPOT_NAME}, {config.CITY}", gps, loaded)
         view.outdated = not self._is_current(plan)
         return view
 
@@ -233,7 +300,8 @@ class Service:
         route = self._route(plan, truck_id)
         done = {d.order_id: d for d in self.delivered() if d.truck_id == route.truck_id}
         gps = self.store.get("positions", route.truck_id, TruckGps)
-        return live.view_route(route, self.store, self.ambient(plan), done, live.now_minute(), gps.fix if gps else None)
+        ev = self.store.get("loading", route.truck_id, DoorEvent)
+        return live.view_route(route, self.store, self.ambient(plan), done, live.now_minute(), gps.fix if gps else None, ev.time if ev else None)
 
     def record_position(self, truck_id: str, fix: GpsFix, at: Optional[float] = None) -> None:
         """The driver's phone reports where it is. Kept for today; the office map shows it while it is fresh."""
@@ -257,6 +325,11 @@ class Service:
 
     def record_loading(self, truck_id: str, rec: LoadingRecord, at: Optional[float] = None) -> None:
         route = self._route(self.stored_plan(), truck_id)
+        done_before = self.store.get("loading", route.truck_id, DoorEvent)
+        if done_before:
+            raise Conflict(f"Truck {route.truck_id} was already loaded at {done_before.time}.")
+        if route.via is not None:
+            raise Conflict(f"Truck {route.truck_id} takes its cargo over on the road, not at the depot.")
         self.store.put("loading", route.truck_id, DoorEvent(place=f"Loading at {config.DEPOT_NAME}", time=hhmm(at if at is not None else live.now_minute()),
                                                             detail=f"{rec.stops_loaded} stops loaded", minutes=max(1, round(rec.door_seconds / 60))))
 
@@ -265,6 +338,11 @@ class Service:
         if not 1 <= rec.stop_number <= len(route.stops):
             raise NotFound(f"Truck {truck_id} has no stop {rec.stop_number}")
         stop = route.stops[rec.stop_number - 1]
+        # A truck delivers only what it carries: loaded at the depot, or taken over on the road (a spare truck).
+        if route.via is None and not self.store.get("loading", route.truck_id, DoorEvent):
+            raise Conflict("Load the truck at the depot first: the goods are not on board yet.")
+        if self.store.get("deliveries", f"{route.truck_id}:{stop.order_id}", Delivered):
+            raise Conflict(f"{stop.shop} has already been delivered.")
         when = hhmm(at if at is not None else live.now_minute())
         key = f"{route.truck_id}:{stop.order_id}"
         # The signature image is kept on its own, so the screens that list deliveries every few seconds stay light.

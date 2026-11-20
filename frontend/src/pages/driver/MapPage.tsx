@@ -2,7 +2,7 @@ import { MapView } from "@/components/MapView";
 import { AsyncView, LinkButton, Notice, Panel } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { nextStop } from "@/lib/format";
-import { cargoChip, ItemList, useMyRoute } from "./shared";
+import { cargoChip, ItemList, useMyRoute, mustLoadFirst } from "./shared";
 
 export function MapPage() {
   const state = useMyRoute();
@@ -12,7 +12,7 @@ export function MapPage() {
     <DriverScreen flush title={next ? `To stop ${next.number} of ${route.stops.length}` : "Map"} subtitle={route ? `Truck ${route.truckId}` : undefined} cargo={route ? cargoChip(route) : undefined}
       action={next && <>
         <LinkButton to={`https://www.google.com/maps/dir/?api=1&destination=${encodeURIComponent(`${next.position[0]},${next.position[1]}`)}`} variant="secondary" block>Open directions in Google Maps</LinkButton>
-        <LinkButton to={`/driver/unload/${next.number}`} block large>I have arrived</LinkButton>
+        {mustLoadFirst(route) ? <LinkButton to="/driver/load" block large>Load the truck first</LinkButton> : <LinkButton to={`/driver/unload/${next.number}`} block large>I have arrived</LinkButton>}
       </>}>
       <AsyncView state={state}>{(route) => {
         const next = nextStop(route);

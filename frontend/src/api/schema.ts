@@ -326,6 +326,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/plan/move": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Move Stop
+         * @description Move one delivery to another truck, or to another place in a truck's order. Refused, with the reason, if a rule would break.
+         */
+        post: operations["move_stop_plan_move_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/history": {
         parameters: {
             query?: never;
@@ -338,6 +358,26 @@ export interface paths {
          * @description Finished days, newest first: what was delivered, by whom, signed by whom, and what went wrong.
          */
         get: operations["history_history_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/history/today": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * History Today
+         * @description Today so far, in the same form as a filed day (its signatures are read with /signatures).
+         */
+        get: operations["history_today_history_today_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -1228,6 +1268,13 @@ export interface components {
                 number,
                 number
             ][];
+            /** Loadedat */
+            loadedAt: string | null;
+            /**
+             * Needsloading
+             * @default true
+             */
+            needsLoading: boolean;
             /** Position */
             position: [
                 number,
@@ -1339,6 +1386,20 @@ export interface components {
             unit: "kg" | "litres" | "crates" | "boxes" | "packets" | "trays" | "pieces" | "vials" | "doses";
             /** Whereintruck */
             whereInTruck: string;
+        };
+        /**
+         * StopMove
+         * @description The office moves one delivery to another place in the plan: another truck, or another place in the same truck's order.
+         */
+        StopMove: {
+            /** Fromtruck */
+            fromTruck: string;
+            /** Stopnumber */
+            stopNumber: number;
+            /** Totruck */
+            toTruck: string;
+            /** Toposition */
+            toPosition: number;
         };
         /** SummaryEvent */
         SummaryEvent: {
@@ -2086,6 +2147,39 @@ export interface operations {
             };
         };
     };
+    move_stop_plan_move_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["StopMove"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     history_history_get: {
         parameters: {
             query?: never;
@@ -2102,6 +2196,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryDay"][];
+                };
+            };
+        };
+    };
+    history_today_history_today_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HistoryDay"];
                 };
             };
         };

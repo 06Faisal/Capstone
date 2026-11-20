@@ -3,7 +3,6 @@ import { api } from "@/api";
 import { Icon } from "@/components/Icon";
 import { ThemeToggle } from "@/components/ThemeToggle";
 import { signOut } from "@/lib/session";
-import { DRIVER_APP_URL } from "@/lib/sites";
 import { useAsync } from "@/lib/useAsync";
 import "./OfficeLayout.css";
 
@@ -42,7 +41,6 @@ export function OfficeLayout() {
         </nav>
         <div className="office__tools">
           <ThemeToggle />
-          {DRIVER_APP_URL && <a href={DRIVER_APP_URL} target="_blank" rel="noopener" className="btn btn--ghost btn--small" title="Open the driver app, on its own site"><Icon name="phone" size={16} />Driver app</a>}
           <button type="button" className="btn btn--ghost btn--small" onClick={() => void signOut()}><Icon name="signout" size={16} />Sign out</button>
         </div>
       </header>

@@ -16,6 +16,8 @@ export function useMyRoute() {
   return useAsync(() => routeOf(truck), [truck]);
 }
 export const cargoChip = (r: Route) => ({ temp: r.cargoTemp, warm: isWarm(r) });
+/** Goods can be delivered only once they are on board: loaded at the depot, or taken over on the road by a spare truck. */
+export const mustLoadFirst = (r: Route) => r.needsLoading && !r.loadedAt;
 
 /** "Unload here" list: one line per cargo item with where it sits and how much. */
 export function ItemList({ items, title = "Unload here" }: { items: StopItem[]; title?: string }) {

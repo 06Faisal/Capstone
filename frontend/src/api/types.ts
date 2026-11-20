@@ -29,6 +29,7 @@ export type StopItem = S["StopItem"];
 export type Stop = S["Stop"];
 export type Route = S["Route"];
 export type Plan = S["Plan"];
+export type StopMove = S["StopMove"];
 export type ProblemOption = S["ProblemOption"];
 export type Problem = S["Problem"];
 export type DoorEvent = S["DoorEvent"];

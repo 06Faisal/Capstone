@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field, StringConstraints
 
 from . import ai, auth, catalogue, config, live
-from .models import (Availability, GpsFix, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
+from .models import (Availability, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
                      Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service
 from .store import Store
@@ -178,10 +178,20 @@ def create_app(store: Store | None = None) -> FastAPI:
     def summary() -> DaySummary:
         return svc.summary()
 
+    @app.post("/plan/move", tags=["office"])
+    def move_stop(move: StopMove) -> Plan:
+        """Move one delivery to another truck, or to another place in a truck's order. Refused, with the reason, if a rule would break."""
+        return svc.move_stop(move)
+
     @app.get("/history", tags=["office"])
     def history() -> list[HistoryDay]:
         """Finished days, newest first: what was delivered, by whom, signed by whom, and what went wrong."""
         return svc.history()
+
+    @app.get("/history/today", tags=["office"])
+    def history_today() -> HistoryDay:
+        """Today so far, in the same form as a filed day (its signatures are read with /signatures)."""
+        return svc.today_record()
 
     @app.get("/history/{history_id}/signatures/{truck_id}/{order_id}", tags=["office"])
     def history_signature(history_id: Key, truck_id: TruckId, order_id: Key) -> Signature:

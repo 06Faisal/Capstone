@@ -124,7 +124,9 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 
 /* ---------- Map ---------- */
 .map { border-radius: var(--radius-lg); overflow: hidden; border: 1px solid var(--border); position: relative; isolation: isolate; }
-[data-theme="dark"] .map .leaflet-tile-pane { filter: brightness(0.72) contrast(1.08) saturate(0.7); }
+/* The base map is shown in quiet grey so that only the truck routes carry colour. */
+.map .leaflet-tile-pane { filter: grayscale(1) brightness(1.04) contrast(0.88); opacity: 0.9; }
+[data-theme="dark"] .map .leaflet-tile-pane { filter: grayscale(1) invert(1) brightness(0.82) contrast(0.92); opacity: 1; }
 .map .leaflet-container { font-family: var(--font); background: var(--sunken); }
 .panel .map { border: 0; border-radius: 0; }
 .map-pill { padding: 2px 8px; border-radius: 999px; color: #fff; font: 600 12px var(--font); border: 2px solid #fff; white-space: nowrap; transform: translate(-50%, -50%); display: inline-block; }
@@ -151,8 +153,8 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 
 /* ---------- Signatures ---------- */
 .sigpad { position: relative; display: flex; flex-direction: column; gap: 6px; }
-.sigpad__canvas { width: 100%; height: clamp(150px, 28vh, 240px); border-radius: var(--radius); border: 1px dashed var(--border-strong); background: #fff; touch-action: none; cursor: crosshair; }
-.sigpad__hint { position: absolute; left: 50%; top: calc(clamp(150px, 28vh, 240px) / 2); transform: translate(-50%, -50%); color: #9ca3af; font-size: 15px; pointer-events: none; }
+.sigpad__canvas { width: 100%; height: clamp(150px, 42vw, 220px); border-radius: var(--radius); border: 1px dashed var(--border-strong); background: #fff; touch-action: none; cursor: crosshair; }
+.sigpad__hint { position: absolute; left: 50%; top: calc(clamp(150px, 42vw, 220px) / 2); transform: translate(-50%, -50%); color: #9ca3af; font-size: 15px; pointer-events: none; }
 .sig-link { align-self: flex-start; border: 0; background: none; padding: 0; color: var(--text); font: inherit; font-size: 12.5px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; cursor: pointer; }
 .sig-dialog { text-align: left; border: 0; border-radius: var(--radius-lg); padding: var(--s5); width: min(92vw, 460px); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .sig-dialog::backdrop { background: rgba(6, 10, 19, 0.55); }
@@ -163,3 +165,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .history-day > summary { padding: 10px var(--s5); cursor: pointer; color: var(--text-muted); font-size: 13px; border-bottom: 1px solid var(--border); }
 .history-day:not([open]) > summary { border-bottom: 0; }
 .history-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); padding: var(--s4) var(--s5); border-top: 1px solid var(--border); }
+.toggle--compact { flex: 0 0 auto; min-width: 84px; min-height: 40px; padding: 0 14px; }
+.plan-edit { display: flex; gap: 6px; align-items: center; }
+.plan-edit .btn { min-height: 32px; padding: 0 10px; }
+.plan-edit select { min-height: 32px; width: auto; }
