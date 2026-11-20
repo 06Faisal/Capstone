@@ -7,7 +7,7 @@ import "./ui.css";
 
 /** Shared building blocks. Every screen is assembled from these, so a change here changes the whole app. */
 
-type Variant = "primary" | "secondary" | "danger" | "ghost";
+type Variant = "primary" | "secondary" | "danger" | "ghost" | "accent";
 type ButtonLook = { variant?: Variant; block?: boolean; large?: boolean; small?: boolean };
 const btnClass = ({ variant = "primary", block, large, small }: ButtonLook) => ["btn", `btn--${variant}`, block && "btn--block", large && "btn--large", small && "btn--small"].filter(Boolean).join(" ");
 

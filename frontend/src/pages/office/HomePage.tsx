@@ -1,11 +1,13 @@
+import { useState, type ReactNode } from "react";
 import { Link } from "react-router-dom";
 import { api } from "@/api";
-import type { Plan } from "@/api/types";
-import { MapView } from "@/components/MapView";
+import type { Plan, Problem, Route, Stop } from "@/api/types";
+import { Icon } from "@/components/Icon";
 import { NoPlan } from "@/components/NoPlan";
-import { AsyncView, Figure, Figures, LinkButton, Notice, PageHeader, Panel, Tag } from "@/components/ui";
-import { doneStops, itemsLine, nextStop, rupees, temperature } from "@/lib/format";
+import { AsyncView, LinkButton } from "@/components/ui";
+import { itemsLine, riskText, rupees, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
+import "./HomePage.css";
 
 /** One line saying what today's travel times and temperatures are based on. */
 export function ConditionsLine({ plan }: { plan: Plan }) {
@@ -18,78 +20,155 @@ export function ConditionsLine({ plan }: { plan: Plan }) {
   );
 }
 
+/** How the overview groups deliveries. Remembered on this device. */
+type View = "status" | "truck";
+const VIEW_KEY = "coldchain-overview-view";
+function savedView(): View {
+  try { return localStorage.getItem(VIEW_KEY) === "truck" ? "truck" : "status"; } catch { return "status"; }
+}
+
+const stopped = (r: Route) => r.status === "Broken down" || r.status === "Cooling failed";
+
 export function HomePage() {
   const state = useAsync(async () => {
     const [plan, problems, orders, trucks] = await Promise.all([api.getPlan(), api.getProblems(), api.getOrders(), api.getTrucks()]);
     return { plan, problems, orders, trucks };
   });
+  const [view, setViewState] = useState<View>(savedView);
+  const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage blocked: the choice lasts until reload */ } };
+
   return (
     <AsyncView state={state}>{({ plan, problems, orders, trucks }) => {
       if (plan.routes.length === 0) return <NoPlan title="Overview" plan={plan} orders={orders.length} trucks={trucks.length} />;
       const all = plan.routes.flatMap((r) => r.stops);
-      const done = all.filter((s) => s.status === "done").length;
-      const waiting = all.filter((s) => s.status === "waiting").length;
+      const done = all.filter((s) => s.status === "done");
+      const onTime = done.filter((s) => !s.late).length;
+      const risky = all.filter((s) => s.risky).length;
       const open = problems.filter((p) => p.options.length > 0 && !p.chosenOptionId);
-      const upcoming = plan.routes.flatMap((r) => { const s = nextStop(r); return s ? [{ r, s }] : []; }).sort((a, b) => a.s.eta.localeCompare(b.s.eta));
       return (
         <>
-          <PageHeader title="Overview" subtitle={`${plan.date}, ${plan.depotName}`}
-            actions={<><LinkButton to="/orders" variant="secondary">Add an order</LinkButton><LinkButton to="/live">Open live map</LinkButton></>} />
-          {open.map((p) => (
-            <Notice key={p.id} tone="warn">
-              <div className="row-between">
-                <div><div className="strong">{p.title}</div><div>{p.summary}</div></div>
-                <LinkButton to="/problems">Compare {p.options.length} options</LinkButton>
-              </div>
-            </Notice>
-          ))}
-          <Figures>
-            <Figure label="Deliveries done" value={`${done} of ${all.length}`} />
-            <Figure label="Waiting on a problem" value={waiting} tone={waiting ? "warn" : undefined} />
-            <Figure label="Trucks out" value={plan.routes.length} />
-            <Figure label="Total distance" value={`${plan.totalKm} km`} />
-            <Figure label="Estimated cost" value={rupees(plan.estimatedCost)} />
-          </Figures>
-          <div className="split split--wide-side">
-            <Panel title="Where the trucks are" actions={<Link to="/live">Full map</Link>} flush>
-              <MapView routes={plan.routes} depot={plan.depot} center={plan.depot} zoom={11} height={420} flat />
-            </Panel>
-            <div className="stack">
-              <Panel title="Trucks" flush>
-                <table className="table">
-                  <thead><tr><th>Truck</th><th>Done</th><th>Status</th></tr></thead>
-                  <tbody>
-                    {plan.routes.map((r) => (
-                      <tr key={r.truckId}>
-                        <td><span className="row-tight"><span className="dot" style={{ background: r.color }} /><span className="strong">{r.truckId}</span></span></td>
-                        <td>{doneStops(r).length} of {r.stops.length}</td>
-                        <td><Tag tone={r.status === "On time" ? "ok" : "warn"}>{r.status}</Tag></td>
-                      </tr>
-                    ))}
-                  </tbody>
-                </table>
-              </Panel>
-              <Panel title="Next deliveries" flush>
-                {upcoming.length === 0 ? <p className="empty">Every delivery is done.</p> : (
-                  <table className="table">
-                    <thead><tr><th>Due</th><th>Shop</th><th>Truck</th></tr></thead>
-                    <tbody>
-                      {upcoming.map(({ r, s }) => (
-                        <tr key={r.truckId}>
-                          <td className="nowrap">{s.status === "waiting" ? <Tag tone="warn">Waiting</Tag> : s.eta}</td>
-                          <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}. {itemsLine(s.items)}</div></td>
-                          <td className="nowrap">{r.truckId}</td>
-                        </tr>
-                      ))}
-                    </tbody>
-                  </table>
-                )}
-              </Panel>
+          <section className="ov-hero">
+            <div>
+              <div className="eyebrow">{plan.date} · {plan.depotName}</div>
+              <h1 className="ov-title display">{done.length} delivered.<br /><span className="text-accent">{all.length - done.length} on the way.</span></h1>
             </div>
-          </div>
+            <div className="ov-side">
+              <div className="seg" role="group" aria-label="Group deliveries">
+                <button type="button" aria-pressed={view === "status"} onClick={() => setView("status")}>By status</button>
+                <button type="button" aria-pressed={view === "truck"} onClick={() => setView("truck")}>By truck</button>
+              </div>
+              <div className="ov-stats">
+                <div><div className="ov-stat display num">{done.length ? `${Math.round((onTime / done.length) * 100)}%` : "—"}</div><div className="muted small">On time</div></div>
+                <div><div className={`ov-stat display num${risky ? " text-accent" : ""}`}>{risky}</div><div className="muted small">Risky trips</div></div>
+                <div><div className="ov-stat display num">{rupees(plan.estimatedCost)}</div><div className="muted small">Estimated cost</div></div>
+              </div>
+            </div>
+          </section>
+
+          <section className="ov-progress" aria-label="Progress of each truck">
+            {plan.routes.map((r) => (
+              <div key={r.truckId} className="ov-bar">
+                <b>{r.truckId}</b>
+                <div className="ov-bar__segs" role="img" aria-label={`${r.truckId}: ${r.stops.filter((s) => s.status === "done").length} of ${r.stops.length} delivered${stopped(r) ? `, ${r.status.toLowerCase()}` : ""}`}>
+                  {r.stops.map((s) => <span key={s.number} className={`ov-seg ov-seg--${s.status === "done" ? "done" : s.status === "waiting" ? "stuck" : "open"}`} />)}
+                </div>
+                <span className="muted num right">{r.stops.filter((s) => s.status === "done").length}/{r.stops.length}</span>
+              </div>
+            ))}
+          </section>
+
+          {view === "status" ? <ByStatus plan={plan} open={open} /> : <ByTruck plan={plan} />}
           <ConditionsLine plan={plan} />
         </>
       );
     }}</AsyncView>
+  );
+}
+
+function Column({ title, n, tone, children }: { title: string; n: string; tone: "accent" | "strong" | "ok"; children: ReactNode }) {
+  return (
+    <section className="ov-col">
+      <div className="ov-col__head"><span className={`ov-dot ov-dot--${tone}`} /><h2>{title}</h2><span className="muted small num">{n}</span></div>
+      {children}
+    </section>
+  );
+}
+
+function Card({ title, sub, meta, tone, children }: { title: string; sub: string; meta?: string; tone?: "warn" | "done"; children?: ReactNode }) {
+  return (
+    <article className={`ov-card${tone ? ` ov-card--${tone}` : ""}`}>
+      <div className="row-between"><b className="ov-card__title">{title}</b>{meta && <span className="muted small num nowrap">{meta}</span>}</div>
+      <div className="muted small">{sub}</div>
+      {children}
+    </article>
+  );
+}
+
+function ByStatus({ plan, open }: { plan: Plan; open: Problem[] }) {
+  const pairs = plan.routes.flatMap((r) => r.stops.map((s) => ({ r, s })));
+  const watch = pairs.filter(({ s }) => s.status !== "done" && s.status !== "waiting" && (s.risky || s.late));
+  const next = plan.routes.flatMap((r) => { const s = r.stops.find((x) => x.status === "next"); return s && !stopped(r) ? [{ r, s }] : []; }).sort((a, b) => a.s.eta.localeCompare(b.s.eta));
+  const later = pairs.filter(({ s }) => s.status === "later").length;
+  const done = pairs.filter(({ s }) => s.status === "done").sort((a, b) => (b.s.deliveredAt ?? "").localeCompare(a.s.deliveredAt ?? ""));
+  const why = (s: Stop) => [s.late && "late", s.risky && `risk ${riskText(s.risk)}`].filter(Boolean).join(" · ");
+  return (
+    <div className="ov-board">
+      <Column title="Needs attention" n={String(open.length + watch.length)} tone="accent">
+        {open.length + watch.length === 0 && <p className="ov-empty">Nothing needs you right now.</p>}
+        {open.map((p) => (
+          <Card key={p.id} tone="warn" title={p.title} sub={p.summary} meta={p.raisedAt}>
+            <LinkButton to="/problems" variant="accent" block>Compare {p.options.length} options</LinkButton>
+          </Card>
+        ))}
+        {watch.map(({ r, s }) => <Card key={`${r.truckId}-${s.number}`} tone="warn" title={`${s.shop} · ${itemsLine(s.items)}`} sub={`${r.truckId} · ${why(s)}${s.risky ? " · check the cooling" : ""}`} meta={s.eta} />)}
+      </Column>
+      <Column title="Next stops" n={later ? `${next.length} + ${later} later` : String(next.length)} tone="strong">
+        {next.length === 0 && <p className="ov-empty">No truck is on its way to a shop.</p>}
+        {next.map(({ r, s }) => {
+          const n = r.stops.length, d = r.stops.filter((x) => x.status === "done").length;
+          return (
+            <Card key={r.truckId} title={s.shop} sub={`${s.area} · ${r.truckId} · ${itemsLine(s.items)}`} meta={s.eta}>
+              <div className="ov-track"><div style={{ width: `${Math.round((d / n) * 100)}%` }} /></div>
+            </Card>
+          );
+        })}
+      </Column>
+      <Column title="Delivered" n={String(done.length)} tone="ok">
+        {done.length === 0 && <p className="ov-empty">Nothing delivered yet.</p>}
+        {done.slice(0, 6).map(({ r, s }) => <Card key={`${r.truckId}-${s.number}`} tone="done" title={s.shop} sub={`${r.truckId} · ${itemsLine(s.items)}${s.late ? " · late" : ""}`} meta={s.deliveredAt ?? undefined} />)}
+        {done.length > 6 && <Link to="/summary" className="ov-more">See all {done.length} in the day report</Link>}
+      </Column>
+    </div>
+  );
+}
+
+function ByTruck({ plan }: { plan: Plan }) {
+  return (
+    <div className="ov-lanes">
+      {plan.routes.map((r) => {
+        const d = r.stops.filter((s) => s.status === "done").length;
+        return (
+          <section key={r.truckId} className={`ov-lane${stopped(r) ? " ov-lane--stopped" : ""}`} aria-label={`Truck ${r.truckId}`}>
+            <div className="ov-lane__head">
+              <span className="ov-lane__icon" style={{ color: `color-mix(in srgb, ${r.color} 70%, var(--text))`, background: `color-mix(in srgb, ${r.color} 18%, transparent)` }}><Icon name="truck" size={18} /></span>
+              <div className="grow"><div className="strong">{r.truckId}</div><div className="muted small">{r.driver} · {r.truckType}</div></div>
+              <span className="small strong num">{d}/{r.stops.length}</span>
+            </div>
+            {stopped(r) && <LinkButton to="/problems" variant="accent" block small>{r.status} · decide</LinkButton>}
+            {r.stops.map((s) => {
+              const kind = s.status === "done" ? "done" : s.status === "waiting" ? "stuck" : s.status === "next" ? "next" : s.risky || s.late ? "risky" : "later";
+              const tag = { done: "Done", stuck: "Waiting", next: "Next", risky: s.late ? "Late" : "Risky", later: "" }[kind];
+              return (
+                <div key={s.number} className={`ov-stop ov-stop--${kind}`}>
+                  <span className="ov-stop__n num">{s.number}</span>
+                  <div className="grow"><div className="ov-stop__name">{s.shop}</div><div className="ov-stop__time num">{s.status === "done" ? s.deliveredAt : s.eta}</div></div>
+                  {kind === "done" ? <Icon name="check" size={16} /> : tag && <span className="ov-stop__tag">{tag}</span>}
+                </div>
+              );
+            })}
+          </section>
+        );
+      })}
+    </div>
   );
 }

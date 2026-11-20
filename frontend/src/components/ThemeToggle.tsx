@@ -1,13 +1,12 @@
 import { useTheme } from "@/lib/theme";
-import { Icon } from "./Icon";
 
-/** Switches between the light and the dark scheme. */
+/** Light or dark, as two pills side by side. */
 export function ThemeToggle() {
   const [theme, setTheme] = useTheme();
-  const next = theme === "dark" ? "light" : "dark";
   return (
-    <button type="button" className="btn btn--ghost btn--small" onClick={() => setTheme(next)} aria-label={`Switch to ${next} mode`}>
-      <Icon name={theme === "dark" ? "sun" : "moon"} size={16} />{theme === "dark" ? "Light" : "Dark"}
-    </button>
+    <div className="seg" role="group" aria-label="Appearance">
+      <button type="button" aria-pressed={theme === "light"} onClick={() => setTheme("light")}>Light</button>
+      <button type="button" aria-pressed={theme === "dark"} onClick={() => setTheme("dark")}>Dark</button>
+    </div>
   );
 }
