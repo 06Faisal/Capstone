@@ -240,3 +240,39 @@ def test_route_shape_ignores_what_only_adds_up_during_the_day(client):
     assert replan.shape(r) == before
     r.stops.reverse()
     assert replan.shape(r) != before
+
+
+# ---------------- Truck temperatures
+def test_each_truck_is_set_for_the_goods_it_carries(client):
+    for r in client.get("/plan").json()["routes"]:
+        items = [it for s in r["stops"] for it in s["items"]]
+        products = {p["name"]: p for p in client.get("/products").json()}
+        lo = max(products[it["name"]]["storageMinC"] for it in items)
+        hi = min(products[it["name"]]["storageMaxC"] for it in items)
+        assert lo <= r["setTemp"] <= hi, (r["truckId"], r["setTemp"], lo, hi)  # never outside what any product on board accepts
+
+
+def test_goods_no_truck_can_keep_are_left_out_with_the_reason(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    empty.post("/trucks", json={"id": "K-01", "type": "cool", "capacity": 100, "driver": "D"})
+    odd = {"product": "Seed potatoes", "category": "vegetables and greens", "quantity": 5, "unit": "crates", "halfLifeHours": 2000, "storageMinC": 8.5, "storageMaxC": 9.5}
+    _order(empty, "Farm", "Hebbal", [odd])
+    plan = empty.get("/plan").json()
+    assert plan["routes"] == [] and any("no truck can keep Seed potatoes" in u for u in plan["unplanned"])
+    line = empty.post("/check", json=[{k: odd[k] for k in ("product", "category", "storageMinC", "storageMaxC")}]).json()["lines"][0]
+    assert line["truckType"] is None and "No truck can keep" in line["problem"]
+
+
+def test_too_warm_depends_on_the_goods_on_board(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Fish shop", "Hebbal", [_item(empty, "Rohu fish", 50)])  # kept at 0 to 2 °C
+    route = empty.get("/driver/C-01/route").json()
+    assert route["setTemp"] == 1 and route["maxTemp"] == 3
+    assert empty.post("/driver/C-01/temperature", json={"tempC": 4}).json()["tooWarm"]  # fine for milk, too warm for fish
+
+
+def test_medicines_get_no_margin(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Clinic", "Hebbal", [_item(empty, "Insulin", 50)])  # 2 to 8 °C
+    assert empty.get("/driver/C-01/route").json()["maxTemp"] == 8
+    assert empty.post("/driver/C-01/temperature", json={"tempC": 8.4}).json()["tooWarm"]

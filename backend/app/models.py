@@ -110,6 +110,7 @@ class KeepApart(Model):
 class CheckLine(Model):
     truck_type: Optional[TruckType]
     keep_apart: list[KeepApart]
+    problem: Optional[str] = None  # e.g. no truck can be set within its storage range
 
 
 class CheckResult(Model):
@@ -254,7 +255,8 @@ class Route(Model):
     color: str
     status: Literal["On time", "Running late", "Broken down", "Cooling failed"]
     cargo_temp: float
-    set_temp: float
+    set_temp: float  # what the truck is set to for the goods on board
+    max_temp: float  # a reading above this is too warm for the goods on board
     km: float
     loaded_crates: float
     capacity: float

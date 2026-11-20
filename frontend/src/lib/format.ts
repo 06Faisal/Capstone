@@ -27,7 +27,8 @@ export const nextStop = (r: Route): Stop | undefined => r.stops.find((s) => s.st
 /** How many product lines are still in the truck. */
 export const onBoard = (r: Route) => openStops(r).reduce((a, s) => a + s.items.length, 0);
 /** A cargo is "a little warm" when it is more than 1 °C above its set temperature. */
-export const isWarm = (r: Route) => r.cargoTemp > r.setTemp + 1;
+/** Warmer than the goods on board accept (the same limit the server uses to tell the office). */
+export const isWarm = (r: Route) => r.cargoTemp > r.maxTemp;
 /** Exposure score as the share of freshness expected to be lost on the road: "1.4%". */
 export const riskText = (risk: number) => `${(risk * 100).toFixed(1)}%`;
 

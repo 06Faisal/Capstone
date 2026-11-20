@@ -332,7 +332,7 @@ class Service:
                 ev = self.store.get("loading", r.truck_id, DoorEvent)
                 if ev:
                     raise Conflict(f"Truck {r.truck_id} was loaded at {ev.time}, so its goods can no longer move to another truck.")
-            need = catalogue.truck_type_for(min(it.storage_min_c for it in stop.items), max(it.storage_max_c for it in stop.items))
+            need = catalogue.truck_type_for(max(it.storage_min_c for it in stop.items), min(it.storage_max_c for it in stop.items))  # what all its goods accept
             if dst.truck_type != need:
                 raise Conflict(f"{stop.shop}'s goods need a {catalogue.truck_phrase(need)}; {dst.truck_id} is a {catalogue.truck_phrase(dst.truck_type)}.")
             if any(s.order_id == stop.order_id for s in dst.stops):
@@ -513,7 +513,8 @@ class Service:
         route = self._route(plan, truck_id)
         minute = at if at is not None else live.now_minute()
         route.readings = [r for r in route.readings if r[0] <= minute][-(config.MAX_READINGS - 1):] + [(minute, temp_c)]
-        limit = config.SAFE_MAX_TEMP[route.truck_type]
+        done = {d.order_id for d in self.delivered() if d.truck_id == route.truck_id}
+        limit = planner.alarm_limit(route.truck_type, [it for s in route.stops if s.order_id not in done for it in s.items])
         failing = route.cooling_failed_minute is not None and route.cooling_restored_minute is None
         recovered = temp_c <= limit and failing and minute >= route.cooling_failed_minute  # type: ignore[operator]
         if recovered:

@@ -71,7 +71,7 @@ export function TruckPage() {
           <>
             <Panel tone={warm ? "warn" : undefined}>
               <div className="muted">Cargo temperature</div>
-              <div className="row-tight" style={{ alignItems: "baseline" }}><span className={`door__clock${warm ? " text-warn" : ""}`}>{temperature(route.cargoTemp)}</span><span className="muted">should be {route.setTemp} °C</span></div>
+              <div className="row-tight" style={{ alignItems: "baseline" }}><span className={`door__clock${warm ? " text-warn" : ""}`}>{temperature(route.cargoTemp)}</span><span className="muted">set to {route.setTemp} °C, at most {route.maxTemp} °C for these goods</span></div>
               <div className={`strong ${warm ? "text-warn" : "text-ok"}`} style={{ marginTop: 6 }}>{warm ? "A little warm. Keep the doors shut until the next stop." : "Normal"}</div>
             </Panel>
             <TemperatureEntry truck={truck} setTemp={route.setTemp} onSaved={() => void state.reload()} />

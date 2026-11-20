@@ -164,6 +164,7 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
         </div>
       )}
 
+      {check?.problem && <Notice tone="warn">{check.problem} Check the storage temperatures.</Notice>}
       {truck && (
         <div className="small stack-sm">
           <div className="row-tight"><span className="muted">Travels in a</span><Tag>{truck}</Tag></div>

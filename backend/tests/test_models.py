@@ -32,6 +32,8 @@ def test_truck_types():
     assert catalogue.truck_type_for(-25, -18) == "frozen"
     assert catalogue.truck_type_for(12, 14) == "cool"
     assert catalogue.truck_type_for(2, 8) == "chilled"
+    assert catalogue.truck_type_for(7, 10) == "chilled"  # shares more with the chilled range than the cool one
+    assert catalogue.truck_type_for(8.5, 9.5) is None and catalogue.truck_type_for(16, 20) is None
 
 
 def test_conflicts():

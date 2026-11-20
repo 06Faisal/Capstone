@@ -11,7 +11,7 @@ from typing import Optional, Sequence
 from . import config, quality
 from .live import nearest_area
 from .models import Effect, Model, ProblemOption, ProblemKind, Truck
-from .planner import PlanRoute, PlanStop, StoredPlan, expected_cost, hhmm, is_late, item_value, resequence, schedule, travel
+from .planner import PlanRoute, PlanStop, StoredPlan, expected_cost, hhmm, is_late, item_value, resequence, route_set_point, schedule, travel
 from .store import Store
 
 
@@ -60,7 +60,7 @@ def _spare_route(sit: Situation, spare: Truck, depot, color: str, store: Store, 
     takeover_done = sit.minute + to_truck + config.TRANSFER_MINUTES
     stops = [s.model_copy(deep=True) for s in sit.left]
     if best_order:
-        stops = resequence(stops, takeover_done, sit.position, store, config.SET_TEMP[sit.route.truck_type])
+        stops = resequence(stops, takeover_done, sit.position, store, route_set_point(sit.route))
     return PlanRoute(truck_id=spare.id, truck_type=spare.type, driver=spare.driver, color=color, capacity=spare.capacity, loaded_minute=sit.route.loaded_minute,
                      start_minute=sit.minute, start_position=depot, via=sit.position, stops=stops, end_position=depot,
                      cooling_failed_minute=sit.minute if cooling else None, cooling_restored_minute=takeover_done if cooling else None)
@@ -77,7 +77,8 @@ def candidates(kind: ProblemKind, sit: Situation, spares: Sequence[Truck], depot
     """(id, name, description, routes) for each option that makes sense for this problem."""
     r, out = sit.route, []
     order = sit.done + sit.left
-    warm = quality.rate_per_hour(1.0, ambient[int(sit.minute // 60) % 24], config.SET_TEMP[r.truck_type]) / quality.rate_per_hour(1.0, config.SET_TEMP[r.truck_type], config.SET_TEMP[r.truck_type])
+    set_c = route_set_point(r)
+    warm = quality.rate_per_hour(1.0, ambient[int(sit.minute // 60) % 24], set_c) / quality.rate_per_hour(1.0, set_c, set_c)
     spare = spares[0] if spares else None
     if kind == "breakdown":
         out.append(("wait", "Wait for the repair", f"{r.truck_id} stays where it is until the mechanic finishes (about {config.EXPECTED_REPAIR_HOURS:g} hours), then carries on with its route.",
@@ -85,13 +86,13 @@ def candidates(kind: ProblemKind, sit: Situation, spares: Sequence[Truck], depot
     if kind == "cooling":
         out.append(("keep", "Carry on as planned", f"{r.truck_id} keeps driving its route while the cargo slowly warms.",
                     [_copy(r, stops=order, cooling_failed_minute=sit.minute, cooling_restored_minute=None)]))
-        reordered = resequence(sit.left, sit.minute, sit.position, store, config.SET_TEMP[r.truck_type], warm_factor=warm)
+        reordered = resequence(sit.left, sit.minute, sit.position, store, set_c, warm_factor=warm)
         out.append(("reorder", "Carry on, fastest-spoiling first", f"{r.truck_id} keeps driving but changes the stop order so the goods that spoil fastest arrive first.",
                     [_copy(r, stops=sit.done + reordered, cooling_failed_minute=sit.minute, cooling_restored_minute=None)]))
     if kind == "traffic":
         out.append(("keep", "Keep the planned order", f"{r.truck_id} sits through the traffic and visits the shops as planned.",
                     [_copy(r, stops=order, slowdown_from=sit.minute, slowdown=config.TRAFFIC_SLOWDOWN)]))
-        reordered = resequence(sit.left, sit.minute, sit.position, store, config.SET_TEMP[r.truck_type], slowdown=config.TRAFFIC_SLOWDOWN)
+        reordered = resequence(sit.left, sit.minute, sit.position, store, set_c, slowdown=config.TRAFFIC_SLOWDOWN)
         out.append(("reorder", "Change the stop order", f"{r.truck_id} visits the shops in a new order chosen for the traffic right now.",
                     [_copy(r, stops=sit.done + reordered, slowdown_from=sit.minute, slowdown=config.TRAFFIC_SLOWDOWN)]))
     if kind == "cannot-deliver" and sit.left:

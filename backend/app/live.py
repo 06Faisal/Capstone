@@ -6,7 +6,7 @@ from typing import Optional, Sequence
 
 from . import config, geo, quality
 from .models import Conditions, Gps, LatLng, Model, Plan, Reading, Route, Stop, StopItem
-from .planner import PlanRoute, Progress, Schedule, StoredPlan, expected_cost, hhmm, is_late, item_load, schedule
+from .planner import PlanRoute, Progress, Schedule, StoredPlan, alarm_limit, expected_cost, hhmm, is_late, item_load, route_set_point, schedule
 from .planner import minute_of as planner_minute
 from .store import Store
 
@@ -121,7 +121,8 @@ def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: d
     status = status_of(route, sched, set(done), now)
     waiting = status in ("Broken down", "Cooling failed") and route.hold_position is not None
     stops, marked_next = [], False
-    set_c = config.SET_TEMP[route.truck_type]
+    set_c = route_set_point(route)
+    limit = alarm_limit(route.truck_type, [it for s in route.stops if s.order_id not in done for it in s.items])
     for n, (s, eta, qs) in enumerate(zip(route.stops, sched.etas, sched.qualities), start=1):
         rec = done.get(s.order_id)
         if rec:
@@ -153,9 +154,9 @@ def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: d
         cargo = max(cargo, past[-1]) if status == "Cooling failed" else past[-1]
     on_board = sum(item_load(it) for s in route.stops if s.order_id not in done for it in s.items) + short_load(done)
     return Route(truck_id=route.truck_id, truck_type=route.truck_type, driver=route.driver, color=route.color, status=status,  # type: ignore[arg-type]
-                 cargo_temp=round(cargo, 1), set_temp=set_c, km=round(sched.km, 1), loaded_crates=round(on_board, 1), capacity=route.capacity,
+                 cargo_temp=round(cargo, 1), set_temp=set_c, max_temp=round(limit, 1), km=round(sched.km, 1), loaded_crates=round(on_board, 1), capacity=route.capacity,
                  driven=driven, remaining=remaining, position=position, gps=gps, stops=stops, loaded_at=loaded_at, needs_loading=route.via is None,
-                 readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > config.SAFE_MAX_TEMP[route.truck_type]) for m, c in reversed(route.readings)])
+                 readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > limit) for m, c in reversed(route.readings)])
 
 
 def view_plan(plan: StoredPlan, store: Store, ambient: Sequence[float], delivered: Sequence[Delivered], now: float, depot_name: str,

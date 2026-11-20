@@ -581,6 +581,8 @@ export interface components {
             truckType: ("chilled" | "cool" | "frozen") | null;
             /** Keepapart */
             keepApart: components["schemas"]["KeepApart"][];
+            /** Problem */
+            problem: string | null;
         };
         /** CheckResult */
         CheckResult: {
@@ -1254,6 +1256,8 @@ export interface components {
             cargoTemp: number;
             /** Settemp */
             setTemp: number;
+            /** Maxtemp */
+            maxTemp: number;
             /** Km */
             km: number;
             /** Loadedcrates */
