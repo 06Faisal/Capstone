@@ -15,6 +15,7 @@ Category = Literal["dairy", "fish and seafood", "meat and poultry", "eggs", "fru
 TruckType = Literal["chilled", "cool", "frozen"]
 Freshness = Literal["Good", "OK", "Watch"]
 ProblemKind = Literal["breakdown", "cooling", "traffic", "cannot-deliver", "other"]
+StopKind = Literal["drop", "collect"]  # drop: hand goods over at the shop; collect: take them on at another address first
 LatLng = tuple[float, float]
 
 # ---------------- Limits on what may be typed in. Everything that reaches the planner has passed these.
@@ -181,6 +182,9 @@ class BulkResult(Model):
 class Order(NewOrder):
     id: str
     position: Optional[LatLng] = None
+    # Where the goods are collected, when not at a depot (then a truck collects them first and drops them after). None: from a depot.
+    pickup_position: Optional[LatLng] = None
+    pickup_found: bool = True  # False when the pick-up address could not be found on the map
 
 
 class NewTruck(Model):
@@ -188,12 +192,14 @@ class NewTruck(Model):
     type: TruckType
     capacity: float = Field(ge=1, le=config.MAX_TRUCK_CAPACITY, allow_inf_nan=False)
     driver: Name
-    spare: bool = False  # kept at the depot; used only when another truck has a problem
+    spare: bool = False  # kept at its depot; used only when another truck has a problem
+    base: Optional[Address] = None  # the depot it starts and ends its day at, when not the main depot
 
 
 class Truck(NewTruck):
     role: str
     available_today: bool = True
+    base_position: Optional[LatLng] = None  # where `base` is; None: the main depot (or `base` was not found, see role)
 
 
 class Availability(Model):
@@ -210,6 +216,8 @@ class StopItem(Model):
 
 class Stop(Model):
     number: int
+    stop_id: str  # the order's id for a drop; "<order id>-collect" for collecting it first
+    kind: StopKind
     order_id: str
     shop: str
     area: str
@@ -268,7 +276,8 @@ class Route(Model):
     driven: list[LatLng]
     remaining: list[LatLng]
     loaded_at: Optional[str] = None  # when the driver finished loading at the depot; None until then
-    needs_loading: bool = True  # False for a spare truck, which takes its cargo over on the road
+    needs_loading: bool = True  # False when nothing is loaded at the depot: a spare truck taking cargo over, or only goods collected on the way
+    base: str  # the depot it starts and ends at
     position: LatLng  # the phone's GPS position when fresh, otherwise where the truck should be by the plan
     gps: Optional[Gps] = None
     stops: list[Stop]
@@ -281,6 +290,11 @@ class Conditions(Model):
     weather: Literal["forecast", "typical"]  # forecast: today's hourly forecast; typical: a usual day this month
     outside_now_c: float
     outside_high_c: float
+
+
+class Depot(Model):
+    name: str
+    position: LatLng
 
 
 class StaleGoods(Model):
@@ -297,6 +311,7 @@ class Plan(Model):
     date: str
     depot_name: str
     depot: LatLng
+    bases: list["Depot"]  # every depot trucks start from today, for the map
     estimated_cost: float
     total_km: float
     checks: list[str]
@@ -439,8 +454,8 @@ class DeliveredLine(Model):
 class DeliveryRecord(Model):
     truck_id: TruckId
     at: Optional[ClockTime] = None  # when it happened on the phone, if it was sent later (no signal); see Service._when
-    # The order being delivered, not the stop's number: the office may change the stop order while the driver is unloading.
-    order_id: Key
+    # The stop (see Stop.stop_id), not its number: the office may change the stop order while the driver is unloading.
+    stop_id: Key
     door_seconds: int = Field(ge=0, le=config.MAX_DOOR_SECONDS)
     delivered: list[DeliveredLine] = Field(max_length=config.MAX_ITEMS_PER_ORDER)
     received_by: Name
@@ -469,7 +484,7 @@ class TemperatureResult(Model):
 class StopMove(Model):
     """The office moves one delivery to another place in the plan: another truck, or another place in the same truck's order."""
     from_truck: TruckId
-    order_id: Key  # which delivery; a stop number could point at another one if the list changed meanwhile
+    stop_id: Key  # which stop (Stop.stop_id); a stop number could point at another one if the list changed meanwhile
     to_truck: TruckId
     to_position: int = Field(ge=1, le=1000)  # place in the target truck's list of stops, 1 = first
 

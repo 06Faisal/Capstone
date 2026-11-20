@@ -678,8 +678,10 @@ export interface components {
         DeliveryRecord: {
             /** Truckid */
             truckId: string;
-            /** Orderid */
-            orderId: string;
+            /** At */
+            at?: string | null;
+            /** Stopid */
+            stopId: string;
             /** Doorseconds */
             doorSeconds: number;
             /** Delivered */
@@ -693,6 +695,16 @@ export interface components {
             damaged?: boolean;
             /** Signature */
             signature: string;
+        };
+        /** Depot */
+        Depot: {
+            /** Name */
+            name: string;
+            /** Position */
+            position: [
+                number,
+                number
+            ];
         };
         /** DoorEvent */
         DoorEvent: {
@@ -838,6 +850,8 @@ export interface components {
             doorSeconds: number;
             /** Stopsloaded */
             stopsLoaded: number;
+            /** At */
+            at?: string | null;
         };
         /** Login */
         Login: {
@@ -922,6 +936,8 @@ export interface components {
              * @default false
              */
             spare?: boolean;
+            /** Base */
+            base?: string | null;
         };
         /** Option */
         Option: {
@@ -961,6 +977,16 @@ export interface components {
                 number,
                 number
             ] | null;
+            /** Pickupposition */
+            pickupPosition: [
+                number,
+                number
+            ] | null;
+            /**
+             * Pickupfound
+             * @default true
+             */
+            pickupFound: boolean;
         };
         /** OrderItem */
         "OrderItem-Input": {
@@ -1054,6 +1080,16 @@ export interface components {
                 number,
                 number
             ] | null;
+            /** Pickupposition */
+            pickupPosition: [
+                number,
+                number
+            ] | null;
+            /**
+             * Pickupfound
+             * @default true
+             */
+            pickupFound: boolean;
             /** Deliveredat */
             deliveredAt: string | null;
             /**
@@ -1074,6 +1110,8 @@ export interface components {
                 number,
                 number
             ];
+            /** Bases */
+            bases: components["schemas"]["Depot"][];
             /** Estimatedcost */
             estimatedCost: number;
             /** Totalkm */
@@ -1149,6 +1187,8 @@ export interface components {
              * @default
              */
             note?: string;
+            /** At */
+            at?: string | null;
         };
         /** Product */
         "Product-Input": {
@@ -1333,6 +1373,8 @@ export interface components {
              * @default true
              */
             needsLoading: boolean;
+            /** Base */
+            base: string;
             /** Position */
             position: [
                 number,
@@ -1382,6 +1424,13 @@ export interface components {
         Stop: {
             /** Number */
             number: number;
+            /** Stopid */
+            stopId: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "drop" | "collect";
             /** Orderid */
             orderId: string;
             /** Shop */
@@ -1452,8 +1501,8 @@ export interface components {
         StopMove: {
             /** Fromtruck */
             fromTruck: string;
-            /** Orderid */
-            orderId: string;
+            /** Stopid */
+            stopId: string;
             /** Totruck */
             toTruck: string;
             /** Toposition */
@@ -1472,6 +1521,8 @@ export interface components {
         TemperatureRecord: {
             /** Tempc */
             tempC: number;
+            /** At */
+            at?: string | null;
         };
         /** TemperatureResult */
         TemperatureResult: {
@@ -1591,6 +1642,8 @@ export interface components {
              * @default false
              */
             spare: boolean;
+            /** Base */
+            base: string | null;
             /** Role */
             role: string;
             /**
@@ -1598,6 +1651,11 @@ export interface components {
              * @default true
              */
             availableToday: boolean;
+            /** Baseposition */
+            basePosition: [
+                number,
+                number
+            ] | null;
         };
         /** TruckLine */
         TruckLine: {

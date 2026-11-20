@@ -21,6 +21,12 @@ export const itemsLine = (items: StopItem[]) => {
 
 export const halfLifeText = (hours: number) => (hours < 48 && hours % 24 !== 0 ? `${hours} hours` : `${Math.round(hours / 24)} days`);
 
+/** A stop where goods are collected for a shop (before they are dropped there), as opposed to a drop. */
+export const isCollect = (s: Stop) => s.kind === "collect";
+/** How a stop is named on every screen: the shop, or "Collect for <shop>". */
+export const stopTitle = (s: Stop) => (isCollect(s) ? `Collect for ${s.shop}` : s.shop);
+/** The deliveries of a route (its drops), without the collections made for them. */
+export const drops = (r: Route) => r.stops.filter((s) => !isCollect(s));
 export const doneStops = (r: Route) => r.stops.filter((s) => s.status === "done");
 export const openStops = (r: Route) => r.stops.filter((s) => s.status !== "done");
 export const nextStop = (r: Route): Stop | undefined => r.stops.find((s) => s.status === "next") ?? r.stops.find((s) => s.status === "waiting");

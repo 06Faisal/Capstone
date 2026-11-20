@@ -4,7 +4,7 @@ import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton
 import { SignatureLink } from "@/components/SignaturePad";
 import { NoPlan } from "@/components/NoPlan";
 import { StaleNotice } from "@/components/StaleNotice";
-import { count, riskText, rupees } from "@/lib/format";
+import { count, drops, riskText, rupees, stopTitle } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { ConditionsLine } from "./HomePage";
 
@@ -22,9 +22,9 @@ export function PlanPage() {
     await state.reload();
   }
 
-  async function move(fromTruck: string, orderId: string, toTruck: string, toPosition: number) {
+  async function move(fromTruck: string, stopId: string, toTruck: string, toPosition: number) {
     setBusy(true); setError("");
-    try { await api.moveStop({ fromTruck, orderId, toTruck, toPosition }); } catch (e) { setError((e as Error).message); }
+    try { await api.moveStop({ fromTruck, stopId, toTruck, toPosition }); } catch (e) { setError((e as Error).message); }
     setBusy(false);
     await state.reload();
   }
@@ -33,7 +33,7 @@ export function PlanPage() {
     <AsyncView state={state}>{(plan) => {
       if (plan.routes.length === 0) return <NoPlan title="Plan" plan={plan} onChanged={() => void state.reload()} />;
       const route = plan.routes.find((r) => r.truckId === truckId) ?? plan.routes[0];
-      const stops = plan.routes.flatMap((r) => r.stops);
+      const stops = plan.routes.flatMap(drops);  // deliveries; collections are steps towards them
       const watch = stops.filter((s) => s.freshness === "Watch").length;
       const risky = stops.filter((s) => s.risky).length;
       const late = stops.filter((s) => s.late).length;
@@ -65,7 +65,7 @@ export function PlanPage() {
               {error && <div style={{ padding: "10px 16px 0" }}><Notice tone="error"><b>Not changed.</b> {error}</Notice></div>}
               {route.stops.some((s) => s.late) && <div style={{ padding: "10px 16px 0" }}><Notice tone="warn"><b>Warning:</b> {count(route.stops.filter((s) => s.late).length, "stop")} on this truck would arrive after the shop's delivery time.</Notice></div>}
               <p className="muted" style={{ padding: "10px 16px" }}>
-                {route.truckType} truck, driver {route.driver}. {count(route.stops.length, "stop")}, {route.loadedCrates} of {route.capacity} crates loaded, {route.km} km.
+                {route.truckType} truck, driver {route.driver}. {count(route.stops.length, "stop")}{route.base ? `, from ${route.base}` : ""}, {route.loadedCrates} of {route.capacity} crates loaded, {route.km} km.
               </p>
               <div className="table-wrap">
                 <table className="table">
@@ -74,7 +74,7 @@ export function PlanPage() {
                     {route.stops.map((s) => (
                       <tr key={s.number}>
                         <td><StopNo n={s.number} /></td>
-                        <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}</div>{s.items.map((it) => <div key={it.name} className="muted small">{it.name}, {it.quantity} {it.unit}</div>)}</td>
+                        <td><div className="strong">{stopTitle(s)}</div><div className="muted small">{s.area}</div>{s.items.map((it) => <div key={it.name} className="muted small">{it.name}, {it.quantity} {it.unit}</div>)}</td>
                         <td className="nowrap"><div className="strong">{s.eta}</div>{s.late && <Tag tone="warn">Late</Tag>}</td>
                         <td className="nowrap">{s.windowFrom} to {s.windowUntil}</td>
                         <td><FreshnessTag value={s.freshness} /></td>
@@ -82,9 +82,9 @@ export function PlanPage() {
                         <td className="nowrap">
                           {s.status === "done" ? <><span className="muted small">Delivered</span>{s.signed && <div><SignatureLink truckId={route.truckId} orderId={s.orderId} receivedBy={s.receivedBy} /></div>}</> : (
                             <div className="plan-edit">
-                              <Button variant="secondary" disabled={busy || s.number === 1} aria-label="Earlier" onClick={() => void move(route.truckId, s.orderId, route.truckId, s.number - 1)}>↑</Button>
-                              <Button variant="secondary" disabled={busy || s.number === route.stops.length} aria-label="Later" onClick={() => void move(route.truckId, s.orderId, route.truckId, s.number + 1)}>↓</Button>
-                              <select className="input" disabled={busy} value="" aria-label="Move to truck" onChange={(e) => e.target.value && void move(route.truckId, s.orderId, e.target.value, 1000)}>
+                              <Button variant="secondary" disabled={busy || s.number === 1} aria-label="Earlier" onClick={() => void move(route.truckId, s.stopId, route.truckId, s.number - 1)}>↑</Button>
+                              <Button variant="secondary" disabled={busy || s.number === route.stops.length} aria-label="Later" onClick={() => void move(route.truckId, s.stopId, route.truckId, s.number + 1)}>↓</Button>
+                              <select className="input" disabled={busy} value="" aria-label="Move to truck" onChange={(e) => e.target.value && void move(route.truckId, s.stopId, e.target.value, 1000)}>
                                 <option value="">Move to…</option>
                                 {plan.routes.filter((r) => r.truckId !== route.truckId).map((r) => <option key={r.truckId} value={r.truckId}>{r.truckId} ({r.truckType})</option>)}
                               </select>

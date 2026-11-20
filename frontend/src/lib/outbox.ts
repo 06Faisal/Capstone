@@ -14,8 +14,8 @@ export interface Job {
   body: Record<string, unknown>;
   /** What the driver sees while it waits, e.g. "Delivery to Fresh Mart". */
   label: string;
-  /** For deliveries: the order, so the stop list can treat it as done meanwhile. */
-  orderId?: string;
+  /** For deliveries and collections: the stop, so the stop list can treat it as done meanwhile. */
+  stopId?: string;
   kind: "loading" | "delivery" | "temperature" | "problem";
 }
 

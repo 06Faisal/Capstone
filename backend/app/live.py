@@ -5,16 +5,16 @@ import math
 from typing import Optional, Sequence
 
 from . import config, geo, quality
-from .models import Conditions, Gps, LatLng, Model, Plan, Reading, Route, Stop, StopItem
-from .planner import PlanRoute, Progress, Schedule, StoredPlan, alarm_limit, expected_cost, hhmm, is_late, item_load, route_set_point, schedule
+from .models import Conditions, Depot, Gps, LatLng, Model, Plan, Reading, Route, Stop, StopItem
+from .planner import PlanRoute, Progress, Schedule, StoredPlan, alarm_limit, expected_cost, hhmm, is_late, item_load, needs_loading, route_set_point, schedule
 from .planner import minute_of as planner_minute
 from .store import Store
 
 
 class Delivered(Model):
-    """A delivery the driver confirmed."""
+    """A stop the driver confirmed: goods dropped at a shop, or collected for one."""
     truck_id: str
-    order_id: str
+    order_id: str  # the stop's key (PlanStop.key): the order's id for a drop, "<order id>-collect" for a collection
     time: str
     door_minutes: int
     record: dict
@@ -59,7 +59,7 @@ def status_of(route: PlanRoute, sched: Schedule, done: set[str], now: float) -> 
         return "Cooling failed"
     if stuck:
         return "Broken down"
-    late = any(eta is not None and is_late(eta, s.window_until) for s, eta in zip(route.stops, sched.etas) if s.order_id not in done)
+    late = any(eta is not None and is_late(eta, s.window_until) for s, eta in zip(route.stops, sched.etas) if s.key not in done)
     return "Running late" if late else "On time"
 
 
@@ -115,16 +115,24 @@ def risk_of(route: PlanRoute, stop, now: float) -> float:
 
 
 # ---------------- What the screens show
+def on_board(route: PlanRoute, done: dict[str, "Delivered"]) -> list:
+    """The goods on the truck now: not dropped yet, and (for goods collected on the way) already collected."""
+    collected = {s.order_id for s in route.stops if s.kind == "collect" and s.key in done}
+    from_elsewhere = {s.order_id for s in route.stops if s.kind == "collect"}
+    return [s for s in route.stops if s.kind == "drop" and s.key not in done and (s.order_id not in from_elsewhere or s.order_id in collected)]
+
+
 def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: dict[str, Delivered], now: float, gps: Optional[Gps] = None,
-               loaded_at: Optional[str] = None) -> Route:
+               loaded_at: Optional[str] = None, depot_name: str = "") -> Route:
     sched = schedule(route, store, ambient, now, progress_of(done, loaded_at))
     status = status_of(route, sched, set(done), now)
     waiting = status in ("Broken down", "Cooling failed") and route.hold_position is not None
     stops, marked_next = [], False
     set_c = route_set_point(route)
-    limit = alarm_limit(route.truck_type, [it for s in route.stops if s.order_id not in done for it in s.items])
+    aboard = on_board(route, done)
+    limit = alarm_limit(route.truck_type, [it for s in aboard for it in s.items])
     for n, (s, eta, qs) in enumerate(zip(route.stops, sched.etas, sched.qualities), start=1):
-        rec = done.get(s.order_id)
+        rec = done.get(s.key)
         if rec:
             st = "done"
         elif waiting:
@@ -133,7 +141,7 @@ def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: d
             st, marked_next = "next", True
         else:
             st = "later"
-        stops.append(Stop(number=n, order_id=s.order_id, shop=s.shop, area=s.area, address=s.address, position=s.position,
+        stops.append(Stop(number=n, stop_id=s.key, kind=s.kind, order_id=s.order_id, shop=s.shop, area=s.area, address=s.address, position=s.position,
                           items=[StopItem(name=it.product, quantity=it.quantity, unit=it.unit, where_in_truck=w) for it, w in zip(s.items, s.where)],
                           window_from=hhmm(s.window_from), window_until=hhmm(s.window_until),
                           eta=hhmm(eta) if eta is not None else "Waiting", freshness=quality.label(min(qs)) if qs else "Good", status=st,
@@ -152,10 +160,10 @@ def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: d
     past = [c for m, c in route.readings if m <= now]
     if past:  # what the driver read is what the truck is at; after a failure it only warms from there
         cargo = max(cargo, past[-1]) if status == "Cooling failed" else past[-1]
-    on_board = sum(item_load(it) for s in route.stops if s.order_id not in done for it in s.items) + short_load(done)
+    crates = sum(item_load(it) for s in aboard for it in s.items) + short_load(done)
     return Route(truck_id=route.truck_id, truck_type=route.truck_type, driver=route.driver, color=route.color, status=status,  # type: ignore[arg-type]
-                 cargo_temp=round(cargo, 1), set_temp=set_c, max_temp=round(limit, 1), km=round(sched.km, 1), loaded_crates=round(on_board, 1), capacity=route.capacity,
-                 driven=driven, remaining=remaining, position=position, gps=gps, stops=stops, loaded_at=loaded_at, needs_loading=route.via is None,
+                 cargo_temp=round(cargo, 1), set_temp=set_c, max_temp=round(limit, 1), km=round(sched.km, 1), loaded_crates=round(crates, 1), capacity=route.capacity,
+                 driven=driven, remaining=remaining, position=position, gps=gps, stops=stops, loaded_at=loaded_at, needs_loading=needs_loading(route), base=route.base or depot_name,
                  readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > limit) for m, c in reversed(route.readings)])
 
 
@@ -163,12 +171,14 @@ def view_plan(plan: StoredPlan, store: Store, ambient: Sequence[float], delivere
               gps: Optional[dict[str, Gps]] = None, loaded: Optional[dict[str, str]] = None) -> Plan:
     gps, loaded = gps or {}, loaded or {}
     done = {r.truck_id: {d.order_id: d for d in delivered if d.truck_id == r.truck_id} for r in plan.routes}
-    routes = [view_route(r, store, ambient, done[r.truck_id], now, gps.get(r.truck_id), loaded.get(r.truck_id)) for r in plan.routes]
+    routes = [view_route(r, store, ambient, done[r.truck_id], now, gps.get(r.truck_id), loaded.get(r.truck_id), depot_name) for r in plan.routes]
+    bases = [Depot(name=depot_name, position=plan.depot)] + list({r.start_position: Depot(name=r.base, position=r.start_position)
+                                                                  for r in plan.routes if r.base and r.start_position != plan.depot}.values())
     cost = sum(expected_cost(r, store, ambient, progress_of(done[r.truck_id], loaded.get(r.truck_id))) for r in plan.routes)
     day = dt.date.fromisoformat(plan.date)
     conditions = Conditions(traffic=geo.traffic_source(store), weather=geo.weather_source(plan.depot, day, store),  # type: ignore[arg-type]
                             outside_now_c=round(ambient[int(now // 60) % 24], 1), outside_high_c=round(max(ambient), 1))
-    return Plan(conditions=conditions, date=f"{day:%a} {day.day} {day:%b}", depot_name=depot_name, depot=plan.depot, estimated_cost=round(cost), total_km=round(sum(r.km for r in routes)),
+    return Plan(conditions=conditions, date=f"{day:%a} {day.day} {day:%b}", depot_name=depot_name, depot=plan.depot, bases=bases, estimated_cost=round(cost), total_km=round(sum(r.km for r in routes)),
                 checks=plan.checks, unplanned=plan.unplanned, stale=plan.stale, routes=routes)
 
 

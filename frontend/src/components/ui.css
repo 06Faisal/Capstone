@@ -143,6 +143,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .map-pill { padding: 2px 8px; border-radius: 999px; color: #fff; font: 600 12px var(--font); border: 2px solid #fff; white-space: nowrap; transform: translate(-50%, -50%); display: inline-block; }
 .map-depot { padding: 2px 8px; border-radius: 999px; background: #15181b; color: #fff; font: 600 12px var(--font); border: 2px solid #fff; transform: translate(-50%, -50%); display: inline-block; }
 .map-stop { width: 24px; height: 24px; border-radius: 50%; background: #fff; color: #15181b; border: 3px solid; font: 600 12px var(--font); display: flex; align-items: center; justify-content: center; transform: translate(-50%, -50%); }
+.map-stop--collect { border-radius: 6px; }  /* a collection: square, a drop: round */
 .map-stop--done { background: #8a939b; border-color: #8a939b !important; color: #fff; }
 .map-you { display: block; width: 20px; height: 20px; border-radius: 50%; background: #2563eb; border: 3px solid #fff; box-shadow: 0 0 0 2px #2563eb; transform: translate(-50%, -50%); }
 

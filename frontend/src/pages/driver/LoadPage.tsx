@@ -9,7 +9,7 @@ import { useMyTruck } from "@/lib/myTruck";
 import { quantityLabel, spokenTime } from "@/lib/format";
 import { useDoorTimer } from "@/lib/useDoorTimer";
 import { loadTruck } from "@/lib/driverActions";
-import { cargoChip, mustLoadFirst, useMyRoute } from "./shared";
+import { cargoChip, loadedAtDepot, mustLoadFirst, useMyRoute } from "./shared";
 
 const LOADING_TARGET_MINUTES = 20;
 
@@ -22,8 +22,9 @@ export function LoadPage() {
   const [error, setError] = useState("");
   const navigate = useNavigate();
   const route = state.data;
-  const total = route ? route.stops.length : 0;
-  const done = route ? route.stops.filter((s) => loaded[s.number]).length : 0;
+  const toLoad = route ? loadedAtDepot(route) : [];
+  const total = toLoad.length;
+  const done = toLoad.filter((s) => loaded[s.number]).length;
 
   async function start() {
     if (done < total && !window.confirm(`Only ${done} of ${total} stops are marked as loaded. Start the route anyway?`)) return;
@@ -40,7 +41,7 @@ export function LoadPage() {
       </>;
 
   return (
-    <DriverScreen title="Load the truck" subtitle={meta.data?.depotName} cargo={route ? cargoChip(route) : undefined} action={action}>
+    <DriverScreen title="Load the truck" subtitle={route?.base ?? meta.data?.depotName} cargo={route ? cargoChip(route) : undefined} action={action}>
       <AsyncView state={state}>{(route) => (
         <>
           {error && <Notice tone="error">{error}</Notice>}
@@ -48,7 +49,7 @@ export function LoadPage() {
             : <DoorTimer timer={timer} />}
           <Panel title="Load in this order" actions={<span className="muted small">{done} of {total} stops</span>} flush>
             <div className="list">
-              {[...route.stops].reverse().map((s) => (
+              {[...loadedAtDepot(route)].reverse().map((s) => (
                 <div key={s.number} className="row-tight" style={{ alignItems: "flex-start" }}>
                   <span className="grow">
                     <span className="strong">{s.number}. {s.shop}</span>

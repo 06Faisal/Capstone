@@ -10,8 +10,9 @@ const path = (truck: string, what: string) => `/driver/${encodeURIComponent(truc
 export const loadTruck = (truck: string, doorSeconds: number, stopsLoaded: number) =>
   submit<void>({ truck, kind: "loading", label: "Loading at the depot", path: path(truck, "loading"), body: { doorSeconds, stopsLoaded } });
 
-export const deliver = (record: DeliveryRecord, shop: string) =>
-  submit<void>({ truck: record.truckId, kind: "delivery", label: `Delivery to ${shop}`, orderId: record.orderId, path: path(record.truckId, "deliveries"), body: { ...record } });
+/** Goods handed over at a shop, or collected for one (`label` says which, e.g. "Delivery to Fresh Mart"). */
+export const deliver = (record: DeliveryRecord, label: string) =>
+  submit<void>({ truck: record.truckId, kind: "delivery", label, stopId: record.stopId, path: path(record.truckId, "deliveries"), body: { ...record } });
 
 export const readTemperature = (truck: string, tempC: number) =>
   submit<TemperatureResult>({ truck, kind: "temperature", label: `Temperature ${tempC} °C`, path: path(truck, "temperature"), body: { tempC } });

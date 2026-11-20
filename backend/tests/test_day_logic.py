@@ -17,7 +17,7 @@ def _svc(client) -> Service:
 
 
 def _record(stop: dict, truck: str, take=None) -> dict:
-    return {"truckId": truck, "orderId": stop["orderId"], "doorSeconds": 120, "receivedBy": "R", "signature": SIGNATURE,
+    return {"truckId": truck, "stopId": stop["stopId"], "doorSeconds": 120, "receivedBy": "R", "signature": SIGNATURE,
             "delivered": [{"name": i["name"], "delivered": i["quantity"] if take is None else take, "expected": i["quantity"], "unit": i["unit"]} for i in stop["items"]]}
 
 
@@ -79,7 +79,7 @@ def test_a_delivery_is_recorded_for_the_order_even_if_the_stops_were_reordered(c
     later = [s for s in route["stops"] if s["status"] == "later"]
     assert later
     # The office moves the last stop in front while the driver is unloading at `nxt`.
-    _svc(client).move_stop(StopMove(from_truck="C-04", order_id=later[-1]["orderId"], to_truck="C-04", to_position=nxt["number"]))
+    _svc(client).move_stop(StopMove(from_truck="C-04", stop_id=later[-1]["stopId"], to_truck="C-04", to_position=nxt["number"]))
     assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04")).status_code == 204
     after = {s["orderId"]: s for s in client.get("/driver/C-04/route").json()["stops"]}
     assert after[nxt["orderId"]]["status"] == "done" and after[later[-1]["orderId"]]["status"] != "done"
@@ -92,7 +92,7 @@ def test_a_delivery_is_checked_against_what_the_truck_carries(client):
     assert client.post("/driver/C-04/deliveries", json=too_much).status_code == 409
     wrong = {**_record(nxt, "C-04"), "delivered": [{"name": "Gold bars", "delivered": 1, "expected": 1, "unit": "boxes"}]}
     assert client.post("/driver/C-04/deliveries", json=wrong).status_code == 409
-    gone = {**_record(nxt, "C-04"), "orderId": "nope"}
+    gone = {**_record(nxt, "C-04"), "stopId": "nope"}
     assert client.post("/driver/C-04/deliveries", json=gone).status_code == 404
 
 
@@ -342,3 +342,73 @@ def test_records_sent_late_keep_the_time_they_happened(client):
     later = next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["status"] == "next")
     assert client.post("/driver/C-04/deliveries", json={**_record(later, "C-04"), "at": "23:00"}).status_code == 204  # in the future: server time
     assert next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["orderId"] == later["orderId"])["deliveredAt"] == "08:42"
+
+
+# ---------------- Collecting goods elsewhere, and depots
+def _pickup_order(c, shop, drop, pickup, items, start="09:00", end="13:00"):
+    day = c.get("/meta").json()["date"]
+    r = c.post("/orders", json={"shop": shop, "pickup": pickup, "drop": drop, "items": items, "deliverFrom": start, "deliverUntil": end, "packedOn": day})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_goods_from_another_address_are_collected_first_by_the_same_truck(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    order = _pickup_order(empty, "Hotel", "Koramangala", "KR Market", [_item(empty, "Curd (dahi)", 20)])
+    assert order["pickupPosition"] is not None and order["pickupFound"]
+    route = empty.get("/driver/C-01/route").json()
+    kinds = [(s["kind"], s["orderId"]) for s in route["stops"]]
+    assert kinds == [("collect", order["id"]), ("drop", order["id"])]
+    assert not route["needsLoading"]  # nothing is loaded at the depot
+    collect, drop = route["stops"]
+    r = empty.post("/driver/C-01/deliveries", json=_record(drop, "C-01"))
+    assert r.status_code == 409 and "Collect" in r.json()["detail"]
+    assert empty.post("/driver/C-01/deliveries", json=_record(collect, "C-01")).status_code == 204
+    assert empty.post("/driver/C-01/deliveries", json=_record(drop, "C-01")).status_code == 204
+    assert [d["shop"] for d in empty.get("/history/today").json()["delivered"]] == ["Hotel"]  # one delivery, not two
+    assert empty.get("/summary").json()["delivered"] == "1 of 1"
+
+
+def test_room_freed_by_drops_is_used_for_collections(empty):
+    """A 30-crate truck drops 25 crates loaded at the depot, then collects 20 elsewhere: never more than 25 on board."""
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 30, "driver": "D"})
+    _order(empty, "Depot shop", "Peenya", [_item(empty, "Shimla apples", 25)], start="06:00", end="09:00")
+    _pickup_order(empty, "Late shop", "Hebbal", "Yelahanka", [_item(empty, "Toned milk (packet)", 400)], start="09:00", end="14:00")  # 20 crates
+    plan = empty.get("/plan").json()
+    assert plan["unplanned"] == [] and len(plan["routes"]) == 1
+    order = [(s["kind"], s["shop"]) for s in plan["routes"][0]["stops"]]
+    assert order.index(("drop", "Depot shop")) < order.index(("collect", "Late shop")) < order.index(("drop", "Late shop"))
+
+
+def test_a_pick_up_address_that_cannot_be_found_is_explained(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    order = _pickup_order(empty, "Hotel", "Koramangala", "Nowhere-at-all 99999", [_item(empty, "Curd (dahi)", 5)])
+    assert not order["pickupFound"]
+    assert any("pick-up address" in u for u in empty.get("/plan").json()["unplanned"])
+
+
+def test_a_supplier_that_cannot_hand_over_moves_with_its_drop(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Depot shop", "Hebbal", [_item(empty, "Curd (dahi)", 5)], start="06:00", end="16:00")
+    _pickup_order(empty, "Hotel", "Koramangala", "KR Market", [_item(empty, "Toned milk (packet)", 40)], start="06:00", end="16:00")
+    assert empty.post("/driver/C-01/loading", json={"doorSeconds": 60, "stopsLoaded": 1}).status_code == 204
+    stops = empty.get("/driver/C-01/route").json()["stops"]
+    if stops[0]["kind"] != "collect":  # make the collection the next stop
+        _svc(empty).move_stop(StopMove(from_truck="C-01", stop_id=stops[0]["stopId"], to_truck="C-01", to_position=3))
+    p = empty.post("/driver/C-01/problems", json={"kind": "cannot-deliver", "note": "Supplier closed"}).json()
+    assert "collect the goods for Hotel" in p["summary"]
+    after = [(s["kind"], s["shop"]) for s in empty.get("/driver/C-01/route").json()["stops"]]
+    assert after[-2:] == [("collect", "Hotel"), ("drop", "Hotel")]
+    assert empty.post(f"/problems/{p['id']}/choose", json={"optionId": "return"}).status_code == 200
+    assert [s["shop"] for s in empty.get("/driver/C-01/route").json()["stops"]] == ["Depot shop"]
+
+
+def test_trucks_start_and_end_at_their_own_depot(empty):
+    assert empty.post("/trucks", json={"id": "M-01", "type": "chilled", "capacity": 100, "driver": "D", "base": "Yelahanka"}).status_code == 201
+    assert empty.post("/trucks", json={"id": "X-01", "type": "chilled", "capacity": 100, "driver": "D", "base": "Nowhere-at-all 99999"}).status_code == 409
+    _order(empty, "Shop", "Hebbal", [_item(empty, "Curd (dahi)", 5)])
+    plan = empty.get("/plan").json()
+    yelahanka = geo._known_area("yelahanka")
+    route = plan["routes"][0]
+    assert route["base"] == "Yelahanka" and tuple(route["driven"][0] if route["driven"] else route["remaining"][0]) == yelahanka
+    assert [b["name"] for b in plan["bases"]][1:] == ["Yelahanka"]

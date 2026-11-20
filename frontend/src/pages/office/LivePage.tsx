@@ -4,7 +4,7 @@ import { MapView } from "@/components/MapView";
 import { NoPlan } from "@/components/NoPlan";
 import { SignatureLink } from "@/components/SignaturePad";
 import { AsyncView, Button, LinkButton, PageHeader, Panel, RiskTag, StopNo, Tag } from "@/components/ui";
-import { doneStops, isWarm, itemsLine, temperature } from "@/lib/format";
+import { doneStops, isWarm, itemsLine, stopTitle, temperature } from "@/lib/format";
 import { useAsync, useRefresh } from "@/lib/useAsync";
 
 export function LivePage() {
@@ -25,7 +25,7 @@ export function LivePage() {
             actions={<Button variant="secondary" onClick={() => setExpanded(!expanded)}>{expanded ? "Show truck list" : "Widen map"}</Button>} />
           <div className={expanded ? "stack" : "split split--wide-side"}>
             <div className={expanded ? undefined : "map-sticky"}>
-              <MapView routes={plan.routes} depot={plan.depot} selectedId={selected.truckId} onSelect={setSelectedId} center={selected.position} zoom={12} height={expanded ? 720 : "max(560px, calc(100vh - 128px))"} />
+              <MapView routes={plan.routes} depots={plan.bases} selectedId={selected.truckId} onSelect={setSelectedId} center={selected.position} zoom={12} height={expanded ? 720 : "max(560px, calc(100vh - 128px))"} />
             </div>
             <div className="stack">
               <Panel title="Trucks" flush>
@@ -55,7 +55,7 @@ export function LivePage() {
                     {selected.stops.map((s) => (
                       <tr key={s.number}>
                         <td style={{ width: 40 }}><StopNo n={s.number} done={s.status === "done"} /></td>
-                        <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}. {itemsLine(s.items)}</div><RiskTag risky={s.risky} /></td>
+                        <td><div className="strong">{stopTitle(s)}</div><div className="muted small">{s.area}. {itemsLine(s.items)}</div><RiskTag risky={s.risky} /></td>
                         <td className="right small nowrap">
                           {s.status === "done" ? <><div>Done {s.deliveredAt}</div><div className="muted">doors {s.doorMinutes} min</div>{s.signed && <SignatureLink truckId={selected.truckId} orderId={s.orderId} receivedBy={s.receivedBy} />}</> : s.status === "waiting" ? <Tag tone="warn">Waiting</Tag> : <>About {s.eta}{s.late && <div><Tag tone="warn">Late</Tag></div>}</>}
                         </td>

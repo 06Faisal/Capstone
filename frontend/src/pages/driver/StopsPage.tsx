@@ -4,7 +4,7 @@ import { Icon } from "@/components/Icon";
 import { AsyncView, Figure, Figures, LinkButton, Notice, Panel, StopNo, Tag } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
-import { itemsLine, nextStop, onBoard, openStops } from "@/lib/format";
+import { isCollect, itemsLine, nextStop, onBoard, openStops, stopTitle } from "@/lib/format";
 import { useAsync, useRefresh } from "@/lib/useAsync";
 import { useOutbox } from "@/lib/outbox";
 import { cargoChip, withPending, ItemList, routeOf, mustLoadFirst } from "./shared";
@@ -32,13 +32,13 @@ export function StopsPage() {
               {next ? (
                 <section aria-label="Next stop" className="next-stop">
                   <div className="row-between"><span className="muted">Next stop, {next.number} of {route.stops.length}</span>{next.status === "waiting" ? <Tag tone="warn">Waiting for the office</Tag> : <Tag tone="ok">{route.status}</Tag>}</div>
-                  <div><div className="next-stop__name">{next.shop}</div><div className="muted">{next.address}</div></div>
-                  <ItemList items={next.items} />
+                  <div><div className="next-stop__name">{stopTitle(next)}</div><div className="muted">{next.address}</div></div>
+                  <ItemList items={next.items} title={isCollect(next) ? "Take on board here" : "Unload here"} />
                   {mustLoadFirst(route) && <Notice tone="warn">Load the truck at the depot first. Deliveries open once the goods are on board.</Notice>}
-                  <div className="muted small">Arrive about {next.eta}. The shop accepts {next.windowFrom} to {next.windowUntil}.</div>
+                  <div className="muted small">Arrive about {next.eta}. {isCollect(next) ? `Collect before ${next.windowUntil}, so ${next.shop} gets it in time.` : `The shop accepts ${next.windowFrom} to ${next.windowUntil}.`}</div>
                   <div className="grid-2">
                     <LinkButton to="/driver/map" variant="secondary"><Icon name="navigate" size={18} />Navigate</LinkButton>
-                    {mustLoadFirst(route) ? <LinkButton to="/driver/load">Load the truck</LinkButton> : <LinkButton to={`/driver/unload/${encodeURIComponent(next.orderId)}`}>I have arrived</LinkButton>}
+                    {mustLoadFirst(route) ? <LinkButton to="/driver/load">Load the truck</LinkButton> : <LinkButton to={`/driver/unload/${encodeURIComponent(next.stopId)}`}>I have arrived</LinkButton>}
                   </div>
                 </section>
               ) : <Notice tone="ok"><b>All deliveries are done.</b> Drive back to the depot.</Notice>}
@@ -49,7 +49,7 @@ export function StopsPage() {
                       <div key={s.number} className="row-tight" style={{ alignItems: "flex-start" }}>
                         <StopNo n={s.number} done={s.status === "done"} />
                         <span className="grow">
-                          <span className="strong" style={{ display: "block" }}>{s.shop}</span>
+                          <span className="strong" style={{ display: "block" }}>{stopTitle(s)}</span>
                           <span className="muted small">{s.area}. {itemsLine(s.items)}</span>
                         </span>
                         <span className="small muted nowrap right">{s.status === "done" ? <>Done {s.deliveredAt}<br />doors {s.doorMinutes} min</> : `about ${s.eta}`}</span>

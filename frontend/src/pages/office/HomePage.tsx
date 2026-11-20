@@ -7,7 +7,7 @@ import { NoPlan } from "@/components/NoPlan";
 import { StaleNotice } from "@/components/StaleNotice";
 import { SignatureLink } from "@/components/SignaturePad";
 import { AsyncView, LinkButton, Notice } from "@/components/ui";
-import { itemsLine, riskText, rupees, temperature } from "@/lib/format";
+import { drops, isCollect, itemsLine, riskText, rupees, stopTitle, temperature } from "@/lib/format";
 import { useAsync, useRefresh } from "@/lib/useAsync";
 import "./HomePage.css";
 
@@ -43,7 +43,7 @@ export function HomePage() {
   return (
     <AsyncView state={state}>{({ plan, problems, orders, trucks }) => {
       if (plan.routes.length === 0) return <NoPlan title="Overview" plan={plan} orders={orders.length} trucks={trucks.length} onChanged={() => void state.reload()} />;
-      const all = plan.routes.flatMap((r) => r.stops);
+      const all = plan.routes.flatMap(drops);  // deliveries; collections are steps towards them
       const done = all.filter((s) => s.status === "done");
       const onTime = done.filter((s) => !s.late).length;
       const risky = all.filter((s) => s.risky).length;
@@ -119,7 +119,7 @@ function ByStatus({ plan, problems }: { plan: Plan; problems: Problem[] }) {
   const watch = pairs.filter(({ s }) => s.status !== "done" && s.status !== "waiting" && (s.risky || s.late));
   const next = plan.routes.flatMap((r) => { const s = r.stops.find((x) => x.status === "next"); return s && !stopped(r) ? [{ r, s }] : []; }).sort((a, b) => a.s.eta.localeCompare(b.s.eta));
   const later = pairs.filter(({ s }) => s.status === "later").length;
-  const done = pairs.filter(({ s }) => s.status === "done").sort((a, b) => (b.s.deliveredAt ?? "").localeCompare(a.s.deliveredAt ?? ""));
+  const done = pairs.filter(({ s }) => s.status === "done" && !isCollect(s)).sort((a, b) => (b.s.deliveredAt ?? "").localeCompare(a.s.deliveredAt ?? ""));
   const why = (s: Stop) => [s.late && "late", s.risky && `risk ${riskText(s.risk)}`].filter(Boolean).join(" · ");
   return (
     <div className="ov-board">
@@ -145,14 +145,14 @@ function ByStatus({ plan, problems }: { plan: Plan; problems: Problem[] }) {
             </Card>
           );
         })}
-        {watch.map(({ r, s }) => <Card key={`${r.truckId}-${s.number}`} tone="warn" title={`${s.shop} · ${itemsLine(s.items)}`} sub={`${r.truckId} · ${why(s)}${s.risky ? " · check the cooling" : ""}`} meta={s.eta} />)}
+        {watch.map(({ r, s }) => <Card key={`${r.truckId}-${s.number}`} tone="warn" title={`${stopTitle(s)} · ${itemsLine(s.items)}`} sub={`${r.truckId} · ${why(s)}${s.risky ? " · check the cooling" : ""}`} meta={s.eta} />)}
       </Column>
       <Column title="Next stops" n={later ? `${next.length} + ${later} later` : String(next.length)} tone="strong">
         {next.length === 0 && <p className="ov-empty">No truck is on its way to a shop.</p>}
         {next.map(({ r, s }) => {
           const n = r.stops.length, d = r.stops.filter((x) => x.status === "done").length;
           return (
-            <Card key={r.truckId} title={s.shop} sub={`${s.area} · ${r.truckId} · ${itemsLine(s.items)}`} meta={s.eta}>
+            <Card key={r.truckId} title={stopTitle(s)} sub={`${s.area} · ${r.truckId} · ${itemsLine(s.items)}`} meta={s.eta}>
               <div className="ov-track"><div style={{ width: `${Math.round((d / n) * 100)}%` }} /></div>
             </Card>
           );
@@ -190,7 +190,7 @@ function ByTruck({ plan }: { plan: Plan }) {
               return (
                 <div key={s.number} className={`ov-stop ov-stop--${kind}`}>
                   <span className="ov-stop__n num">{s.number}</span>
-                  <div className="grow"><div className="ov-stop__name">{s.shop}</div><div className="ov-stop__time num">{s.status === "done" ? s.deliveredAt : s.eta}</div></div>
+                  <div className="grow"><div className="ov-stop__name">{stopTitle(s)}</div><div className="ov-stop__time num">{s.status === "done" ? s.deliveredAt : s.eta}</div></div>
                   {kind === "done" ? <Icon name="check" size={16} /> : tag && <span className="ov-stop__tag">{tag}</span>}
                 </div>
               );

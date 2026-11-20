@@ -27,7 +27,7 @@ describe("outbox", () => {
     const server = fakeServer();
     const outbox = await freshOutbox();
     const first = await outbox.submit({ truck: "C-01", kind: "loading", label: "Loading", path: "/driver/C-01/loading", body: { doorSeconds: 60, stopsLoaded: 2 } });
-    const second = await outbox.submit({ truck: "C-01", kind: "delivery", label: "Delivery to A", orderId: "o1", path: "/driver/C-01/deliveries", body: {} });
+    const second = await outbox.submit({ truck: "C-01", kind: "delivery", label: "Delivery to A", stopId: "o1", path: "/driver/C-01/deliveries", body: {} });
     expect(first.sent).toBe(false);
     expect(second.sent).toBe(false);
     expect(JSON.parse(localStorage.getItem("coldchain-outbox")!)).toHaveLength(2);  // survives closing the app

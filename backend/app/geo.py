@@ -137,6 +137,8 @@ def _road_table(points: Sequence[LatLng], store: Store) -> tuple[Matrix, Matrix]
     km = [[0.0] * n for _ in range(n)]
     # The route service answers for at most OSRM_MAX_POINTS places at once, so a big day is asked for in blocks:
     # from one group of places to another, each request holding both groups.
+    if n == 0:
+        return [], []
     size = max(1, config.OSRM_MAX_POINTS // 2) if n > config.OSRM_MAX_POINTS else n
     groups = [list(range(i, min(n, i + size))) for i in range(0, n, size)]
     complete = True
