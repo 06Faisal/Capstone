@@ -114,6 +114,10 @@ class Store:
     def delete(self, collection: str, key: str) -> bool:
         return self._run("DELETE FROM records WHERE collection=? AND id=?", (collection, key)) > 0
 
+    def delete_before(self, collection: str, key: str) -> int:
+        """Deletes the records whose key sorts before `key` (keys that start with a date: everything before that day)."""
+        return self._run("DELETE FROM records WHERE collection=? AND id < ?", (collection, key))
+
     def clear(self, collections: Iterable[str]) -> None:
         for c in collections:
             self._run("DELETE FROM records WHERE collection=?", (c,))

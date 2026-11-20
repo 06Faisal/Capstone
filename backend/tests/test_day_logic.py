@@ -412,3 +412,22 @@ def test_trucks_start_and_end_at_their_own_depot(empty):
     route = plan["routes"][0]
     assert route["base"] == "Yelahanka" and tuple(route["driven"][0] if route["driven"] else route["remaining"][0]) == yelahanka
     assert [b["name"] for b in plan["bases"]][1:] == ["Yelahanka"]
+
+
+def test_old_days_and_their_signatures_are_deleted_after_the_keeping_time(client, monkeypatch):
+    svc = _svc(client)
+    from app.models import HistoryDay, Signature
+    old = HistoryDay(id="2020-01-01-aaaaaa", date="2020-01-01", label="Old", delivered=[], not_delivered=[], problems=[], km=0, cost=0)
+    svc.store.put("history", old.id, old)
+    svc.store.put("history-signatures", f"{old.id}:C-01:d01", Signature(shop="S", received_by="R", time="08:00", image=SIGNATURE))
+    _choose_open_problems(client)
+    client.post("/plan/rebuild")  # files today, and tidies up
+    assert svc.store.get_raw("history", old.id) is None and svc.store.get_raw("history-signatures", f"{old.id}:C-01:d01") is None
+    assert client.get("/history").json()  # today's filing is kept
+
+
+def test_traffic_uses_the_depot_city_or_the_default(monkeypatch):
+    geo._factors.cache_clear()
+    monkeypatch.setattr(config, "CITY", "Chennai")
+    assert geo.traffic_factor(11 * 60) > 1
+    geo._factors.cache_clear()

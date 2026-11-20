@@ -416,6 +416,10 @@ class Service:
         hid = f"{plan.date}-{uuid.uuid4().hex[:6]}"
         label = f"{day:%a} {day.day} {day:%b} {day.year}" + ("" if new_day else f", until it was planned again at {hhmm(live.now_minute())}")
         self.store.put("history", hid, self._day_record(plan, hid, label, keep_signatures=True))
+        if config.HISTORY_KEEP_DAYS > 0:  # days older than the keeping time go, with their signatures
+            cutoff = (live.today() - dt.timedelta(days=config.HISTORY_KEEP_DAYS)).isoformat()
+            self.store.delete_before("history", cutoff)
+            self.store.delete_before("history-signatures", cutoff)
 
     def today_record(self) -> HistoryDay:
         """Today so far, in the same form as a filed day."""

@@ -173,8 +173,10 @@ def _road_table(points: Sequence[LatLng], store: Store) -> tuple[Matrix, Matrix]
 
 @lru_cache
 def _factors() -> dict[int, float]:
-    raw = json.loads((config.DATA_DIR / "traffic_factors.json").read_text(encoding="utf-8"))["hours"]
-    return {int(h): f for h, f in raw.items()}
+    """The slowdowns for the depot's city (CITY), or the default ones for a city not measured yet."""
+    raw = json.loads((config.DATA_DIR / "traffic_factors.json").read_text(encoding="utf-8"))
+    hours = raw["cities"].get(config.CITY, raw["default"])["hours"]
+    return {int(h): f for h, f in hours.items()}
 
 
 def traffic_factor(minute_of_day: float) -> float:

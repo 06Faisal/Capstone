@@ -45,6 +45,9 @@ MAX_ORDERS = int(_float("MAX_ORDERS", 300))
 MAX_TRUCKS = int(_float("MAX_TRUCKS", 60))
 MAX_PRODUCTS = int(_float("MAX_PRODUCTS", 500))
 MAX_DOOR_SECONDS = 24 * 3600
+# Finished days, with receivers' names and signatures, are kept this long and then deleted (personal data is not kept
+# longer than needed). Set to 0 to keep them forever.
+HISTORY_KEEP_DAYS = int(_float("HISTORY_KEEP_DAYS", 365))
 
 # ---- Depot and the working day
 DEPOT_NAME = os.getenv("DEPOT_NAME", "Peenya depot")
