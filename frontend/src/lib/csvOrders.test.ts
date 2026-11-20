@@ -3,8 +3,8 @@ import type { Product } from "@/api/types";
 import { ordersFromCsv } from "./csvOrders";
 
 const products: Product[] = [
-  { name: "Pomfret", category: "fish and seafood", storageMinC: 0, storageMaxC: 2, shelfLifeHours: 48, defaultUnit: "kg", ethyleneProducer: false, ethyleneSensitive: false },
-  { name: "Grapes", category: "fruit (chill-safe)", storageMinC: 0, storageMaxC: 2, shelfLifeHours: 336, defaultUnit: "crates", ethyleneProducer: false, ethyleneSensitive: false },
+  { name: "Pomfret", category: "fish and seafood", storageMinC: 0, storageMaxC: 2, halfLifeHours: 48, defaultUnit: "kg", ethyleneProducer: false, ethyleneSensitive: false },
+  { name: "Grapes", category: "fruit (chill-safe)", storageMinC: 0, storageMaxC: 2, halfLifeHours: 336, defaultUnit: "crates", ethyleneProducer: false, ethyleneSensitive: false },
 ];
 
 describe("ordersFromCsv", () => {

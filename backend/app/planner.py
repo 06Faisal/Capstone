@@ -58,6 +58,7 @@ class PlanRoute(Model):
     slowdown: float = 1.0
     cooling_failed_minute: Optional[float] = None
     cooling_restored_minute: Optional[float] = None
+    readings: list[tuple[float, float]] = []  # (minute, °C) entered by the driver, oldest first
 
 
 class StoredPlan(Model):
@@ -109,30 +110,34 @@ def starting_quality(it: OrderItem, packed_on: dt.date, dispatch: dt.datetime) -
     """Freshness at dispatch, from how long ago it was packed (kept at its storage temperature since)."""
     packed = dt.datetime.combine(packed_on, dt.time())
     age_h = max(0.0, (dispatch - packed).total_seconds() / 3600.0)
-    return quality.quality_after(1.0, it.shelf_life_hours, age_h)
+    return quality.quality_after(1.0, it.half_life_hours, age_h)
 
 
-def _item_quality(it: OrderItem, q0: float, depart: float, arrive: float, cooling: Optional[Cooling], set_c: float) -> float:
-    """Quality on arrival. Normally cargo sits at its storage temperature; after a cooling failure it warms."""
+def _item_quality(it: OrderItem, q0: float, depart: float, arrive: float, cooling: Optional[Cooling], set_c: float,
+                  readings: Sequence[tuple[float, float]] = ()) -> float:
+    """Quality on arrival. Cargo sits at its storage temperature, plus however much warmer than the truck's set temperature
+    the driver's latest reading was; after a cooling failure it warms towards the outside temperature."""
     store_c = quality.storage_temp(it.storage_min_c, it.storage_max_c)
-    if cooling is None or arrive <= cooling.failed_minute:
-        return quality.quality_after(q0, it.shelf_life_hours, (arrive - depart) / 60.0)
+    warm_readings = [(m, c) for m, c in readings if c > set_c]
+    if (cooling is None or arrive <= cooling.failed_minute) and not any(m < arrive for m, _ in warm_readings):
+        return quality.quality_after(q0, it.half_life_hours, (arrive - depart) / 60.0)
     exponent, t, step = 0.0, depart, 10.0
     while t < arrive:
         dt_min = min(step, arrive - t)
         mid = t + dt_min / 2
-        temp = store_c
-        if mid >= cooling.failed_minute and (cooling.restored_minute is None or mid < cooling.restored_minute):
+        latest = next((c for m, c in reversed(readings) if m <= mid), None)
+        temp = store_c + max(0.0, latest - set_c) if latest is not None else store_c
+        if cooling is not None and mid >= cooling.failed_minute and (cooling.restored_minute is None or mid < cooling.restored_minute):
             amb = cooling.ambient[int(mid // 60) % 24]
-            temp = max(store_c, quality.cargo_temp_after_failure(set_c, amb, (mid - cooling.failed_minute) / 60.0))
-        exponent += quality.rate_per_hour(it.shelf_life_hours, temp, store_c) * dt_min / 60.0
+            temp = max(temp, quality.cargo_temp_after_failure(set_c, amb, (mid - cooling.failed_minute) / 60.0))
+        exponent += quality.rate_per_hour(it.half_life_hours, temp, store_c) * dt_min / 60.0
         t += dt_min
     return q0 * pow(2.718281828459045, -exponent)
 
 
 def simulate(stops: Sequence[PlanStop], start_minute: float, start_position: LatLng, end_position: Optional[LatLng], store: Store,
              set_c: float, cooling: Optional[Cooling] = None, slowdown_from: Optional[float] = None, slowdown: float = 1.0,
-             depart_minute: Optional[float] = None) -> RouteResult:
+             depart_minute: Optional[float] = None, readings: Sequence[tuple[float, float]] = ()) -> RouteResult:
     """Drive the stops in this order from `start_position` at `start_minute` with time-of-day traffic, and report what happens."""
     points = [start_position, *[s.position for s in stops]] + ([end_position] if end_position else [])
     minutes, km = geo.free_flow(points, store)
@@ -143,7 +148,7 @@ def simulate(stops: Sequence[PlanStop], start_minute: float, start_position: Lat
         arrive = max(t + minutes[prev][i] * factor, s.window_from)
         dist += km[prev][i]
         late = max(0.0, round(arrive) - s.window_until)
-        qs = [_item_quality(it, q0, depart, arrive, cooling, set_c) for it, q0 in zip(s.items, s.q0)]
+        qs = [_item_quality(it, q0, depart, arrive, cooling, set_c, readings) for it, q0 in zip(s.items, s.q0)]
         loss = sum(item_value(it) if q < config.ACCEPT_QUALITY else item_value(it) * (q0 - q) / q0 for it, q, q0 in zip(s.items, qs, s.q0))
         results.append(StopResult(arrive, late, qs, loss))
         late_total += late
@@ -187,7 +192,8 @@ def schedule(route: PlanRoute, store: Store, ambient: Sequence[float], now: Opti
     """Work out a route. Used for the morning plan, the live view and every recovery option, so all figures match."""
     set_c = config.SET_TEMP[route.truck_type]
     cooling = Cooling(route.cooling_failed_minute, route.cooling_restored_minute, list(ambient)) if route.cooling_failed_minute is not None else None
-    sim = dict(store=store, set_c=set_c, cooling=cooling, slowdown_from=route.slowdown_from, slowdown=route.slowdown, depart_minute=route.loaded_minute)
+    sim = dict(store=store, set_c=set_c, cooling=cooling, slowdown_from=route.slowdown_from, slowdown=route.slowdown, depart_minute=route.loaded_minute,
+               readings=route.readings)
     t, pos, km = route.start_minute, route.start_position, 0.0
     points = [Waypoint(pos, None, t)]
     if route.via:
@@ -214,7 +220,7 @@ def schedule(route: PlanRoute, store: Store, ambient: Sequence[float], now: Opti
             at = now if now is not None else route.hold_from
             for s in rest:
                 etas.append(None)
-                quals.append([_item_quality(it, q0, route.loaded_minute, at, cooling, set_c) for it, q0 in zip(s.items, s.q0)])
+                quals.append([_item_quality(it, q0, route.loaded_minute, at, cooling, set_c, route.readings) for it, q0 in zip(s.items, s.q0)])
             points += [Waypoint(s.position, None, None) for s in rest]
         else:
             r2 = simulate(rest, route.hold_until, route.hold_position, route.end_position, **sim)
@@ -250,7 +256,7 @@ def resequence(stops: Sequence[PlanStop], start_minute: float, start_position: L
     points = [start_position, *[s.position for s in stops]]
     minutes, km = geo.free_flow(points, store)
     factor = geo.traffic_factor(start_minute) * slowdown
-    value = [0.0] + [sum(item_value(it) * quality.k_ref_per_hour(it.shelf_life_hours) / 60.0 for it in s.items) * warm_factor for s in stops]
+    value = [0.0] + [sum(item_value(it) * quality.k_ref_per_hour(it.half_life_hours) / 60.0 for it in s.items) * warm_factor for s in stops]
     inp = vrp.VrpInput(km=km, minutes=[[m * factor for m in row] for row in minutes], service=[0.0] + [config.SERVICE_MINUTES] * len(stops),
                        windows=[(0, 24 * 60)] + [(s.window_from, s.window_until) for s in stops], load=[0.0] * len(points), capacity=[1e6],
                        cost_per_km=config.COST_PER_KM, cost_per_late_minute=config.COST_PER_LATE_MINUTE, value_per_minute=value,
@@ -310,7 +316,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     plan_factor = geo.traffic_factor(11 * 60)  # planned on typical late-morning traffic, as in the paper
     loads = [0.0] + [sum(item_load(it) for it in items) for _, _, items in nodes]
     q0s = [[starting_quality(it, o.packed_on, dispatch) for it in items] for o, _, items in nodes]
-    value = [0.0] + [sum(item_value(it) * quality.k_ref_per_hour(it.shelf_life_hours) / 60.0 for it in items) for _, _, items in nodes]
+    value = [0.0] + [sum(item_value(it) * quality.k_ref_per_hour(it.half_life_hours) / 60.0 for it in items) for _, _, items in nodes]
     separate = []
     for a in range(len(nodes)):
         for b in range(a + 1, len(nodes)):
@@ -321,7 +327,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
                        capacity=[t.capacity for t in fleet], cost_per_km=config.COST_PER_KM, cost_per_late_minute=config.COST_PER_LATE_MINUTE,
                        value_per_minute=value, allowed={i + 1: [v for v, t in enumerate(fleet) if t.type == nodes[i][1]] for i in range(len(nodes))},
                        separate=separate, start_minute=dispatch_min, balance_per_minute=config.BALANCE_PER_MINUTE, drop_cost=1e6)
-    solution = vrp.solve(inp, config.PLAN_SECONDS) if nodes and fleet else [[] for _ in fleet]
+    solution = vrp.solve(inp, config.PLAN_SECONDS) if nodes and fleet else None
     solution = solution or [[] for _ in fleet]
 
     visited = {i for r in solution for i in r}

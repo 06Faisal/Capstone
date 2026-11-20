@@ -7,7 +7,7 @@ from typing import Optional
 from . import catalogue, config, geo, live, planner, replan
 from .live import Delivered
 from .models import (Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
-                     SummaryEvent, Truck, TruckLine)
+                     SummaryEvent, TemperatureResult, Truck, TruckLine)
 from .planner import StoredPlan, hhmm
 from .store import Store
 
@@ -170,6 +170,22 @@ class Service:
         if short or rec.damaged:
             detail = "; ".join(short + (["goods reported damaged"] if rec.damaged else []))
             self.add_event(when, f"{stop.shop} received less than ordered", f"{detail}. Signed by {rec.received_by}.")
+
+    def record_temperature(self, truck_id: str, temp_c: float, at: Optional[float] = None) -> TemperatureResult:
+        """Keeps a reading of the truck's temperature. Freshness is worked out from it from now on; a reading above the
+        safe limit raises a cooling problem for the dispatcher, unless one is already open for this truck."""
+        plan = self.stored_plan()
+        route = self._route(plan, truck_id)
+        minute = at if at is not None else live.now_minute()
+        route.readings = [r for r in route.readings if r[0] <= minute][-(config.MAX_READINGS - 1):] + [(minute, temp_c)]
+        self.store.put("plan", "today", plan)
+        limit = config.SAFE_MAX_TEMP[route.truck_type]
+        if temp_c <= limit:
+            return TemperatureResult(too_warm=False)
+        if route.cooling_failed_minute is not None:
+            return TemperatureResult(too_warm=True)
+        note = f"Truck reads {temp_c:g} °C; it should stay at or below {limit:g} °C."
+        return TemperatureResult(too_warm=True, problem=self.report_problem(route.truck_id, "cooling", note, at=minute))
 
     # ---------------- Problems
     def problems(self) -> list[Problem]:

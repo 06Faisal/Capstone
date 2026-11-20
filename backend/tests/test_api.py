@@ -11,7 +11,7 @@ def test_reference_data(client):
 
 
 def test_new_product_is_kept(client):
-    p = {"name": "Rotavirus vaccine", "category": "vaccines and medicines", "storageMinC": 2, "storageMaxC": 8, "shelfLifeHours": 4320, "defaultUnit": "vials"}
+    p = {"name": "Rotavirus vaccine", "category": "vaccines and medicines", "storageMinC": 2, "storageMaxC": 8, "halfLifeHours": 4320, "defaultUnit": "vials"}
     assert client.post("/products", json=p).status_code == 201
     assert any(x["name"] == "Rotavirus vaccine" for x in client.get("/products").json())
     bad = {**p, "name": "Bad", "storageMinC": 9}
@@ -94,7 +94,7 @@ def test_office_changes_rebuild_the_plan(empty):
     assert c.get("/plan").json()["routes"] == []
     assert c.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "Ravi"}).status_code == 201
     assert c.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "Ravi"}).status_code == 409
-    item = {"product": "Covishield (COVID-19 vaccine)", "category": "vaccines and medicines", "quantity": 2000, "unit": "vials", "shelfLifeHours": 4320,
+    item = {"product": "Covishield (COVID-19 vaccine)", "category": "vaccines and medicines", "quantity": 2000, "unit": "vials", "halfLifeHours": 4320,
             "storageMinC": 2, "storageMaxC": 8, "source": "list"}
     order = {"shop": "PHC Jayanagar", "pickup": "Peenya depot", "drop": "11th Main, Jayanagar", "items": [item], "deliverFrom": "09:00", "deliverUntil": "12:00", "packedOn": "2026-11-01"}
     created = c.post("/orders", json=order).json()
@@ -115,7 +115,7 @@ def test_office_changes_rebuild_the_plan(empty):
 
 def test_changes_after_the_day_started_wait_for_the_office(client):
     order = {"shop": "Late order", "pickup": "Peenya depot", "drop": "Hebbal", "deliverFrom": "10:00", "deliverUntil": "13:00", "packedOn": "2026-11-15",
-             "items": [{"product": "Eggs", "category": "eggs", "quantity": 10, "unit": "trays", "shelfLifeHours": 480, "storageMinC": 4, "storageMaxC": 8}]}
+             "items": [{"product": "Eggs", "category": "eggs", "quantity": 10, "unit": "trays", "halfLifeHours": 480, "storageMinC": 4, "storageMaxC": 8}]}
     before = client.get("/plan").json()
     client.post("/orders", json=order)
     after = client.get("/plan").json()
@@ -124,3 +124,38 @@ def test_changes_after_the_day_started_wait_for_the_office(client):
     fresh = client.post("/plan/rebuild").json()
     assert not fresh["outdated"] and any(s["shop"] == "Late order" for r in fresh["routes"] for s in r["stops"])
     assert client.get("/problems").json() == []
+
+
+def test_risk_score_is_shown_and_flags_long_trips(client):
+    plan = client.get("/plan").json()
+    stops = [s for r in plan["routes"] for s in r["stops"]]
+    assert all(s["risk"] >= 0 for s in stops)
+    assert all(s["risky"] == (s["risk"] >= planner.config.RISK_LIMIT and s["status"] != "done") for s in stops)
+    fish = [s for s in stops if any(it["name"] in ("Rohu fish", "Pomfret", "Prawns") for it in s["items"])]
+    frozen = [s for s in stops if any(it["name"] == "Ice cream" for it in s["items"])]
+    assert max(s["risk"] for s in fish) > max(s["risk"] for s in frozen)  # fish spoils far faster than ice cream
+
+
+def test_normal_temperature_reading_is_kept(client):
+    result = client.post("/driver/C-01/temperature", json={"tempC": 3.4}).json()
+    assert result == {"tooWarm": False, "problem": None}
+    route = client.get("/driver/C-01/route").json()
+    assert route["readings"][0] == {"time": "08:42", "tempC": 3.4, "tooWarm": False}
+    assert route["cargoTemp"] == 3.4
+
+
+def test_warm_reading_raises_a_cooling_problem_once_and_lowers_freshness(client):
+    before = client.get("/driver/C-02/route").json()
+    result = client.post("/driver/C-02/temperature", json={"tempC": 11}).json()
+    assert result["tooWarm"] and result["problem"]["kind"] == "cooling" and "11 °C" in result["problem"]["summary"]
+    again = client.post("/driver/C-02/temperature", json={"tempC": 12}).json()
+    assert again == {"tooWarm": True, "problem": None}  # no second problem while one is open
+    after = client.get("/driver/C-02/route").json()
+    assert after["status"] == "Cooling failed" and after["readings"][0]["tooWarm"]
+    order = {"Good": 2, "OK": 1, "Watch": 0}
+    assert sum(order[s["freshness"]] for s in after["stops"]) <= sum(order[s["freshness"]] for s in before["stops"])
+
+
+def test_temperature_reading_is_checked(client):
+    assert client.post("/driver/C-01/temperature", json={"tempC": 500}).status_code == 422
+    assert client.post("/driver/NOPE/temperature", json={"tempC": 3}).status_code == 404

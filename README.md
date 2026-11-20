@@ -2,7 +2,7 @@
 
 A web app for delivering chilled and frozen goods (milk, fish, fruit, vaccines and more) from a depot to shops, pharmacies and hospitals.
 
-It plans which truck goes where and in what order, keeps products that must not travel together apart, estimates how fresh each delivery will be on arrival, and tells you what to do when a truck breaks down or its cooling fails.
+It plans which truck goes where and in what order, keeps products that must not travel together apart, estimates how fresh each delivery will be on arrival, flags risky trips, and tells you what to do when a truck breaks down, gets stuck in traffic or its cooling fails.
 
 There are two parts:
 
@@ -12,9 +12,9 @@ There are two parts:
 ## Using the office app
 
 1. **Trucks.** Add your trucks: a name or number, the type (chilled, cool or frozen), how many crates it holds and the driver. Switch off any truck that is not working today.
-2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. Start typing a product name and its storage temperature and shelf life fill in. New products are remembered. You can also upload a list as a CSV file (see below).
-3. **Plan.** The app plans the routes by itself. Check them; any order it could not fit is listed with the reason.
-4. **Live map.** See every truck on the map and which deliveries are done.
+2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. Start typing a product name and its storage temperature and half-life (how long until it has lost half its freshness) fill in. New products are remembered. You can also upload a list as a CSV file (see below).
+3. **Plan.** The app plans the routes by itself. Check them; any order it could not fit is listed with the reason. Each delivery shows its expected freshness on arrival and its **risk**: hours on the road × how fast the goods spoil. At 2% or more it is marked **Risky trip**.
+4. **Live map.** See every truck on the map, which deliveries are done, and the temperatures each driver has entered.
 5. **Problems.** When a driver reports a breakdown, a cooling failure or heavy traffic, the app compares the choices (wait, send the spare truck, change the order) and suggests the cheapest.
 6. **Day report.** A summary of what was delivered, on time and fresh, and what it cost.
 
@@ -26,7 +26,7 @@ Open the site on the phone and add `/driver` to the address. On the **Truck** ta
 
 - **Stops**: where to go next, exactly what to unload there, and how much.
 - **I have arrived**: a timer runs while the doors are open, to keep the cargo cold. Confirm what was handed over and who received it.
-- **Truck**: the cargo temperature and how long the doors have been open today.
+- **Truck**: enter the temperature shown on the truck's display. Freshness is worked out from it; if it is too warm (above 5 °C chilled, 16 °C cool, −15 °C frozen) the office gets a cooling problem with options straight away. Also shows how long the doors have been open today.
 - **Map**: the route, with a button to open directions in Google Maps.
 - **Report**: report a breakdown, a cooling problem, traffic or a delivery that could not be made. The office sees it straight away.
 
@@ -53,7 +53,7 @@ The app refuses values that cannot be right, and says why:
 - A truck holds between 1 and 5,000 crates. Its name is up to 20 letters, digits, spaces, dots or dashes.
 - A quantity is above 0 and at most 100,000.
 - Storage temperatures are between −90 and 40 °C.
-- A product stays fresh for at least 1 hour and at most 5 years.
+- A product's half-life is at least 1 hour and at most 5 years.
 - A day holds at most 300 orders and 60 trucks.
 
 ## Running it on your own computer
@@ -101,5 +101,21 @@ Google charges for this after a free monthly allowance (5,000 lookups a month at
 
 - Addresses are found with OpenStreetMap. If an address cannot be found, the order is listed as not planned; add the area name (for example "Koramangala") to the address.
 - The map, address search and weather use free public services and need an internet connection.
-- Storage temperatures and shelf lives in the built-in product list are typical values. Change them to match your own products.
+- Storage temperatures and half-lives in the built-in product list are typical values. Change them to match your own products.
 - Making a new plan during the day clears that day's recorded deliveries and problems.
+
+## How it works
+
+| Part | Method |
+|---|---|
+| Truck assignment and route order | Google OR-Tools routing solver (vehicle routing with time windows), solved together: path-cheapest-arc start, then guided local search. Truck space, chilled/cool/frozen type, keep-apart rules and soft delivery times are constraints. |
+| Cost | ₹40 per km + ₹20 per late minute + value of freshness lost on the way. |
+| Freshness | Arrhenius temperature–time decay: freshness halves after the product's half-life at its storage temperature, faster when warmer. Below 70% a delivery is rejected. |
+| Risk | Exposure score: planned hours on the road × spoilage rate. |
+| Problems on the road | Each recovery option (keep the plan, change the stop order, send the spare truck, wait for repair) is simulated with the same model, and the cheapest is suggested. |
+| Travel times and weather | Google Routes API (live traffic, optional), OSRM and OpenStreetMap, Open-Meteo. |
+| Stack | React + TypeScript + Vite, Leaflet; Python + FastAPI; PostgreSQL; hosted on Vercel. |
+
+### Why assignment and routing are solved together
+
+`experiments/compare_planners.py` compares this with assigning trucks first using OR-Tools CP-SAT and then ordering each truck's stops. On the test day and 10 random Bengaluru days, solving together was cheaper in 10 of 11 cases and 14% cheaper overall, so the app uses it. Run it with `python experiments/compare_planners.py` (offline, about a minute).

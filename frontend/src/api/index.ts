@@ -50,5 +50,6 @@ export const api: Api = {
   recordLoading: (truckId, doorSeconds, stopsLoaded) => call(`/driver/${id(truckId)}/loading`, post({ doorSeconds, stopsLoaded })),
   recordDelivery: (record) => call(`/driver/${id(record.truckId)}/deliveries`, post(record)),
   reportProblem: (truckId, kind, note) => call(`/driver/${id(truckId)}/problems`, post({ kind, note })),
+  recordTemperature: (truckId, tempC) => call(`/driver/${id(truckId)}/temperature`, post({ tempC })),
 };
 export type * from "./types";

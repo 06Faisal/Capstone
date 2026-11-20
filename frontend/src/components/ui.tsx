@@ -37,6 +37,10 @@ export function Tag({ tone = "neutral", children }: { tone?: Tone; children: Rea
   return <span className={`tag${tone === "neutral" ? "" : ` tag--${tone}`}`}>{children}</span>;
 }
 const freshnessTone: Record<Freshness, Tone> = { Good: "ok", OK: "neutral", Watch: "warn" };
+/** A delivery whose planned time on the road is long for how fast its goods spoil (exposure score). */
+export function RiskTag({ risky }: { risky: boolean }) {
+  return risky ? <Tag tone="warn">Risky trip</Tag> : null;
+}
 export function FreshnessTag({ value }: { value: Freshness }) {
   return <Tag tone={freshnessTone[value]}>{value}</Tag>;
 }

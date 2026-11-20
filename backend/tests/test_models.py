@@ -11,15 +11,15 @@ def item(name, cat, lo, hi):
     return CheckItem(product=name, category=cat, storage_min_c=lo, storage_max_c=hi)
 
 
-def test_shelf_life_means_time_to_acceptance_level():
-    assert quality.quality_after(1.0, 120, 120) == pytest.approx(0.70)
+def test_freshness_halves_after_half_life():
+    assert quality.quality_after(1.0, 120, 120) == pytest.approx(0.50)
     assert quality.quality_after(1.0, 120, 0) == 1.0
 
 
 def test_arrhenius_faster_when_warmer():
     k_cold = quality.rate_per_hour(72, 3, 3)
     k_warm = quality.rate_per_hour(72, 13, 3)
-    assert k_cold == pytest.approx(math.log(1 / 0.7) / 72)
+    assert k_cold == pytest.approx(math.log(2) / 72)
     assert k_warm / k_cold == pytest.approx(math.exp(8000 * (1 / 276.15 - 1 / 286.15)))  # about 2.6 times faster at +10 °C
 
 
@@ -58,3 +58,19 @@ def test_duration_text():
     assert duration(0) == "none"
     assert duration(68) == "1 hour 8 minutes"
     assert duration(600) == "about 10 hours"
+
+
+def test_warm_reading_speeds_up_spoilage():
+    from app.models import OrderItem
+    from app.planner import _item_quality
+    milk = OrderItem(product="Milk", category="dairy", quantity=1, unit="litres", half_life_hours=240, storage_min_c=2, storage_max_c=4)
+    normal = _item_quality(milk, 1.0, 360, 600, None, 3.0)
+    warm = _item_quality(milk, 1.0, 360, 600, None, 3.0, readings=[(400, 12.0)])
+    assert normal == pytest.approx(0.5 ** (4 / 240))
+    assert warm < normal
+
+
+def test_records_saved_with_shelf_life_still_load():
+    from app.models import Product
+    p = Product.model_validate_json('{"name": "Milk", "category": "dairy", "storageMinC": 2, "storageMaxC": 4, "shelfLifeHours": 72, "defaultUnit": "litres"}')
+    assert p.half_life_hours == 140  # 72 h to 70% freshness = 140 h to 50%

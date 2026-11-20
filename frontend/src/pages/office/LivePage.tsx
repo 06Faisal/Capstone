@@ -2,7 +2,7 @@ import { useEffect, useState } from "react";
 import { api } from "@/api";
 import { MapView } from "@/components/MapView";
 import { NoPlan } from "@/components/NoPlan";
-import { AsyncView, Button, LinkButton, PageHeader, Panel, StopNo, Tag } from "@/components/ui";
+import { AsyncView, Button, LinkButton, PageHeader, Panel, RiskTag, StopNo, Tag } from "@/components/ui";
 import { doneStops, isWarm, itemsLine, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 
@@ -55,7 +55,7 @@ export function LivePage() {
                     {selected.stops.map((s) => (
                       <tr key={s.number}>
                         <td style={{ width: 40 }}><StopNo n={s.number} done={s.status === "done"} /></td>
-                        <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}. {itemsLine(s.items)}</div></td>
+                        <td><div className="strong">{s.shop}</div><div className="muted small">{s.area}. {itemsLine(s.items)}</div><RiskTag risky={s.risky} /></td>
                         <td className="right small nowrap">
                           {s.status === "done" ? <><div>Done {s.deliveredAt}</div><div className="muted">doors {s.doorMinutes} min</div></> : s.status === "waiting" ? <Tag tone="warn">Waiting</Tag> : `About ${s.eta}`}
                         </td>
@@ -63,6 +63,21 @@ export function LivePage() {
                     ))}
                   </tbody>
                 </table>
+              </Panel>
+              <Panel title="Temperature readings" flush>
+                {selected.readings.length === 0 ? <p className="empty">The driver has not entered a reading yet.</p> : (
+                  <table className="table">
+                    <tbody>
+                      {selected.readings.slice(0, 8).map((r, i) => (
+                        <tr key={`${r.time}-${i}`}>
+                          <td className="nowrap">{r.time}</td>
+                          <td className={`right nowrap${r.tooWarm ? " text-warn strong" : ""}`}>{temperature(r.tempC)}</td>
+                          <td className="right">{r.tooWarm ? <Tag tone="warn">Too warm</Tag> : <Tag tone="ok">OK</Tag>}</td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                )}
               </Panel>
             </div>
           </div>

@@ -1,8 +1,8 @@
 import { useState } from "react";
 import { api } from "@/api";
-import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, StopNo, Tabs } from "@/components/ui";
+import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, RiskTag, StopNo, Tabs } from "@/components/ui";
 import { NoPlan } from "@/components/NoPlan";
-import { count, rupees } from "@/lib/format";
+import { count, riskText, rupees } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { ConditionsLine } from "./HomePage";
 
@@ -26,6 +26,7 @@ export function PlanPage() {
       const route = plan.routes.find((r) => r.truckId === truckId) ?? plan.routes[0];
       const stops = plan.routes.flatMap((r) => r.stops);
       const watch = stops.filter((s) => s.freshness === "Watch").length;
+      const risky = stops.filter((s) => s.risky).length;
       return (
         <>
           <PageHeader title="Plan" subtitle={`${count(plan.routes.length, "truck")} will make ${count(stops.length, "delivery", "deliveries")} on ${plan.date}.`}
@@ -43,6 +44,7 @@ export function PlanPage() {
           <Figures>
             <Figure label="Deliveries" value={stops.length} />
             <Figure label="Arriving Good or OK" value={`${stops.length - watch} of ${stops.length}`} note={watch ? `${watch} marked Watch, delivered early` : undefined} />
+            <Figure label="Risky trips" value={risky} tone={risky ? "warn" : undefined} note={risky ? "Long on the road for how fast the goods spoil" : "None"} />
             <Figure label="Total distance" value={`${plan.totalKm} km`} />
             <Figure label="Estimated cost" value={rupees(plan.estimatedCost)} note="Running cost and lost freshness" />
           </Figures>
@@ -54,7 +56,7 @@ export function PlanPage() {
               </p>
               <div className="table-wrap">
                 <table className="table">
-                  <thead><tr><th>Stop</th><th>Shop</th><th>Arrives</th><th>Shop accepts</th><th>Freshness</th></tr></thead>
+                  <thead><tr><th>Stop</th><th>Shop</th><th>Arrives</th><th>Shop accepts</th><th>Freshness</th><th>Risk</th></tr></thead>
                   <tbody>
                     {route.stops.map((s) => (
                       <tr key={s.number}>
@@ -63,6 +65,7 @@ export function PlanPage() {
                         <td className="strong nowrap">{s.eta}</td>
                         <td className="nowrap">{s.windowFrom} to {s.windowUntil}</td>
                         <td><FreshnessTag value={s.freshness} /></td>
+                        <td className="nowrap"><div>{riskText(s.risk)}</div><RiskTag risky={s.risky} /></td>
                       </tr>
                     ))}
                   </tbody>
@@ -77,6 +80,9 @@ export function PlanPage() {
                   <div><b>OK.</b> 80 to 90% left. Fine to sell.</div>
                   <div><b>Watch.</b> Under 80% left. Sell soon; any delay matters.</div>
                 </div>
+              </Panel>
+              <Panel title="Risk">
+                <p>Hours on the road × how fast the goods spoil: the share of freshness expected to be lost on the way. At 2% or more the trip is marked <b>Risky trip</b>, so check its cooling before it leaves.</p>
               </Panel>
             </div>
           </div>
