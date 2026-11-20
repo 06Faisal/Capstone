@@ -365,6 +365,45 @@ class DaySummary(Model):
     trucks: list[TruckLine]
 
 
+class HistoryDelivery(Model):
+    order_id: str
+    shop: str
+    address: str
+    truck_id: str
+    driver: str
+    time: str
+    window: str
+    late: bool
+    lines: list["DeliveredLine"]
+    received_by: str
+    damaged: bool
+    signed: bool
+
+
+class HistoryProblem(Model):
+    time: str
+    title: str
+    outcome: str
+
+
+class HistoryDay(Model):
+    """One finished day (or the part of a day before it was planned again), kept after the day's records are cleared."""
+    id: str
+    date: str
+    label: str
+    delivered: list[HistoryDelivery]
+    not_delivered: list[str]
+    problems: list[HistoryProblem]
+    km: float
+    cost: float
+
+
+class OrderView(Order):
+    """An order as the Orders screen shows it: with where it is today."""
+    delivered_at: Optional[str] = None  # every part of it was delivered (time of the last part)
+    truck_ids: list[str] = []
+
+
 class DeliveredLine(Model):
     name: Name
     delivered: float = Field(ge=0, le=config.MAX_QUANTITY, allow_inf_nan=False)

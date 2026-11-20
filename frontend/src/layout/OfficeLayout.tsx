@@ -16,6 +16,7 @@ const MENU: { to: string; label: string }[] = [
   { to: "/live", label: "Live map" },
   { to: "/problems", label: "Problems" },
   { to: "/summary", label: "Day report" },
+  { to: "/history", label: "History" },
 ];
 
 export function OfficeLayout() {

@@ -14,7 +14,7 @@ export function PlanPage() {
   const [busy, setBusy] = useState(false);
 
   async function rebuild() {
-    if (!window.confirm("Make a new plan? Today's recorded deliveries and problems are cleared and the day starts again from the dispatch time.")) return;
+    if (!window.confirm("Make a new plan? What happened so far is filed in the History, delivered orders are not planned again, and the remaining orders are planned from the dispatch time.")) return;
     setBusy(true); setError("");
     try { await api.rebuildPlan(); } catch (e) { setError((e as Error).message); }
     setBusy(false);

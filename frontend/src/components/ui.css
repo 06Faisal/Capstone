@@ -157,3 +157,9 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .sig-dialog { text-align: left; border: 0; border-radius: var(--radius-lg); padding: var(--s5); width: min(92vw, 460px); background: var(--surface); color: var(--text); box-shadow: var(--shadow); }
 .sig-dialog::backdrop { background: rgba(6, 10, 19, 0.55); }
 .sig-dialog__img { display: block; width: 100%; margin: var(--s3) 0 var(--s4); border-radius: var(--radius); border: 1px solid var(--border); background: #fff; }
+
+/* ---------- History ---------- */
+.history-search { display: block; max-width: 520px; }
+.history-day > summary { padding: 10px var(--s5); cursor: pointer; color: var(--text-muted); font-size: 13px; border-bottom: 1px solid var(--border); }
+.history-day:not([open]) > summary { border-bottom: 0; }
+.history-notes { display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: var(--s4); padding: var(--s4) var(--s5); border-top: 1px solid var(--border); }
