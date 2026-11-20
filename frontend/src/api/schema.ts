@@ -649,8 +649,8 @@ export interface components {
         DeliveryRecord: {
             /** Truckid */
             truckId: string;
-            /** Stopnumber */
-            stopNumber: number;
+            /** Orderid */
+            orderId: string;
             /** Doorseconds */
             doorSeconds: number;
             /** Delivered */
@@ -822,6 +822,8 @@ export interface components {
             depotName: string;
             /** Date */
             date: string;
+            /** Dispatchtime */
+            dispatchTime: string;
         };
         /** NewOrder */
         NewOrder: {
@@ -1394,8 +1396,8 @@ export interface components {
         StopMove: {
             /** Fromtruck */
             fromTruck: string;
-            /** Stopnumber */
-            stopNumber: number;
+            /** Orderid */
+            orderId: string;
             /** Totruck */
             toTruck: string;
             /** Toposition */

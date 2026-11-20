@@ -15,6 +15,14 @@ const KINDS: { id: ProblemKind; title: string; detail: string; cargo?: boolean }
   { id: "cannot-deliver", title: "Cannot deliver", detail: "Shop closed or refused the goods", cargo: true },
   { id: "other", title: "Something else", detail: "Write it in the box below" },
 ];
+/** What the driver does next, once a report is sent. The office's decision shows on the Stops tab. */
+const SENT: Record<ProblemKind, string> = {
+  breakdown: "Stay with the truck. The office's decision appears on your Stops tab.",
+  cooling: "Keep the doors shut. The office's decision appears on your Stops tab.",
+  traffic: "Drive on carefully. If the stop order changes, your Stops tab shows it.",
+  "cannot-deliver": "This shop moved to the end of your list, so you can go on to the next one. The office decides what happens with its goods.",
+  other: "The office may call you.",
+};
 /** The office number for the call button, for example VITE_OFFICE_PHONE=+918012345678. Without it the button is not shown. */
 const OFFICE_PHONE = /^\+?[0-9]{6,15}$/.test(import.meta.env.VITE_OFFICE_PHONE ?? "") ? `tel:${import.meta.env.VITE_OFFICE_PHONE}` : "";
 
@@ -26,7 +34,7 @@ export function HelpPage() {
   const kinds = allDone ? KINDS.filter((k) => !k.cargo) : KINDS;
   const [kind, setKind] = useState<ProblemKind>(KINDS[0].id);
   const [note, setNote] = useState("");
-  const [sent, setSent] = useState(false);
+  const [sent, setSent] = useState<ProblemKind | null>(null);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -34,7 +42,7 @@ export function HelpPage() {
 
   async function send() {
     setBusy(true); setError("");
-    try { await api.reportProblem(truck, current.id, note.trim()); setSent(true); } catch (e) { setError((e as Error).message); }
+    try { await api.reportProblem(truck, current.id, note.trim()); setSent(current.id); } catch (e) { setError((e as Error).message); }
     setBusy(false); setConfirming(false);
   }
 
@@ -51,17 +59,17 @@ export function HelpPage() {
             </div>
           </div>
         ) : (
-          <Button block large disabled={sent || !truck} onClick={() => setConfirming(true)}>{sent ? "Sent to the office" : `Send: ${current.title}`}</Button>
+          <Button block large disabled={Boolean(sent) || !truck} onClick={() => setConfirming(true)}>{sent ? "Sent to the office" : `Send: ${current.title}`}</Button>
         )}
         {OFFICE_PHONE && <LinkButton to={OFFICE_PHONE} variant="secondary" block><Icon name="phone" size={18} />Call the office</LinkButton>}
       </>}>
-      {sent && <Notice tone="ok"><b>The office has been told.</b> Stay with the truck; instructions will appear here.</Notice>}
+      {sent && <Notice tone="ok"><b>The office has been told.</b> {SENT[sent]}</Notice>}
       {error && <Notice tone="error">{error}</Notice>}
       {allDone
         ? <Notice tone="ok"><b>Every delivery is done.</b> You can still report a problem with the truck on the way back.</Notice>
         : <p className="muted">Select what happened. The office is told straight away.</p>}
       {kinds.map((k) => (
-        <button key={k.id} type="button" className="option" aria-pressed={k.id === current.id} onClick={() => { setKind(k.id); setSent(false); setConfirming(false); }}>
+        <button key={k.id} type="button" className="option" aria-pressed={k.id === current.id} onClick={() => { setKind(k.id); setSent(null); setConfirming(false); }}>
           <span className="strong" style={{ display: "block" }}>{k.title}</span><span className="muted small">{k.detail}</span>
         </button>
       ))}

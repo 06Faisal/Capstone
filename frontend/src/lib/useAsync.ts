@@ -14,3 +14,11 @@ export function useAsync<T>(load: () => Promise<T>, deps: unknown[] = []) {
   useEffect(() => { void reload(); }, [reload]);
   return { data, error, loading, reload };
 }
+
+/** Loads again every `ms` while the screen is open and visible, so it shows what drivers and the office do elsewhere. */
+export function useRefresh(reload: () => unknown, ms: number) {
+  useEffect(() => {
+    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void reload(); }, ms);
+    return () => window.clearInterval(timer);
+  }, [reload, ms]);
+}

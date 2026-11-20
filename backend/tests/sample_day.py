@@ -57,7 +57,12 @@ def seed(svc: Service) -> None:
         svc.add_order(NewOrder(shop=shop, pickup=config.DEPOT_NAME, drop=address, items=items, deliver_from=start, deliver_until=end, packed_on=day),
                       order_id=f"d{n:02d}")
 
-    plan = svc.stored_plan()
+    # The sample morning was planned before the trucks left, at dawn; the tests then look at it later in the morning.
+    clock, config.FIXED_CLOCK = config.FIXED_CLOCK, "05:00"
+    try:
+        plan = svc.stored_plan()
+    finally:
+        config.FIXED_CLOCK = clock
     now = live.now_minute()
     breakdown_at = minute_of("08:31")
     broken = next((r for r in plan.routes if r.truck_id == "C-03"), None)
@@ -66,7 +71,7 @@ def seed(svc: Service) -> None:
         limit = breakdown_at if r is broken else now
         for n, s in enumerate(r.stops, start=1):
             if s.eta + config.SERVICE_MINUTES <= limit:
-                svc.record_delivery(r.truck_id, DeliveryRecord(truck_id=r.truck_id, stop_number=n, door_seconds=300 + 37 * ((n + k) % 4),
+                svc.record_delivery(r.truck_id, DeliveryRecord(truck_id=r.truck_id, order_id=s.order_id, door_seconds=300 + 37 * ((n + k) % 4),
                                                                delivered=[DeliveredLine(name=it.product, delivered=it.quantity, expected=it.quantity, unit=it.unit) for it in s.items],
                                                                received_by=s.shop, signature=SIGNATURE), at=s.eta + 5)
     if broken and now > breakdown_at:

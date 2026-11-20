@@ -108,6 +108,9 @@ def guard(store: Store):
         changes = request.method not in ("GET", "HEAD")
         if changes and not _same_site(request):
             raise HTTPException(403, "This request did not come from the app.")
+        if config.IS_PRODUCTION and store.kind == "sqlite":
+            # A file on the server is temporary there and separate for each copy of it: the day would be lost or split.
+            raise HTTPException(503, "No database is connected. Set DATABASE_URL in the server settings.")
         if required():
             if not config.APP_PASSWORD:
                 raise HTTPException(503, "The site has no password yet. Set APP_PASSWORD in the server settings.")

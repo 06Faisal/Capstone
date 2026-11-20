@@ -9,6 +9,7 @@ import hashlib
 import json
 import logging
 import math
+import re
 import threading
 import time
 from functools import lru_cache
@@ -42,9 +43,26 @@ def _within_budget() -> bool:
         return True
 
 
+_nominatim_lock = threading.Lock()
+_nominatim_last = 0.0
+
+
+def _polite(url: str) -> None:
+    """OpenStreetMap's place search allows one request a second from a whole application; wait for our turn."""
+    global _nominatim_last
+    if not url.startswith(config.NOMINATIM_URL):
+        return
+    with _nominatim_lock:
+        wait = _nominatim_last + 1.0 - time.monotonic()
+        if wait > 0:
+            time.sleep(wait)
+        _nominatim_last = time.monotonic()
+
+
 def _get(url: str, params: dict | None = None, timeout: float = 8.0):
     if not config.USE_ONLINE_SERVICES or not _within_budget():
         return None
+    _polite(url)
     try:
         r = httpx.get(url, params=params, timeout=timeout, headers={"User-Agent": config.USER_AGENT}, follow_redirects=False)
         return r.json() if r.status_code == 200 else None
@@ -58,30 +76,37 @@ def _localities() -> list[dict]:
     return json.loads((config.DATA_DIR / "localities.json").read_text(encoding="utf-8"))["places"]
 
 
+def _known_area(key: str) -> Optional[LatLng]:
+    """The centre of a known area named in the address as a whole word (e.g. "24, 9th Main, Jayanagar" names Jayanagar)."""
+    for p in sorted(_localities(), key=lambda p: -len(p["name"])):
+        if re.search(rf"(?<![a-z0-9]){re.escape(p['name'].lower())}(?![a-z0-9])", key):
+            return (p["lat"], p["lon"])
+    return None
+
+
 def locate(text: str, store: Store) -> Optional[LatLng]:
-    """Where a typed place is. Known areas first (e.g. "24, 9th Main, Jayanagar" finds Jayanagar), then the map."""
+    """Where a typed place is: found on the map (OpenStreetMap), or, when the map cannot be reached, the centre of a known
+    area the address names. The map comes first: the known areas are all in the depot's city, and an address may be elsewhere."""
     key = text.strip().lower()
     if not key:
         return None
-    for p in sorted(_localities(), key=lambda p: -len(p["name"])):
-        if p["name"].lower() in key:
-            return (p["lat"], p["lon"])
     cache_key = "place:" + key
     hit = store.cache_get(cache_key)
     if hit:
         return tuple(hit)  # type: ignore[return-value]
-    # Try the address in the depot's city first, then as typed (it may name another town); India only.
+    # In the depot's city first ("MG Road" means the one nearby); an address naming another town finds nothing there
+    # and is then looked up as typed. India only.
     found = None
     for q in (f"{text}, {config.CITY}", text):
         found = _get(f"{config.NOMINATIM_URL}/search", {"q": q, "format": "json", "limit": 1, "countrycodes": "in"})
         if found:
             break
     try:
-        pos = (round(float(found[0]["lat"]), 5), round(float(found[0]["lon"]), 5))
+        pos = (round(float(found[0]["lat"]), 5), round(float(found[0]["lon"]), 5))  # type: ignore[index]
+        if not (-90 <= pos[0] <= 90 and -180 <= pos[1] <= 180):
+            raise ValueError
     except (TypeError, KeyError, IndexError, ValueError):  # no result, or not the answer we expect
-        return None
-    if not (-90 <= pos[0] <= 90 and -180 <= pos[1] <= 180):
-        return None
+        return _known_area(key)
     store.cache_put(cache_key, pos)
     return pos
 

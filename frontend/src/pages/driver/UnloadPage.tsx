@@ -13,13 +13,21 @@ const UNLOADING_TARGET_MINUTES = 8;
 export interface UnloadResult { doorSeconds: number; counts: Record<string, number>; }
 
 export function UnloadPage() {
-  const { stopNumber } = useParams();
+  const { orderId } = useParams();
   const state = useMyRoute();
   const timer = useDoorTimer(UNLOADING_TARGET_MINUTES);
   const [counts, setCounts] = useState<Record<string, number>>({});
   const navigate = useNavigate();
   const route = state.data;
-  const stop = route?.stops.find((s) => s.number === Number(stopNumber));
+  const stop = route?.stops.find((s) => s.orderId === orderId);
+  const left = stop ? stop.items.filter((it) => (counts[it.name] ?? 0) === 0) : [];
+
+  function confirm() {
+    if (!stop) return;
+    // A line left at 0 means the shop took none of it. Ask, so a forgotten "All out" is not sent as "nothing delivered".
+    if (left.length && !window.confirm(`${left.map((it) => it.name).join(", ")}: marked as none delivered. Is that right?`)) return;
+    navigate(`/driver/proof/${encodeURIComponent(stop.orderId)}`, { state: { doorSeconds: timer.seconds, counts } satisfies UnloadResult });
+  }
   const total = stop ? stop.items.length : 0;
   const done = stop ? stop.items.filter((it) => (counts[it.name] ?? 0) === it.quantity).length : 0;
 
@@ -29,7 +37,7 @@ export function UnloadPage() {
     : timer.phase === "open" ? <Button block large onClick={timer.close}>Doors closed: unloading finished</Button>
     : <>
         <div className="strong" style={{ textAlign: "center" }}>Doors open {spokenTime(timer.seconds)}. {done} of {total} items fully out.</div>
-        <Button block large onClick={() => navigate(`/driver/proof/${stop?.number ?? ""}`, { state: { doorSeconds: timer.seconds, counts } satisfies UnloadResult })}>Confirm the delivery</Button>
+        <Button block large onClick={confirm}>Confirm the delivery</Button>
       </>;
 
   return (

@@ -5,7 +5,6 @@ One question per new product, remembered in the database. Without GEMINI_API_KEY
 allowance, or if the answer is unusable, the usual properties of the product's kind are suggested instead.
 The office always sees the suggestion and can change it before saving.
 """
-import datetime as dt
 import json
 import logging
 
@@ -41,7 +40,7 @@ def suggest(name: str, category: str, store: Store) -> TraitsSuggestion:
         return TraitsSuggestion(**hit, source="ai")
     if not (config.GEMINI_API_KEY and config.USE_ONLINE_SERVICES) or not geo._within_budget():
         return _default(category)
-    if not store.spend(f"gemini-calls:{dt.date.today():%Y-%m}", 1, config.GEMINI_MONTHLY_CALLS):
+    if not store.spend(f"gemini-calls:{geo._today():%Y-%m}", 1, config.GEMINI_MONTHLY_CALLS):
         log.warning("Gemini skipped: this month's allowance of %s questions is used up", config.GEMINI_MONTHLY_CALLS)
         return _default(category)
     body = {"contents": [{"parts": [{"text": PROMPT.format(name=name.strip(), category=category)}]}],

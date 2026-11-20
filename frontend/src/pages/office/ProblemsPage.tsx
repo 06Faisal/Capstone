@@ -2,10 +2,11 @@ import { useState } from "react";
 import { api } from "@/api";
 import { AsyncView, Button, Notice, PageHeader, Panel, Tag } from "@/components/ui";
 import { rupees } from "@/lib/format";
-import { useAsync } from "@/lib/useAsync";
+import { useAsync, useRefresh } from "@/lib/useAsync";
 
 export function ProblemsPage() {
   const state = useAsync(() => api.getProblems());
+  useRefresh(state.reload, 15_000);  // a driver's report appears without reloading the page
   const [picked, setPicked] = useState<string>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);

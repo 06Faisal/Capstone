@@ -1,22 +1,18 @@
-import { useEffect, useState } from "react";
+import { useState } from "react";
 import { api } from "@/api";
 import { MapView } from "@/components/MapView";
 import { NoPlan } from "@/components/NoPlan";
 import { SignatureLink } from "@/components/SignaturePad";
 import { AsyncView, Button, LinkButton, PageHeader, Panel, RiskTag, StopNo, Tag } from "@/components/ui";
 import { doneStops, isWarm, itemsLine, temperature } from "@/lib/format";
-import { useAsync } from "@/lib/useAsync";
+import { useAsync, useRefresh } from "@/lib/useAsync";
 
 export function LivePage() {
   const state = useAsync(() => api.getPlan());
   const [selectedId, setSelectedId] = useState<string>();
   const [expanded, setExpanded] = useState(false);
   // The trucks move: fetch the positions again every half minute while this screen is open and visible.
-  const { reload } = state;
-  useEffect(() => {
-    const timer = window.setInterval(() => { if (document.visibilityState === "visible") void reload(); }, 30_000);
-    return () => window.clearInterval(timer);
-  }, [reload]);
+  useRefresh(state.reload, 30_000);
 
   return (
     <AsyncView state={state}>{(plan) => {

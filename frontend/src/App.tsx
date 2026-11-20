@@ -32,8 +32,8 @@ function DriverRoutes() {
       <Route path="/driver" element={<StopsPage />} />
       <Route path="/driver/map" element={<MapPage />} />
       <Route path="/driver/load" element={<LoadPage />} />
-      <Route path="/driver/unload/:stopNumber" element={<UnloadPage />} />
-      <Route path="/driver/proof/:stopNumber" element={<ProofPage />} />
+      <Route path="/driver/unload/:orderId" element={<UnloadPage />} />
+      <Route path="/driver/proof/:orderId" element={<ProofPage />} />
       <Route path="/driver/truck" element={<TruckPage />} />
       <Route path="/driver/help" element={<HelpPage />} />
       <Route path="*" element={<Navigate to="/driver" replace />} />

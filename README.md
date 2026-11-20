@@ -100,10 +100,14 @@ Google charges for this after a free monthly allowance (5,000 lookups a month at
 
 ## Good to know
 
-- Addresses are found with OpenStreetMap. If an address cannot be found, the order is listed as not planned; add the area name (for example "Koramangala") to the address.
+- Addresses are found with OpenStreetMap, first in the depot's city and then as typed, so an address in another town is found there. If the map cannot be reached, a known Bengaluru area named in the address is used. If an address cannot be found, the order is listed as not planned; add the area name (for example "Koramangala") to the address.
 - The map, address search and weather use free public services and need an internet connection.
 - Storage temperatures and half-lives in the built-in product list are typical values. Change them to match your own products.
-- Making a new plan during the day files what happened so far in the History; delivered orders are not planned again. At midnight the finished day is filed the same way.
+- Making a new plan during the day files what happened so far in the History. Goods already delivered are not planned again, even when only part of an order was delivered. Trucks already out with goods on board keep them and carry on from where they are; everything else is planned from the current time. Decide any open problem first. At midnight the finished day is filed the same way.
+- Arrival times follow what really happens: a truck loaded late, or a delivery made late, moves the later arrival times with it.
+- If a shop cannot take its goods, that stop moves to the end of the driver's list straight away, and the office chooses between trying again at the end and bringing the goods back.
+- A temperature reading back within the limit after a cooling problem counts as the cooling working again (for example, when a reading was mistyped).
+- On the server, a database (`DATABASE_URL`) is required; without it the API refuses requests rather than keeping the day in a temporary file.
 
 ## How it works
 
@@ -113,7 +117,7 @@ Google charges for this after a free monthly allowance (5,000 lookups a month at
 | Cost | ₹40 per km + ₹20 per late minute + value of freshness lost on the way. |
 | Freshness | Arrhenius temperature–time decay: freshness halves after the product's half-life at its storage temperature, faster when warmer. Below 70% a delivery is rejected. |
 | Risk | Exposure score: planned hours on the road × spoilage rate. |
-| Problems on the road | Each recovery option (keep the plan, change the stop order, send the spare truck, wait for repair) is simulated with the same model, and the cheapest is suggested. |
+| Problems on the road | Each recovery option (keep the plan, change the stop order, send the spare truck, wait for repair, try a shop again later, bring goods back) is simulated with the same model, and the cheapest is suggested. An option is applied only if the truck's situation has not changed since it was worked out. |
 | Travel times and weather | Google Routes API (live traffic, optional), OSRM and OpenStreetMap, Open-Meteo. |
 | Stack | React + TypeScript + Vite, Leaflet; Python + FastAPI; PostgreSQL; hosted on Vercel. |
 

@@ -5,12 +5,13 @@ import { AsyncView, Figure, Figures, LinkButton, Notice, Panel, StopNo, Tag } fr
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { itemsLine, nextStop, onBoard, openStops } from "@/lib/format";
-import { useAsync } from "@/lib/useAsync";
+import { useAsync, useRefresh } from "@/lib/useAsync";
 import { cargoChip, ItemList, routeOf, mustLoadFirst } from "./shared";
 
 export function StopsPage() {
   const truck = useMyTruck();
   const state = useAsync(async () => { const route = await routeOf(truck); return { route, doors: await api.getDoorEvents(truck) }; }, [truck]);
+  useRefresh(state.reload, 30_000);  // the office's decisions and changes reach the phone by themselves
   const route = state.data?.route;
   return (
     <DriverScreen title={truck ? `Truck ${truck}` : "Your truck"} subtitle={route ? `${route.driver}. ${route.truckType} truck, set to ${route.setTemp} °C` : undefined} cargo={route && cargoChip(route)}>
@@ -34,7 +35,7 @@ export function StopsPage() {
                   <div className="muted small">Arrive about {next.eta}. The shop accepts {next.windowFrom} to {next.windowUntil}.</div>
                   <div className="grid-2">
                     <LinkButton to="/driver/map" variant="secondary"><Icon name="navigate" size={18} />Navigate</LinkButton>
-                    {mustLoadFirst(route) ? <LinkButton to="/driver/load">Load the truck</LinkButton> : <LinkButton to={`/driver/unload/${next.number}`}>I have arrived</LinkButton>}
+                    {mustLoadFirst(route) ? <LinkButton to="/driver/load">Load the truck</LinkButton> : <LinkButton to={`/driver/unload/${encodeURIComponent(next.orderId)}`}>I have arrived</LinkButton>}
                   </div>
                 </section>
               ) : <Notice tone="ok"><b>All deliveries are done.</b> Drive back to the depot.</Notice>}

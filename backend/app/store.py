@@ -23,6 +23,8 @@ SCHEMA = [
     "CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))",
     "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)",
     "CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start BIGINT, hits INTEGER)",
+    # Monthly allowances for paid services. Kept apart from rate_limits, whose old rows are cleared, so a quiet day never resets them.
+    "CREATE TABLE IF NOT EXISTS budgets (key TEXT PRIMARY KEY, used INTEGER)",
 ]
 
 
@@ -67,24 +69,34 @@ class Store:
                     self._connect()
 
     # ---- records
+    _INSERT = ("INSERT INTO records (collection, id, body, seq) VALUES (?, ?, ?, (SELECT COALESCE(MAX(seq), 0) + 1 FROM records WHERE collection=?)) "
+               "ON CONFLICT (collection, id) DO ")
+
     def put(self, collection: str, key: str, item: BaseModel) -> None:
+        """Saves a record, replacing one with the same key. One statement, so two servers saving at once cannot clash."""
+        self._run(self._INSERT + "UPDATE SET body = excluded.body", (collection, key, item.model_dump_json(by_alias=True), collection))
+
+    def get_raw(self, collection: str, key: str) -> Optional[str]:
+        """A record exactly as saved, for `replace_if`."""
+        row = self._run("SELECT body FROM records WHERE collection=? AND id=?", (collection, key), "one")
+        return row[0] if row else None
+
+    def replace_if(self, collection: str, key: str, item: BaseModel, expected: Optional[str]) -> bool:
+        """Saves a record only if it is still exactly as read (`expected`; None: it must not exist yet).
+        False, changing nothing, when another request changed it in between, so neither change is lost unseen."""
         body = item.model_dump_json(by_alias=True)
-        with self.lock:
-            row = self._run("SELECT seq FROM records WHERE collection=? AND id=?", (collection, key), "one")
-            if row:
-                self._run("UPDATE records SET body=? WHERE collection=? AND id=?", (body, collection, key))
-            else:
-                seq = self._run("SELECT COALESCE(MAX(seq), 0) + 1 FROM records WHERE collection=?", (collection,), "one")[0]
-                self._run("INSERT INTO records (collection, id, body, seq) VALUES (?, ?, ?, ?)", (collection, key, body, seq))
+        if expected is None:
+            return self._run(self._INSERT + "NOTHING", (collection, key, body, collection)) > 0
+        return self._run("UPDATE records SET body=? WHERE collection=? AND id=? AND body=?", (body, collection, key, expected)) > 0
 
     def _load(self, collection: str, key: str, body: str, model: Type[M]) -> Optional[M]:
-        """A saved record that no longer passes the model's checks (saved by an older version, or damaged) is
-        removed and treated as missing, so one bad record can never stop every screen from loading."""
+        """A saved record that no longer passes the model's checks (saved by an older version, or damaged) is skipped
+        and logged, so one bad record can never stop every screen from loading. It is kept, never deleted, so a
+        mistake in a new version can be put right without losing data."""
         try:
             return model.model_validate_json(body)
         except ValidationError as e:
-            log.warning("Removed unreadable record %s/%s: %s", collection, key, e.errors(include_input=False, include_url=False)[:3])
-            self.delete(collection, key)
+            log.warning("Skipped unreadable record %s/%s: %s", collection, key, e.errors(include_input=False, include_url=False)[:3])
             return None
 
     def get(self, collection: str, key: str, model: Type[M]) -> Optional[M]:
@@ -131,16 +143,14 @@ class Store:
         return row[0] <= limit, start + window_seconds - now
 
     def spend(self, key: str, amount: int, limit: int) -> bool:
-        """Takes `amount` from a budget of `limit` kept under `key`. False, and nothing taken, if that would pass the limit."""
-        now = int(time.time())
-        total = self._run(
-            "INSERT INTO rate_limits (key, window_start, hits) VALUES (?, ?, ?) "
-            "ON CONFLICT (key) DO UPDATE SET hits = rate_limits.hits + excluded.hits, window_start = excluded.window_start RETURNING hits", (key, now, amount), "one")[0]
+        """Takes `amount` from a budget of `limit` kept under `key` (e.g. one per month). False, and nothing taken, if that would pass the limit."""
+        total = self._run("INSERT INTO budgets (key, used) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET used = budgets.used + excluded.used RETURNING used",
+                          (key, amount), "one")[0]
         if total > limit:
-            self._run("UPDATE rate_limits SET hits = hits - ? WHERE key = ?", (amount, key))
+            self._run("UPDATE budgets SET used = used - ? WHERE key = ?", (amount, key))
             return False
         return True
 
     def spent(self, key: str) -> int:
-        row = self._run("SELECT hits FROM rate_limits WHERE key = ?", (key,), "one")
+        row = self._run("SELECT used FROM budgets WHERE key = ?", (key,), "one")
         return row[0] if row else 0

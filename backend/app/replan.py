@@ -3,13 +3,15 @@
 Each option is a changed set of routes worked out with the same `schedule` as the morning plan, so its cost
 (₹40/km, ₹20 per late minute, value of freshness lost) and arrival times can be compared fairly.
 """
+import hashlib
+import json
 from dataclasses import dataclass
 from typing import Optional, Sequence
 
 from . import config, quality
 from .live import nearest_area
 from .models import Effect, Model, ProblemOption, ProblemKind, Truck
-from .planner import PlanRoute, PlanStop, StoredPlan, expected_cost, hhmm, is_late, resequence, schedule, travel
+from .planner import PlanRoute, PlanStop, StoredPlan, expected_cost, hhmm, is_late, item_value, resequence, schedule, travel
 from .store import Store
 
 
@@ -17,6 +19,16 @@ class OptionRoutes(Model):
     """The routes an option would put in place; applied when the dispatcher chooses it."""
     replace: str
     routes: list[PlanRoute]
+    based_on: str = ""  # shape() of the truck's route the option was worked out for; it no longer applies once that changes
+
+
+def shape(r: PlanRoute) -> str:
+    """What a route is, leaving out what only adds to it as the day goes (temperature readings, cooling coming back).
+    Two equal shapes mean nothing was moved or reported on this truck in between."""
+    r = PlanRoute.model_validate(r.model_dump())  # the same types as when read back from the database (511 and 511.0 are one time)
+    keys = ("truck_id", "start_minute", "start_position", "via", "hold_position", "hold_from", "hold_until", "hold_after", "slowdown_from", "slowdown", "cooling_failed_minute")
+    body = json.dumps([[s.order_id for s in r.stops], *[getattr(r, k) for k in keys]])
+    return hashlib.sha1(body.encode()).hexdigest()
 
 
 @dataclass
@@ -57,7 +69,8 @@ def _spare_route(sit: Situation, spare: Truck, depot, color: str, store: Store, 
 def _left_behind(sit: Situation, cooling: bool) -> PlanRoute:
     """The broken truck keeps only what it already delivered and waits where it stopped."""
     return _copy(sit.route, stops=sit.done, hold_position=sit.position, hold_from=sit.minute, hold_until=None, hold_after=len(sit.done), end_position=None,
-                 cooling_failed_minute=sit.minute if cooling else sit.route.cooling_failed_minute)
+                 cooling_failed_minute=sit.minute if cooling else sit.route.cooling_failed_minute,
+                 cooling_restored_minute=None if cooling else sit.route.cooling_restored_minute)
 
 
 def candidates(kind: ProblemKind, sit: Situation, spares: Sequence[Truck], depot, color: str, store: Store, ambient) -> list[tuple[str, str, str, list[PlanRoute]]]:
@@ -71,16 +84,22 @@ def candidates(kind: ProblemKind, sit: Situation, spares: Sequence[Truck], depot
                     [_copy(r, stops=order, hold_position=sit.position, hold_from=sit.minute, hold_until=sit.minute + config.EXPECTED_REPAIR_HOURS * 60, hold_after=len(sit.done))]))
     if kind == "cooling":
         out.append(("keep", "Carry on as planned", f"{r.truck_id} keeps driving its route while the cargo slowly warms.",
-                    [_copy(r, stops=order, cooling_failed_minute=sit.minute)]))
+                    [_copy(r, stops=order, cooling_failed_minute=sit.minute, cooling_restored_minute=None)]))
         reordered = resequence(sit.left, sit.minute, sit.position, store, config.SET_TEMP[r.truck_type], warm_factor=warm)
         out.append(("reorder", "Carry on, fastest-spoiling first", f"{r.truck_id} keeps driving but changes the stop order so the goods that spoil fastest arrive first.",
-                    [_copy(r, stops=sit.done + reordered, cooling_failed_minute=sit.minute)]))
+                    [_copy(r, stops=sit.done + reordered, cooling_failed_minute=sit.minute, cooling_restored_minute=None)]))
     if kind == "traffic":
         out.append(("keep", "Keep the planned order", f"{r.truck_id} sits through the traffic and visits the shops as planned.",
                     [_copy(r, stops=order, slowdown_from=sit.minute, slowdown=config.TRAFFIC_SLOWDOWN)]))
         reordered = resequence(sit.left, sit.minute, sit.position, store, config.SET_TEMP[r.truck_type], slowdown=config.TRAFFIC_SLOWDOWN)
         out.append(("reorder", "Change the stop order", f"{r.truck_id} visits the shops in a new order chosen for the traffic right now.",
                     [_copy(r, stops=sit.done + reordered, slowdown_from=sit.minute, slowdown=config.TRAFFIC_SLOWDOWN)]))
+    if kind == "cannot-deliver" and sit.left:
+        stuck, rest = sit.left[0], sit.left[1:]
+        out.append(("later", "Try again at the end", f"{r.truck_id} delivers to the other shops first and comes back to {stuck.shop} last.",
+                    [_copy(r, stops=sit.done + rest + [stuck])]))
+        out.append(("return", "Bring the goods back", f"{stuck.shop}'s goods ride back to the depot and stay on the order list, to be planned again once the truck is back. "
+                    "Their value counts as not delivered today.", [_copy(r, stops=sit.done + rest)]))
     if kind in ("breakdown", "cooling") and spare:
         out.append(("spare", "Send the spare truck", f"Spare truck {spare.id} leaves the depot now, takes over the cargo (about {config.TRANSFER_MINUTES:g} minutes) and visits the shops in the planned order.",
                     [_left_behind(sit, kind == "cooling"), _spare_route(sit, spare, depot, color, store, False, kind == "cooling")]))
@@ -112,6 +131,12 @@ def evaluate(plan: StoredPlan, sit: Situation, options, store: Store, ambient) -
         scheds = [schedule(from_here(r, sit), store, ambient) for r in routes]
         cost = others + sum(s.cost for s in scheds)
         effects, late_min, on_time = [], 0.0, 0
+        planned = {s.order_id for r in routes for s in r.stops}
+        for s in sit.left:  # goods an option does not deliver today (brought back): their value is lost for today
+            if s.order_id not in planned:
+                cost += sum(item_value(it) for it in s.items)
+                effects.append(Effect(place=f"{s.shop}, {s.area}", product=", ".join(it.product for it in s.items), closes=hhmm(s.window_until), eta="Not today",
+                                      late=True, freshness="Watch"))
         for r, sc in zip(routes, scheds):
             for s, eta, qs in zip(from_here(r, sit).stops, sc.etas, sc.qualities):
                 if s.order_id not in left_ids or eta is None:
@@ -133,8 +158,8 @@ def evaluate(plan: StoredPlan, sit: Situation, options, store: Store, ambient) -
                 note += " Only slightly better than the next choice, so either is fine."
         else:
             note = f"About ₹{round(cost - best):,} more than the best choice."
-        if late_min > 0:
-            note += f" {len(effects) - on_time} of {len(effects)} deliveries arrive after the shop's delivery time."
+        if late_min > 0 or on_time < len(effects):
+            note += f" {len(effects) - on_time} of {len(effects)} deliveries are not on time today."
         out.append(ProblemOption(id=oid, name=name, description=desc, estimated_cost=round(cost), on_time=f"{on_time} of {len(effects)}", total_delay=duration(late_min),
                                  extra_km=round(max(0.0, extra), 1), recommended=i == 0, note=note, effects=effects))
         stored.append(OptionRoutes(replace=sit.route.truck_id, routes=routes))
@@ -145,7 +170,7 @@ TITLES = {
     "breakdown": ("Truck {t} broke down near {a}", "{n} deliveries are waiting. Repair will take about {h:g} hours."),
     "cooling": ("Cooling stopped on truck {t} near {a}", "The cargo is warming. {n} deliveries are still on board."),
     "traffic": ("Heavy traffic for truck {t} near {a}", "{n} deliveries left. Traffic is about {s:g} times slower than usual."),
-    "cannot-deliver": ("Truck {t} could not deliver near {a}", "The driver could not hand over the goods at the next stop."),
+    "cannot-deliver": ("Truck {t} could not deliver near {a}", "The driver could not hand over the goods at the next stop. Until you decide, that stop moves to the end of the truck's list."),
     "other": ("Driver of {t} reported a problem near {a}", "Call the driver for details."),
 }
 
