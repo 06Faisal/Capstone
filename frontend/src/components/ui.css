@@ -34,6 +34,7 @@
 .table tr[aria-selected="true"] td { background: var(--sunken); }
 .table tr[aria-selected="true"] td { font-weight: 600; }
 .table-wrap { overflow-x: auto; }
+.order-item + .order-item { margin-top: 6px; }
 
 /* ---------- Pages under a table ---------- */
 .panel, .history-day { scroll-margin-top: 110px; }  /* clear of the fixed navigation bar */

@@ -187,20 +187,21 @@ function OrderList({ orders, editingId, onEdit, onRemove }: { orders: OrderView[
         <>
           <div className="table-wrap">
             <table className="table">
-              <thead><tr><th>Deliver to</th><th>Products</th><th>Window</th><th /></tr></thead>
+              <thead><tr><th>Deliver to</th><th>Products</th><th /></tr></thead>
               <tbody>
                 {rows.map((o) => (
                   <tr key={o.id} aria-selected={editingId === o.id}>
                     <td>
                       <div className="strong">{o.shop}</div><div className="muted small">{o.drop}</div>
+                      <div className="small num">{o.deliverFrom} to {o.deliverUntil}</div>
                       {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
                       {o.deliverAnyway && <Tag tone="warn">Deliver anyway</Tag>}
                       {!o.deliveredAt && o.truckIds.length > 0 && <div className="muted small">On {o.truckIds.join(" and ")}</div>}
                     </td>
                     <td>{o.items.map((it) => (
-                      <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, freshness halves after {halfLifeText(it.halfLifeHours)}</div></div>
+                      <div key={it.product} className="order-item"><span>{it.product}</span> <span className="strong nowrap">{it.quantity} {it.unit}</span>
+                        <div className="muted small">{it.storageMinC} to {it.storageMaxC} °C · halves after {halfLifeText(it.halfLifeHours)}</div></div>
                     ))}</td>
-                    <td className="nowrap">{o.deliverFrom} to {o.deliverUntil}</td>
                     <td className="right nowrap">{o.deliveredAt
                       ? <Tag tone="ok">Delivered {o.deliveredAt}</Tag>
                       : <><Button variant="secondary" small onClick={() => onEdit(o)}>Edit</Button> <Button variant="ghost" small onClick={() => onRemove(o)}>Remove</Button></>}</td>
@@ -301,7 +302,7 @@ export function OrdersPage() {
               <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName); }} />
             </label><LinkButton to="/trucks">Check trucks</LinkButton></>} />
           {saved && <Notice tone="ok">{saved}</Notice>}
-          <div className="split split--form-first">
+          <div className="split split--even">
             <Panel title={editing ? `Edit order: ${editing.shop}` : "New order"} actions={editing ? <Button variant="ghost" small onClick={stopEdit}>Cancel</Button> : undefined}>
               <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void addOrder(products, meta.depotName); }}>
                 <div className="form-section">Where</div>
