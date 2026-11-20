@@ -1,12 +1,12 @@
 {
- "note": "Typical storage ranges and shelf lives from general cold-storage guidance, for demonstration. Check and replace with your own figures.",
+ "note": "Typical storage ranges, and how long each product takes to lose half its freshness at that temperature (half-life), from general cold-storage guidance. For demonstration; replace with your own figures.",
  "products": [
   {
    "name": "Toned milk (packet)",
    "category": "dairy",
    "storageMinC": 2,
    "storageMaxC": 4,
-   "shelfLifeHours": 72,
+   "halfLifeHours": 240,
    "defaultUnit": "litres"
   },
   {
@@ -14,7 +14,7 @@
    "category": "dairy",
    "storageMinC": 2,
    "storageMaxC": 4,
-   "shelfLifeHours": 72,
+   "halfLifeHours": 240,
    "defaultUnit": "litres"
   },
   {
@@ -22,7 +22,7 @@
    "category": "dairy",
    "storageMinC": 2,
    "storageMaxC": 5,
-   "shelfLifeHours": 168,
+   "halfLifeHours": 336,
    "defaultUnit": "kg"
   },
   {
@@ -30,7 +30,7 @@
    "category": "dairy",
    "storageMinC": 2,
    "storageMaxC": 4,
-   "shelfLifeHours": 120,
+   "halfLifeHours": 240,
    "defaultUnit": "kg"
   },
   {
@@ -38,7 +38,7 @@
    "category": "dairy",
    "storageMinC": 2,
    "storageMaxC": 5,
-   "shelfLifeHours": 1440,
+   "halfLifeHours": 2808,
    "defaultUnit": "packets"
   },
   {
@@ -46,7 +46,7 @@
    "category": "dairy",
    "storageMinC": 2,
    "storageMaxC": 6,
-   "shelfLifeHours": 2160,
+   "halfLifeHours": 4200,
    "defaultUnit": "packets"
   },
   {
@@ -54,7 +54,7 @@
    "category": "fish and seafood",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 48,
+   "halfLifeHours": 120,
    "defaultUnit": "kg"
   },
   {
@@ -62,7 +62,7 @@
    "category": "fish and seafood",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 48,
+   "halfLifeHours": 120,
    "defaultUnit": "kg"
   },
   {
@@ -70,7 +70,7 @@
    "category": "fish and seafood",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 48,
+   "halfLifeHours": 120,
    "defaultUnit": "kg"
   },
   {
@@ -78,7 +78,7 @@
    "category": "meat and poultry",
    "storageMinC": 0,
    "storageMaxC": 4,
-   "shelfLifeHours": 48,
+   "halfLifeHours": 96,
    "defaultUnit": "kg"
   },
   {
@@ -86,7 +86,7 @@
    "category": "meat and poultry",
    "storageMinC": 0,
    "storageMaxC": 4,
-   "shelfLifeHours": 72,
+   "halfLifeHours": 144,
    "defaultUnit": "kg"
   },
   {
@@ -94,7 +94,7 @@
    "category": "eggs",
    "storageMinC": 4,
    "storageMaxC": 8,
-   "shelfLifeHours": 720,
+   "halfLifeHours": 1392,
    "defaultUnit": "trays"
   },
   {
@@ -102,7 +102,7 @@
    "category": "fruit (chill-safe)",
    "storageMinC": 0,
    "storageMaxC": 4,
-   "shelfLifeHours": 1440,
+   "halfLifeHours": 2808,
    "defaultUnit": "crates",
    "ethyleneProducer": true
   },
@@ -111,7 +111,7 @@
    "category": "fruit (chill-safe)",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 504,
+   "halfLifeHours": 984,
    "defaultUnit": "crates"
   },
   {
@@ -119,7 +119,7 @@
    "category": "fruit (chill-safe)",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 120,
+   "halfLifeHours": 240,
    "defaultUnit": "boxes"
   },
   {
@@ -127,7 +127,7 @@
    "category": "fruit (chill-safe)",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 720,
+   "halfLifeHours": 1392,
    "defaultUnit": "crates",
    "ethyleneProducer": true
   },
@@ -136,7 +136,7 @@
    "category": "fruit (keep cool, not cold)",
    "storageMinC": 12,
    "storageMaxC": 14,
-   "shelfLifeHours": 336,
+   "halfLifeHours": 648,
    "defaultUnit": "boxes",
    "ethyleneProducer": true
   },
@@ -145,7 +145,7 @@
    "category": "fruit (keep cool, not cold)",
    "storageMinC": 13,
    "storageMaxC": 15,
-   "shelfLifeHours": 240,
+   "halfLifeHours": 456,
    "defaultUnit": "kg",
    "ethyleneProducer": true
   },
@@ -154,7 +154,7 @@
    "category": "fruit (keep cool, not cold)",
    "storageMinC": 10,
    "storageMaxC": 13,
-   "shelfLifeHours": 240,
+   "halfLifeHours": 456,
    "defaultUnit": "kg",
    "ethyleneProducer": true
   },
@@ -163,7 +163,7 @@
    "category": "vegetables and greens",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 240,
+   "halfLifeHours": 456,
    "defaultUnit": "crates",
    "ethyleneSensitive": true
   },
@@ -172,7 +172,7 @@
    "category": "vegetables and greens",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 168,
+   "halfLifeHours": 336,
    "defaultUnit": "crates",
    "ethyleneSensitive": true
   },
@@ -181,7 +181,7 @@
    "category": "vegetables and greens",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 336,
+   "halfLifeHours": 648,
    "defaultUnit": "crates",
    "ethyleneSensitive": true
   },
@@ -190,7 +190,7 @@
    "category": "vegetables and greens",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 336,
+   "halfLifeHours": 648,
    "defaultUnit": "kg",
    "ethyleneSensitive": true
   },
@@ -199,7 +199,7 @@
    "category": "vegetables and greens",
    "storageMinC": 0,
    "storageMaxC": 2,
-   "shelfLifeHours": 1440,
+   "halfLifeHours": 2808,
    "defaultUnit": "kg",
    "ethyleneSensitive": true
   },
@@ -208,7 +208,7 @@
    "category": "frozen food",
    "storageMinC": -25,
    "storageMaxC": -18,
-   "shelfLifeHours": 8760,
+   "halfLifeHours": 4320,
    "defaultUnit": "packets"
   },
   {
@@ -216,7 +216,7 @@
    "category": "frozen food",
    "storageMinC": -25,
    "storageMaxC": -18,
-   "shelfLifeHours": 4320,
+   "halfLifeHours": 4320,
    "defaultUnit": "litres"
   },
   {
@@ -224,7 +224,7 @@
    "category": "frozen food",
    "storageMinC": -25,
    "storageMaxC": -18,
-   "shelfLifeHours": 6480,
+   "halfLifeHours": 4320,
    "defaultUnit": "kg"
   },
   {
@@ -232,7 +232,7 @@
    "category": "vaccines and medicines",
    "storageMinC": 2,
    "storageMaxC": 8,
-   "shelfLifeHours": 4320,
+   "halfLifeHours": 8400,
    "defaultUnit": "vials"
   },
   {
@@ -240,7 +240,7 @@
    "category": "vaccines and medicines",
    "storageMinC": 2,
    "storageMaxC": 8,
-   "shelfLifeHours": 8760,
+   "halfLifeHours": 17016,
    "defaultUnit": "vials"
   },
   {
@@ -248,7 +248,7 @@
    "category": "vaccines and medicines",
    "storageMinC": 2,
    "storageMaxC": 8,
-   "shelfLifeHours": 8760,
+   "halfLifeHours": 17016,
    "defaultUnit": "pieces"
   }
  ]

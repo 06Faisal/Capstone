@@ -1,6 +1,7 @@
 """The shapes of all data. This file is the single source: the frontend's types are generated from it
 (`npm run gen:api` in frontend/). Fields are camelCase in JSON and snake_case in Python."""
 import datetime as dt
+import math
 from typing import Annotated, Literal, Optional
 
 from pydantic import BaseModel, ConfigDict, Field, StringConstraints, model_validator
@@ -24,8 +25,19 @@ Address = Annotated[str, StringConstraints(strip_whitespace=True, min_length=1, 
 TruckId = Annotated[str, StringConstraints(strip_whitespace=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9 ._-]{0,19}$")]
 ClockTime = Annotated[str, StringConstraints(pattern=r"^([01]\d|2[0-3]):[0-5]\d$")]
 Temperature = Annotated[float, Field(ge=config.MIN_TEMP_C, le=config.MAX_TEMP_C, allow_inf_nan=False)]
-ShelfLife = Annotated[float, Field(ge=config.MIN_SHELF_LIFE_HOURS, le=config.MAX_SHELF_LIFE_HOURS, allow_inf_nan=False)]
+HalfLife = Annotated[float, Field(ge=config.MIN_HALF_LIFE_HOURS, le=config.MAX_HALF_LIFE_HOURS, allow_inf_nan=False)]
 Quantity = Annotated[float, Field(gt=0, le=config.MAX_QUANTITY, allow_inf_nan=False)]
+
+
+def _from_shelf_life(data):
+    """Records saved before half-lives were used hold `shelfLifeHours`: the time to fall to 70% freshness.
+    The same product halves in ln 2 / ln(1/0.7) ≈ 1.94 times that long."""
+    if isinstance(data, dict) and "shelfLifeHours" in data and "halfLifeHours" not in data and "half_life_hours" not in data:
+        data = dict(data)
+        old = data.pop("shelfLifeHours")
+        if isinstance(old, (int, float)):
+            data["halfLifeHours"] = min(config.MAX_HALF_LIFE_HOURS, round(old * math.log(2) / math.log(1 / config.ACCEPT_QUALITY)))
+    return data
 
 
 def _check_temperatures(low: float, high: float) -> None:
@@ -44,10 +56,12 @@ class Product(Model):
     category: Category
     storage_min_c: Temperature
     storage_max_c: Temperature
-    shelf_life_hours: ShelfLife
+    half_life_hours: HalfLife
     default_unit: Unit
     ethylene_producer: bool = False
     ethylene_sensitive: bool = False
+
+    _old_records = model_validator(mode="before")(_from_shelf_life)
 
     @model_validator(mode="after")
     def _temperatures(self):
@@ -97,10 +111,12 @@ class OrderItem(Model):
     category: Category
     quantity: Quantity
     unit: Unit
-    shelf_life_hours: ShelfLife
+    half_life_hours: HalfLife
     storage_min_c: Temperature
     storage_max_c: Temperature
     source: Literal["list", "entered"] = "entered"
+
+    _old_records = model_validator(mode="before")(_from_shelf_life)
 
     @model_validator(mode="after")
     def _temperatures(self):
@@ -174,6 +190,16 @@ class Stop(Model):
     status: Literal["done", "next", "waiting", "later"]
     delivered_at: Optional[str] = None
     door_minutes: Optional[int] = None
+    late: bool  # arrives (or arrived) after the shop's delivery time
+    risk: float  # exposure score: share of freshness expected to be lost on the road
+    risky: bool  # risk at or above the limit, and not delivered yet
+
+
+class Reading(Model):
+    """A truck temperature the driver read off the display."""
+    time: str
+    temp_c: float
+    too_warm: bool
 
 
 class Route(Model):
@@ -191,6 +217,7 @@ class Route(Model):
     remaining: list[LatLng]
     position: LatLng
     stops: list[Stop]
+    readings: list[Reading]
 
 
 class Conditions(Model):
@@ -299,6 +326,15 @@ class DeliveryRecord(Model):
     delivered: list[DeliveredLine] = Field(max_length=config.MAX_ITEMS_PER_ORDER)
     received_by: Name
     damaged: bool = False
+
+
+class TemperatureRecord(Model):
+    temp_c: Temperature
+
+
+class TemperatureResult(Model):
+    too_warm: bool
+    problem: Optional[Problem] = None  # raised when the reading is too warm and no cooling problem is open yet
 
 
 class LoadingRecord(Model):

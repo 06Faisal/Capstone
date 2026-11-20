@@ -86,8 +86,10 @@ def solve(inp: VrpInput, seconds: float) -> Optional[list[list[int]]]:
     if inp.drop_cost:
         for i in range(1, n):  # a stop that cannot fit is left out (and reported) instead of making the plan fail
             routing.AddDisjunction([manager.NodeToIndex(i)], _int(inp.drop_cost * PAISE))
-    for a, b in inp.separate:
-        routing.solver().Add(routing.VehicleVar(manager.NodeToIndex(a)) != routing.VehicleVar(manager.NodeToIndex(b)))
+    solver = routing.solver()
+    for a, b in inp.separate:  # on different vehicles, unless one of them is left out (-1)
+        va, vb = routing.VehicleVar(manager.NodeToIndex(a)), routing.VehicleVar(manager.NodeToIndex(b))
+        solver.Add(solver.Max(va == -1, va != vb) == 1)
 
     params = pywrapcp.DefaultRoutingSearchParameters()
     params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC

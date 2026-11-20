@@ -1,38 +1,46 @@
 /* ============================================================
    THE LOOK OF THE APP LIVES HERE.
-   Two schemes, light and dark. Change a value and every screen follows.
+   Two schemes: a warm blush light one and a charcoal dark one. Change a value and every screen follows.
    The scheme follows the device unless the user picks one (src/lib/theme.ts).
    ============================================================ */
 :root {
   color-scheme: light;
 
   /* Surfaces, from the page up */
-  --bg: #f5f6f7;
-  --surface: #ffffff;
-  --sunken: #eef0f2;        /* table headers, hovered rows, disabled fields */
-  --border: #dde1e5;
-  --border-strong: #b9c0c7; /* inputs and anything you can press */
+  --bg: #f6efec;            /* warm blush page */
+  --surface: #ffffff;       /* cards */
+  --sunken: #fbf7f5;        /* done items, table headers, hovered rows */
+  --border: #ede4e0;
+  --border-strong: #d9ccc6; /* inputs and anything you can press */
+  --track: #efe7e3;         /* empty part of progress bars */
+  --shadow: 0 1px 2px rgba(22, 22, 26, 0.04), 0 10px 30px rgba(120, 70, 50, 0.08);
 
   /* Text */
-  --text: #15181b;
-  --text-muted: #5b646d;
-  --text-faint: #8a939b;
+  --text: #16161a;
+  --text-muted: #5f6168;
+  --text-faint: #8a8c92;
 
-  /* The one strong colour is the text colour itself: main buttons and the selected menu item */
-  --strong: #15181b;
+  /* The strong colour is near-black: main buttons and the selected menu item */
+  --strong: #16161a;
   --on-strong: #ffffff;
-  --strong-hover: #2c3238;
-  --focus: #2563eb;
+  --strong-hover: #2c2c32;
+  --focus: #ea580c;
+
+  /* Orange marks anything that needs attention */
+  --accent: #c2410c;        /* deep enough for white text on it */
+  --on-accent: #ffffff;
 
   /* States. Always shown with a word, never colour alone. */
-  --ok: #17663d;      --ok-bg: #e7f3ec;      --ok-border: #b5d9c3;
-  --warn: #8a5300;    --warn-bg: #fbf1dd;    --warn-border: #e6cf9f;
-  --danger: #a4261b;  --danger-bg: #fbeae8;  --danger-border: #eec2bd;
+  --ok: #15803d;      --ok-bg: #e8f5ec;      --ok-border: #b9dfc6;
+  --warn: #c2410c;    --warn-bg: #fff1e8;    --warn-border: #f6c3a2;
+  --danger: #b91c1c;  --danger-bg: #fdecec;  --danger-border: #f3c1c1;
 
   /* Shape and type */
-  --radius: 6px;
-  --radius-sm: 4px;
-  --font: "IBM Plex Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --radius: 14px;
+  --radius-sm: 10px;
+  --radius-lg: 20px;
+  --font: "Inter", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --display: "Manrope", "Inter", system-ui, sans-serif;
 
   /* Spacing scale */
   --s1: 4px; --s2: 8px; --s3: 12px; --s4: 16px; --s5: 20px; --s6: 24px; --s8: 32px;
@@ -40,22 +48,27 @@
 
 [data-theme="dark"] {
   color-scheme: dark;
-  --bg: #0f1113;
-  --surface: #17191c;
-  --sunken: #1e2125;
-  --border: #2a2e33;
-  --border-strong: #454b52;
+  --bg: #09090b;
+  --surface: #1c1c21;
+  --sunken: #15151a;
+  --border: #33333b;
+  --border-strong: #4a4a54;
+  --track: #464650;
+  --shadow: 0 0 0 1px #2a2a31, 0 12px 32px rgba(0, 0, 0, 0.5);
 
-  --text: #e9ebed;
-  --text-muted: #a0a8b0;
-  --text-faint: #737b83;
+  --text: #f3f2ef;
+  --text-muted: #abadb5;
+  --text-faint: #7e8089;
 
-  --strong: #e9ebed;
-  --on-strong: #111315;
+  --strong: #f3f2ef;
+  --on-strong: #0e0e10;
   --strong-hover: #ffffff;
-  --focus: #6ea0ff;
+  --focus: #fb923c;
 
-  --ok: #6fcf97;      --ok-bg: #132a1e;      --ok-border: #1f4a33;
-  --warn: #e6b450;    --warn-bg: #2c2210;    --warn-border: #54401a;
-  --danger: #f0867c;  --danger-bg: #311715;  --danger-border: #5c2a26;
+  --accent: #fb923c;
+  --on-accent: #1a0d04;
+
+  --ok: #4ade80;      --ok-bg: #12291b;      --ok-border: #1f4a30;
+  --warn: #fdba74;    --warn-bg: #2b1a0f;    --warn-border: #8a4516;
+  --danger: #f87171;  --danger-bg: #301416;  --danger-border: #6b2a2c;
 }

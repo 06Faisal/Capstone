@@ -370,6 +370,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/driver/{truck_id}/temperature": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Temperature
+         * @description A temperature read off the truck's display. Too warm: a cooling problem is raised for the dispatcher.
+         */
+        post: operations["temperature_driver__truck_id__temperature_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/driver/{truck_id}/problems": {
         parameters: {
             query?: never;
@@ -656,8 +676,8 @@ export interface components {
              * @enum {string}
              */
             unit: "kg" | "litres" | "crates" | "boxes" | "packets" | "trays" | "pieces" | "vials" | "doses";
-            /** Shelflifehours */
-            shelfLifeHours: number;
+            /** Halflifehours */
+            halfLifeHours: number;
             /** Storageminc */
             storageMinC: number;
             /** Storagemaxc */
@@ -685,8 +705,8 @@ export interface components {
              * @enum {string}
              */
             unit: "kg" | "litres" | "crates" | "boxes" | "packets" | "trays" | "pieces" | "vials" | "doses";
-            /** Shelflifehours */
-            shelfLifeHours: number;
+            /** Halflifehours */
+            halfLifeHours: number;
             /** Storageminc */
             storageMinC: number;
             /** Storagemaxc */
@@ -797,8 +817,8 @@ export interface components {
             storageMinC: number;
             /** Storagemaxc */
             storageMaxC: number;
-            /** Shelflifehours */
-            shelfLifeHours: number;
+            /** Halflifehours */
+            halfLifeHours: number;
             /**
              * Defaultunit
              * @enum {string}
@@ -828,8 +848,8 @@ export interface components {
             storageMinC: number;
             /** Storagemaxc */
             storageMaxC: number;
-            /** Shelflifehours */
-            shelfLifeHours: number;
+            /** Halflifehours */
+            halfLifeHours: number;
             /**
              * Defaultunit
              * @enum {string}
@@ -845,6 +865,18 @@ export interface components {
              * @default false
              */
             ethyleneSensitive: boolean;
+        };
+        /**
+         * Reading
+         * @description A truck temperature the driver read off the display.
+         */
+        Reading: {
+            /** Time */
+            time: string;
+            /** Tempc */
+            tempC: number;
+            /** Toowarm */
+            tooWarm: boolean;
         };
         /** Route */
         Route: {
@@ -891,6 +923,8 @@ export interface components {
             ];
             /** Stops */
             stops: components["schemas"]["Stop"][];
+            /** Readings */
+            readings: components["schemas"]["Reading"][];
         };
         /** Session */
         Session: {
@@ -938,6 +972,12 @@ export interface components {
             deliveredAt: string | null;
             /** Doorminutes */
             doorMinutes: number | null;
+            /** Late */
+            late: boolean;
+            /** Risk */
+            risk: number;
+            /** Risky */
+            risky: boolean;
         };
         /** StopItem */
         StopItem: {
@@ -961,6 +1001,17 @@ export interface components {
             title: string;
             /** Detail */
             detail: string;
+        };
+        /** TemperatureRecord */
+        TemperatureRecord: {
+            /** Tempc */
+            tempC: number;
+        };
+        /** TemperatureResult */
+        TemperatureResult: {
+            /** Toowarm */
+            tooWarm: boolean;
+            problem: components["schemas"]["Problem"] | null;
         };
         /** Truck */
         Truck: {
@@ -1642,6 +1693,41 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    temperature_driver__truck_id__temperature_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["TemperatureRecord"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TemperatureResult"];
+                };
             };
             /** @description Validation Error */
             422: {

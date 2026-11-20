@@ -7,7 +7,7 @@ import "./ui.css";
 
 /** Shared building blocks. Every screen is assembled from these, so a change here changes the whole app. */
 
-type Variant = "primary" | "secondary" | "danger" | "ghost";
+type Variant = "primary" | "secondary" | "danger" | "ghost" | "accent";
 type ButtonLook = { variant?: Variant; block?: boolean; large?: boolean; small?: boolean };
 const btnClass = ({ variant = "primary", block, large, small }: ButtonLook) => ["btn", `btn--${variant}`, block && "btn--block", large && "btn--large", small && "btn--small"].filter(Boolean).join(" ");
 
@@ -37,6 +37,10 @@ export function Tag({ tone = "neutral", children }: { tone?: Tone; children: Rea
   return <span className={`tag${tone === "neutral" ? "" : ` tag--${tone}`}`}>{children}</span>;
 }
 const freshnessTone: Record<Freshness, Tone> = { Good: "ok", OK: "neutral", Watch: "warn" };
+/** A delivery whose planned time on the road is long for how fast its goods spoil (exposure score). */
+export function RiskTag({ risky }: { risky: boolean }) {
+  return risky ? <Tag tone="warn">Risky trip</Tag> : null;
+}
 export function FreshnessTag({ value }: { value: Freshness }) {
   return <Tag tone={freshnessTone[value]}>{value}</Tag>;
 }

@@ -19,7 +19,7 @@ export const itemsLine = (items: StopItem[]) => {
 };
 /** 36 gives "36 hours", 120 gives "5 days". */
 
-export const shelfLifeText = (hours: number) => (hours < 48 && hours % 24 !== 0 ? `${hours} hours` : `${Math.round(hours / 24)} days`);
+export const halfLifeText = (hours: number) => (hours < 48 && hours % 24 !== 0 ? `${hours} hours` : `${Math.round(hours / 24)} days`);
 
 export const doneStops = (r: Route) => r.stops.filter((s) => s.status === "done");
 export const openStops = (r: Route) => r.stops.filter((s) => s.status !== "done");
@@ -28,6 +28,8 @@ export const nextStop = (r: Route): Stop | undefined => r.stops.find((s) => s.st
 export const onBoard = (r: Route) => openStops(r).reduce((a, s) => a + s.items.length, 0);
 /** A cargo is "a little warm" when it is more than 1 °C above its set temperature. */
 export const isWarm = (r: Route) => r.cargoTemp > r.setTemp + 1;
+/** Exposure score as the share of freshness expected to be lost on the road: "1.4%". */
+export const riskText = (risk: number) => `${(risk * 100).toFixed(1)}%`;
 
 /** "1 truck", "3 trucks", "1 delivery", "2 deliveries". */
 export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;

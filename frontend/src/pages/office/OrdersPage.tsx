@@ -3,7 +3,7 @@ import { api } from "@/api";
 import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, OrderItem, Product, Unit } from "@/api/types";
 import { AsyncView, Button, Field, LinkButton, Notice, PageHeader, Panel, Select, Tag, TextInput } from "@/components/ui";
 import { ordersFromCsv } from "@/lib/csvOrders";
-import { localDate, shelfLifeText } from "@/lib/format";
+import { localDate, halfLifeText } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 
 const DEPOT = "depot";
@@ -21,7 +21,7 @@ const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", sho
 
 /** Fills a line from the product list. */
 function fromList(p: Product, typed: string): ItemDraft {
-  const life = p.shelfLifeHours % 24 === 0 ? { life: String(p.shelfLifeHours / 24), lifeUnit: "days" as const } : { life: String(p.shelfLifeHours), lifeUnit: "hours" as const };
+  const life = p.halfLifeHours % 24 === 0 ? { life: String(p.halfLifeHours / 24), lifeUnit: "days" as const } : { life: String(p.halfLifeHours), lifeUnit: "hours" as const };
   return { product: typed, category: p.category, quantity: "", unit: p.defaultUnit, ...life, minC: String(p.storageMinC), maxC: String(p.storageMaxC), edited: false };
 }
 
@@ -43,7 +43,7 @@ function toOrderItem(it: ItemDraft, products: Product[]): OrderItem | string {
   if (minC < LIMITS.minC || maxC > LIMITS.maxC) return `The storage temperature for ${name} must be between ${LIMITS.minC} and ${LIMITS.maxC} °C.`;
   if (minC > maxC) return `For ${name}, the lowest temperature must not be above the highest.`;
   const known = findProduct(name, products);
-  return { product: known?.name ?? name, category: it.category, quantity: num(it.quantity), unit: it.unit, shelfLifeHours: lifeHours,
+  return { product: known?.name ?? name, category: it.category, quantity: num(it.quantity), unit: it.unit, halfLifeHours: lifeHours,
     storageMinC: minC, storageMaxC: maxC, source: known && !it.edited ? "list" : "entered" };
 }
 
@@ -105,7 +105,7 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
       )}</Field>
 
       <div className="grid-2">
-        <Field label="Stays fresh for" hint={it.category === "vaccines and medicines" ? "For vaccines, the time left until the expiry date." : undefined}>{(id) => <TextInput id={id} type="number" inputMode="decimal" min={0} step="any" placeholder="5" value={it.life} onChange={(e) => edit({ life: e.target.value })} />}</Field>
+        <Field label="Freshness halves after" hint="How long, kept at its storage temperature, until the product has lost half its freshness.">{(id) => <TextInput id={id} type="number" inputMode="decimal" min={0} step="any" placeholder="5" value={it.life} onChange={(e) => edit({ life: e.target.value })} />}</Field>
         <Field label="In">{(id) => <Select id={id} value={it.lifeUnit} onChange={(e) => edit({ lifeUnit: e.target.value as "days" | "hours" })}><option>days</option><option>hours</option></Select>}</Field>
       </div>
       <div className="grid-2">
@@ -161,7 +161,7 @@ export function OrdersPage() {
     try {
       await api.addOrder(order);
       // New products are saved after the order is accepted, so next time their details fill in by themselves.
-      await Promise.all(newOnes.map((it) => api.addProduct({ name: it.product, category: it.category, storageMinC: it.storageMinC, storageMaxC: it.storageMaxC, shelfLifeHours: it.shelfLifeHours, defaultUnit: it.unit }).catch(() => undefined)));
+      await Promise.all(newOnes.map((it) => api.addProduct({ name: it.product, category: it.category, storageMinC: it.storageMinC, storageMaxC: it.storageMaxC, halfLifeHours: it.halfLifeHours, defaultUnit: it.unit }).catch(() => undefined)));
     } catch (e) {
       setBusy(false);
       return setError((e as Error).message);
@@ -233,7 +233,7 @@ export function OrdersPage() {
                             {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
                           </td>
                           <td>{o.items.map((it) => (
-                            <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, fresh for {shelfLifeText(it.shelfLifeHours)}</div></div>
+                            <div key={it.product}>{it.product}, {it.quantity} {it.unit}<div className="muted small">{it.storageMinC} to {it.storageMaxC} °C, freshness halves after {halfLifeText(it.halfLifeHours)}</div></div>
                           ))}</td>
                           <td className="nowrap">{o.deliverFrom} to {o.deliverUntil}</td>
                           <td className="right"><Button variant="ghost" small onClick={() => void remove(o.id, o.shop)}>Remove</Button></td>

@@ -11,7 +11,7 @@ from pydantic import Field, StringConstraints
 
 from . import auth, catalogue, config, live
 from .models import (Availability, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
-                     Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Truck, TruckId, Unit)
+                     Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, TemperatureRecord, TemperatureResult, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service
 from .store import Store
 
@@ -19,9 +19,9 @@ log = logging.getLogger("coldchain.api")
 Key = Annotated[str, StringConstraints(min_length=1, max_length=40, pattern=r"^[A-Za-z0-9_-]+$")]  # ids the server made up itself
 
 FIELD_NAMES = {"capacity": "How many crates it holds", "id": "Truck name", "driver": "Driver's name", "shop": "Deliver to", "drop": "Drop location",
-               "pickup": "Pick-up location", "quantity": "Quantity", "shelfLifeHours": "Stays fresh for", "storageMinC": "Keep at least",
+               "pickup": "Pick-up location", "quantity": "Quantity", "halfLifeHours": "Freshness halves after", "storageMinC": "Keep at least",
                "storageMaxC": "Keep at most", "deliverFrom": "Deliver from", "deliverUntil": "Deliver until", "packedOn": "Packed on", "product": "Product name",
-               "name": "Product name", "receivedBy": "Received by", "note": "Note", "password": "Password", "items": "Products"}
+               "name": "Product name", "receivedBy": "Received by", "tempC": "Temperature", "note": "Note", "password": "Password", "items": "Products"}
 
 
 def _plain(errors: list[dict]) -> str:
@@ -181,6 +181,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/driver/{truck_id}/deliveries", tags=["driver"], status_code=204)
     def delivery(truck_id: TruckId, body: DeliveryRecord) -> None:
         svc.record_delivery(truck_id, body)
+
+    @app.post("/driver/{truck_id}/temperature", tags=["driver"])
+    def temperature(truck_id: TruckId, body: TemperatureRecord) -> TemperatureResult:
+        """A temperature read off the truck's display. Too warm: a cooling problem is raised for the dispatcher."""
+        return svc.record_temperature(truck_id, body.temp_c)
 
     @app.post("/driver/{truck_id}/problems", tags=["driver"], status_code=201)
     def report(truck_id: TruckId, body: ProblemReport) -> Problem:

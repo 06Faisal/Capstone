@@ -1,0 +1,55 @@
+/* The overview: headline, truck progress, and deliveries by status or by truck */
+.ov-hero { display: flex; flex-wrap: wrap; align-items: flex-end; gap: var(--s6); }
+.ov-hero > :first-child { flex: 1 1 420px; }
+.ov-title { margin-top: var(--s2); font-size: clamp(32px, 4.2vw, 46px); line-height: 1.04; }
+.ov-side { flex: 1 1 380px; display: flex; flex-direction: column; align-items: flex-end; gap: var(--s3); }
+.ov-stats { width: 100%; display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); background: var(--surface); border-radius: var(--radius-lg); padding: var(--s4) 4px; box-shadow: var(--shadow); }
+.ov-stats > div { padding: 0 var(--s4); }
+.ov-stats > div + div { border-left: 1px solid var(--border); }
+.ov-stat { font-size: 26px; line-height: 1.2; }
+
+.ov-progress { background: var(--surface); border-radius: var(--radius-lg); padding: 18px 20px; display: grid; grid-template-columns: repeat(auto-fit, minmax(340px, 1fr)); gap: 12px 36px; box-shadow: var(--shadow); }
+.ov-bar { display: grid; grid-template-columns: 52px minmax(0, 1fr) 44px; align-items: center; gap: 10px; font-size: 13px; }
+.ov-bar__segs { display: flex; gap: 3px; }
+.ov-seg { flex: 1; height: 10px; border-radius: 3px; background: var(--track); }
+.ov-seg--done { background: var(--strong); }
+.ov-seg--stuck { background: var(--accent); }
+
+.ov-board { display: flex; flex-wrap: wrap; gap: 18px; align-items: flex-start; }
+.ov-col { flex: 1 1 300px; min-width: 0; display: flex; flex-direction: column; gap: 10px; }
+.ov-col__head { display: flex; align-items: center; gap: var(--s2); padding: 0 4px; }
+.ov-col__head h2 { font-size: 14px; }
+.ov-col__head .num { margin-left: auto; }
+.ov-dot { width: 8px; height: 8px; border-radius: 50%; }
+.ov-dot--accent { background: var(--accent); } .ov-dot--strong { background: var(--strong); } .ov-dot--ok { background: var(--ok); }
+.ov-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: var(--s4); display: flex; flex-direction: column; gap: 6px; }
+.ov-card__title { font-size: 15px; }
+.ov-card--warn { background: var(--warn-bg); border-color: var(--warn-border); }
+.ov-card--done { background: var(--sunken); }
+.ov-card .btn { margin-top: var(--s2); }
+.ov-track { height: 4px; border-radius: 2px; background: var(--track); margin-top: 6px; }
+.ov-track > div { height: 4px; border-radius: 2px; background: var(--strong); }
+.ov-empty { padding: var(--s4); border: 1px dashed var(--border-strong); border-radius: 18px; color: var(--text-muted); text-align: center; }
+.ov-more { text-align: center; font-size: 13px; font-weight: 600; padding: 6px; }
+
+.ov-lanes { display: flex; gap: 14px; overflow-x: auto; padding-bottom: 6px; align-items: flex-start; }
+.ov-lane { flex: 0 0 256px; background: var(--surface); border: 1px solid var(--border); border-radius: 22px; padding: 14px; display: flex; flex-direction: column; gap: var(--s2); }
+.ov-lane--stopped { background: var(--warn-bg); border-color: var(--warn-border); }
+.ov-lane__head { display: flex; align-items: center; gap: 10px; padding: 2px 2px 6px; }
+.ov-lane__icon { width: 36px; height: 36px; border-radius: 11px; display: flex; align-items: center; justify-content: center; flex-shrink: 0; }
+.ov-stop { display: flex; align-items: center; gap: 10px; padding: 10px 12px; border: 1px solid var(--border); border-radius: 14px; background: var(--surface); }
+.ov-stop__n { width: 16px; font-size: 12px; opacity: 0.7; }
+.ov-stop__name { font-weight: 600; font-size: 13.5px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ov-stop__time { font-size: 12px; opacity: 0.75; }
+.ov-stop__tag { font-size: 11px; font-weight: 700; letter-spacing: 0.04em; text-transform: uppercase; color: var(--warn); }
+.ov-stop--done { background: var(--sunken); color: var(--text-muted); }
+.ov-stop--done svg { color: var(--ok); }
+.ov-stop--next { background: var(--strong); border-color: var(--strong); color: var(--on-strong); }
+.ov-stop--next .ov-stop__tag { color: color-mix(in srgb, var(--accent) 55%, var(--on-strong)); }
+.ov-stop--risky { background: var(--warn-bg); border-color: var(--warn-border); }
+.ov-stop--stuck { background: repeating-linear-gradient(45deg, var(--warn-bg) 0 8px, var(--surface) 8px 16px); border-color: var(--warn-border); }
+
+@media (max-width: 820px) {
+  .ov-side { align-items: stretch; }
+  .ov-progress { grid-template-columns: minmax(0, 1fr); }
+}

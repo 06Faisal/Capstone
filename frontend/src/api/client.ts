@@ -1,4 +1,4 @@
-import type { CheckItem, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Truck } from "./types";
+import type { CheckItem, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, TemperatureResult, Truck } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`. */
 export interface Api {
@@ -31,4 +31,6 @@ export interface Api {
   recordLoading(truckId: string, doorSeconds: number, stopsLoaded: number): Promise<void>;
   recordDelivery(record: DeliveryRecord): Promise<void>;
   reportProblem(truckId: string, kind: ProblemKind, note: string): Promise<Problem>;
+  /** A temperature read off the truck display. Too warm raises a cooling problem for the office. */
+  recordTemperature(truckId: string, tempC: number): Promise<TemperatureResult>;
 }

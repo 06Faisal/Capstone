@@ -2,12 +2,12 @@
 import pytest
 from fastapi.testclient import TestClient
 
-from app import config
+from app import config, live
 from app.main import create_app
 from app.store import Store
 
-ITEM = {"product": "Milk", "category": "dairy", "quantity": 10, "unit": "crates", "shelfLifeHours": 72, "storageMinC": 2, "storageMaxC": 4}
-ORDER = {"shop": "A", "pickup": "Peenya depot", "drop": "Jayanagar", "items": [ITEM], "deliverFrom": "08:00", "deliverUntil": "12:00", "packedOn": "2026-11-15"}
+ITEM = {"product": "Milk", "category": "dairy", "quantity": 10, "unit": "crates", "halfLifeHours": 72, "storageMinC": 2, "storageMaxC": 4}
+ORDER = {"shop": "A", "pickup": "Peenya depot", "drop": "Jayanagar", "items": [ITEM], "deliverFrom": "08:00", "deliverUntil": "12:00", "packedOn": live.today().isoformat()}
 TRUCK = {"id": "KA-01", "type": "chilled", "capacity": 100, "driver": "Ravi"}
 SCREENS = ("/plan", "/summary", "/problems", "/trucks", "/orders")
 
@@ -25,7 +25,7 @@ def test_bad_trucks_are_refused(empty, change):
 @pytest.mark.parametrize("order,item", [
     ({"deliverFrom": "25:00", "deliverUntil": "99:99"}, {}), ({"deliverFrom": "12:00", "deliverUntil": "08:00"}, {}),
     ({"packedOn": "2026-11-15T10:00:00+05:30"}, {}), ({"packedOn": "yesterday"}, {}), ({"drop": "x" * 500}, {}), ({"shop": " "}, {}),
-    ({}, {"quantity": 1e18}), ({}, {"quantity": 0}), ({}, {"quantity": "NaN"}), ({}, {"shelfLifeHours": 1e-9}), ({}, {"shelfLifeHours": 1e300}),
+    ({}, {"quantity": 1e18}), ({}, {"quantity": 0}), ({}, {"quantity": "NaN"}), ({}, {"halfLifeHours": 1e-9}), ({}, {"halfLifeHours": 1e300}),
     ({}, {"storageMinC": -1e9, "storageMaxC": -1e9}), ({}, {"storageMinC": 9, "storageMaxC": 2}), ({"items": []}, {}), ({"items": [ITEM] * 40}, {}),
 ])
 def test_bad_orders_are_refused(empty, order, item):

@@ -30,7 +30,7 @@ RATE_LIMITS = {
 MAX_TRUCK_CAPACITY = _float("MAX_TRUCK_CAPACITY", 5000)  # crates; a 40-foot refrigerated trailer holds about 1,500
 MAX_QUANTITY = _float("MAX_QUANTITY", 100_000)
 MIN_TEMP_C, MAX_TEMP_C = -90.0, 40.0
-MIN_SHELF_LIFE_HOURS, MAX_SHELF_LIFE_HOURS = 1.0, 5 * 365 * 24.0
+MIN_HALF_LIFE_HOURS, MAX_HALF_LIFE_HOURS = 1.0, 5 * 365 * 24.0
 MAX_ITEMS_PER_ORDER = 20
 MAX_ORDERS = int(_float("MAX_ORDERS", 300))
 MAX_TRUCKS = int(_float("MAX_TRUCKS", 60))
@@ -58,11 +58,18 @@ LOAD_PER_UNIT = {"crates": 1.0, "boxes": 0.5, "kg": 0.05, "litres": 0.05, "packe
 
 # ---- Freshness (paper, Section III-A)
 EA_OVER_R = _float("EA_OVER_R", 8000)  # Arrhenius activation energy / gas constant, kelvin
-ACCEPT_QUALITY = _float("ACCEPT_QUALITY", 0.70)  # below this a delivery is rejected; shelf life = time to reach it
+ACCEPT_QUALITY = _float("ACCEPT_QUALITY", 0.70)  # below this a delivery is rejected
 GOOD_QUALITY = _float("GOOD_QUALITY", 0.90)  # "Good" at or above this
 OK_QUALITY = _float("OK_QUALITY", 0.80)  # "OK" at or above this, otherwise "Watch"
 WARMING_TAU_HOURS = _float("WARMING_TAU_HOURS", 6)  # cargo warming after a cooling failure
 SET_TEMP = {"chilled": 3.0, "cool": 13.0, "frozen": -18.0}
+# A driver's reading above this raises a cooling problem for the dispatcher.
+SAFE_MAX_TEMP = {"chilled": 5.0, "cool": 16.0, "frozen": -15.0}
+MAX_READINGS = 500  # temperature readings kept per truck per day
+
+# ---- Risk (paper, Section VI-E): exposure score = planned hours on the road × the product's spoilage rate,
+# i.e. the share of freshness it is expected to lose. A delivery at or above this is flagged as a risky trip.
+RISK_LIMIT = _float("RISK_LIMIT", 0.02)
 
 # ---- Solver
 # Spreads work across trucks: ₹ per minute of the longest route, so one truck does not run late while another sits idle.
