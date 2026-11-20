@@ -32,6 +32,15 @@ class Conflict(Exception):
     pass
 
 
+def phone_time(at: Optional[str]) -> Optional[float]:
+    """The time the phone says something happened, for a record sent later because there was no signal.
+    Only within the last 12 hours and not in the future; otherwise (or without one) the server's time is used."""
+    if not at:
+        return None
+    minute, now = planner.minute_of(at), live.now_minute()
+    return minute if 0 <= now - minute <= 12 * 60 else None
+
+
 def _one_at_a_time(cls):
     """Requests arrive on several threads; each public method runs alone so the plan is never rebuilt or changed twice at once."""
     lock = threading.RLock()
@@ -461,6 +470,7 @@ class Service:
         self.store.put("positions", route.truck_id, TruckGps(truck_id=route.truck_id, fix=gps))
 
     # ---------------- Driver records
+
     def door_events(self, truck_id: str) -> list[DoorEvent]:
         plan = self.stored_plan()
         route = self._route(plan, truck_id)

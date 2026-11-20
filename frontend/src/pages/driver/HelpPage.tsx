@@ -1,5 +1,5 @@
 import { useState } from "react";
-import { api } from "@/api";
+import { report } from "@/lib/driverActions";
 import { Icon } from "@/components/Icon";
 import { Button, Field, LinkButton, Notice } from "@/components/ui";
 import type { ProblemKind } from "@/api/types";
@@ -35,6 +35,7 @@ export function HelpPage() {
   const [kind, setKind] = useState<ProblemKind>(KINDS[0].id);
   const [note, setNote] = useState("");
   const [sent, setSent] = useState<ProblemKind | null>(null);
+  const [queued, setQueued] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState("");
   const [confirming, setConfirming] = useState(false);
@@ -42,7 +43,7 @@ export function HelpPage() {
 
   async function send() {
     setBusy(true); setError("");
-    try { await api.reportProblem(truck, current.id, note.trim()); setSent(current.id); } catch (e) { setError((e as Error).message); }
+    try { const outcome = await report(truck, current.id, note.trim(), current.title); setSent(current.id); setQueued(!outcome.sent); } catch (e) { setError((e as Error).message); }
     setBusy(false); setConfirming(false);
   }
 
@@ -63,7 +64,9 @@ export function HelpPage() {
         )}
         {OFFICE_PHONE && <LinkButton to={OFFICE_PHONE} variant="secondary" block><Icon name="phone" size={18} />Call the office</LinkButton>}
       </>}>
-      {sent && <Notice tone="ok"><b>The office has been told.</b> {SENT[sent]}</Notice>}
+      {sent && (queued
+        ? <Notice tone="warn"><b>No signal: saved on this phone.</b> It is sent by itself when there is signal. If it is urgent, call the office.</Notice>
+        : <Notice tone="ok"><b>The office has been told.</b> {SENT[sent]}</Notice>)}
       {error && <Notice tone="error">{error}</Notice>}
       {allDone
         ? <Notice tone="ok"><b>Every delivery is done.</b> You can still report a problem with the truck on the way back.</Notice>

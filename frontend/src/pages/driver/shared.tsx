@@ -1,19 +1,49 @@
-import { api } from "@/api";
+import { api, OfflineError } from "@/api";
 import type { Route, StopItem } from "@/api/types";
 import { useMyTruck } from "@/lib/myTruck";
 import { isWarm, quantityLabel } from "@/lib/format";
+import { useOutbox, type Job } from "@/lib/outbox";
 import { useAsync } from "@/lib/useAsync";
 
-/** The route of a truck, or a clear message when this phone has no truck yet. */
-export function routeOf(truck: string) {
-  if (!truck) return Promise.reject(new Error("Choose your truck on the Truck tab first."));
-  return api.getDriverRoute(truck);
+const CACHE = "coldchain-route:";
+
+/** The route of a truck, or a clear message when this phone has no truck yet. Without signal, the route last loaded. */
+export async function routeOf(truck: string): Promise<Route> {
+  if (!truck) throw new Error("Choose your truck on the Truck tab first.");
+  try {
+    const route = await api.getDriverRoute(truck);
+    try { localStorage.setItem(CACHE + truck, JSON.stringify(route)); } catch { /* storage blocked */ }
+    return route;
+  } catch (e) {
+    const saved = e instanceof OfflineError ? localStorage.getItem(CACHE + truck) : null;
+    if (saved) return JSON.parse(saved) as Route;
+    throw e;
+  }
 }
 
-/** Loads the route of the truck this phone belongs to. */
+/** The route as the driver has made it so far: what is still waiting on the phone to be sent counts as done. */
+export function withPending(route: Route, jobs: Job[]): Route {
+  const mine = jobs.filter((j) => j.truck === route.truckId);
+  const delivered = new Map(mine.filter((j) => j.kind === "delivery" && j.orderId).map((j) => [j.orderId!, String(j.body.at ?? "")]));
+  const loading = mine.find((j) => j.kind === "loading");
+  if (!delivered.size && !loading) return route;
+  let next = false;
+  const stops = route.stops.map((s) => {
+    if (delivered.has(s.orderId)) return { ...s, status: "done" as const, deliveredAt: delivered.get(s.orderId) ?? s.deliveredAt, signed: true };
+    if (s.status === "done" || s.status === "waiting") return s;
+    const status = next ? "later" as const : "next" as const;
+    next = true;
+    return { ...s, status };
+  });
+  return { ...route, stops, loadedAt: route.loadedAt ?? (loading ? String(loading.body.at ?? "") : null) };
+}
+
+/** Loads the route of the truck this phone belongs to, with what is waiting to be sent counted in. */
 export function useMyRoute() {
   const truck = useMyTruck();
-  return useAsync(() => routeOf(truck), [truck]);
+  const state = useAsync(() => routeOf(truck), [truck]);
+  const { jobs } = useOutbox();
+  return { ...state, data: state.data && withPending(state.data, jobs) };
 }
 export const cargoChip = (r: Route) => ({ temp: r.cargoTemp, warm: isWarm(r) });
 /** Goods can be delivered only once they are on board: loaded at the depot, or taken over on the road by a spare truck. */

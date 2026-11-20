@@ -6,12 +6,15 @@ import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { itemsLine, nextStop, onBoard, openStops } from "@/lib/format";
 import { useAsync, useRefresh } from "@/lib/useAsync";
-import { cargoChip, ItemList, routeOf, mustLoadFirst } from "./shared";
+import { useOutbox } from "@/lib/outbox";
+import { cargoChip, withPending, ItemList, routeOf, mustLoadFirst } from "./shared";
 
 export function StopsPage() {
   const truck = useMyTruck();
-  const state = useAsync(async () => { const route = await routeOf(truck); return { route, doors: await api.getDoorEvents(truck) }; }, [truck]);
-  useRefresh(state.reload, 30_000);  // the office's decisions and changes reach the phone by themselves
+  const loaded = useAsync(async () => { const route = await routeOf(truck); return { route, doors: await api.getDoorEvents(truck).catch(() => []) }; }, [truck]);
+  const { jobs } = useOutbox();
+  const state = { ...loaded, data: loaded.data && { ...loaded.data, route: withPending(loaded.data.route, jobs) } };
+  useRefresh(loaded.reload, 30_000);  // the office's decisions and changes reach the phone by themselves
   const route = state.data?.route;
   return (
     <DriverScreen title={truck ? `Truck ${truck}` : "Your truck"} subtitle={route ? `${route.driver}. ${route.truckType} truck, set to ${route.setTemp} °C` : undefined} cargo={route && cargoChip(route)}>

@@ -129,6 +129,17 @@ class Store:
             if self._run("UPDATE cache SET body=? WHERE key=?", (body, key)) == 0:
                 self._run("INSERT INTO cache (key, body) VALUES (?, ?)", (key, body))
 
+    # ---- changes already made, by the key the sender gave them (kept two days)
+    def once_get(self, key: str):
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400))
+        return self.cache_get(f"once:{today}:{key}") or self.cache_get(f"once:{yesterday}:{key}")
+
+    def once_put(self, key: str, value) -> None:
+        self.cache_put(f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}", value)
+        if random.random() < 0.01:
+            self._run("DELETE FROM cache WHERE key LIKE 'once:%' AND key < ?", (f"once:{time.strftime('%Y-%m-%d', time.gmtime(time.time() - 2 * 86400))}",))
+
     # ---- request limits, shared by every copy of the server because they live in the database
     def allow(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:
         """Counts one request against `key`. Returns (allowed, seconds until the count starts again)."""

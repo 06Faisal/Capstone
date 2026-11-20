@@ -1,5 +1,6 @@
 """HTTP API for the Cold-Chain Console. Run: uvicorn app.main:app --reload  (docs at /docs while developing)."""
 import logging
+import re
 import typing
 from typing import Annotated
 
@@ -12,10 +13,11 @@ from pydantic import Field
 from . import ai, auth, catalogue, config, live
 from .models import (Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
                      Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
-from .service import Conflict, NotFound, Service
+from .service import Conflict, NotFound, Service, phone_time
 from .store import Store
 
 log = logging.getLogger("coldchain.api")
+ONCE_KEY = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 FIELD_NAMES = {"capacity": "How many crates it holds", "id": "Truck name", "driver": "Driver's name", "shop": "Deliver to", "drop": "Drop location",
                "pickup": "Pick-up location", "quantity": "Quantity", "halfLifeHours": "Freshness halves after", "storageMinC": "Keep at least",
@@ -53,6 +55,23 @@ def create_app(store: Store | None = None) -> FastAPI:
         response.headers["Cache-Control"] = "no-store"  # answers hold the day's data; nothing in between may keep a copy
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.middleware("http")
+    async def _once(request: Request, call_next):
+        """A change sent again with the same Idempotency-Key (the driver app resending after losing signal) is not made twice:
+        the first answer is given again. Only for a caller who may make the change at all."""
+        key = request.headers.get("idempotency-key", "")
+        if request.method != "POST" or not ONCE_KEY.fullmatch(key) or (auth.required() and not auth.signed_in(request)):
+            return await call_next(request)
+        seen = svc.store.once_get(key)
+        if seen:
+            return Response(content=seen["body"], status_code=seen["status"], media_type="application/json")
+        response = await call_next(request)
+        if not 200 <= response.status_code < 300:
+            return response
+        body = b"".join([chunk async for chunk in response.body_iterator])  # type: ignore[attr-defined]
+        svc.store.once_put(key, {"status": response.status_code, "body": body.decode()})
+        return Response(content=body, status_code=response.status_code, headers=dict(response.headers), media_type=response.media_type)
 
     @app.exception_handler(NotFound)
     async def _not_found(_: Request, e: NotFound):
@@ -217,11 +236,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/driver/{truck_id}/loading", tags=["driver"], status_code=204)
     def loading(truck_id: TruckId, body: LoadingRecord) -> None:
-        svc.record_loading(truck_id, body)
+        svc.record_loading(truck_id, body, at=phone_time(body.at))
 
     @app.post("/driver/{truck_id}/deliveries", tags=["driver"], status_code=204)
     def delivery(truck_id: TruckId, body: DeliveryRecord) -> None:
-        svc.record_delivery(truck_id, body)
+        svc.record_delivery(truck_id, body, at=phone_time(body.at))
 
     @app.post("/driver/{truck_id}/position", tags=["driver"], status_code=204)
     def position(truck_id: TruckId, body: GpsFix) -> None:
@@ -231,11 +250,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/driver/{truck_id}/temperature", tags=["driver"])
     def temperature(truck_id: TruckId, body: TemperatureRecord) -> TemperatureResult:
         """A temperature read off the truck's display. Too warm: a cooling problem is raised for the dispatcher."""
-        return svc.record_temperature(truck_id, body.temp_c)
+        return svc.record_temperature(truck_id, body.temp_c, at=phone_time(body.at))
 
     @app.post("/driver/{truck_id}/problems", tags=["driver"], status_code=201)
     def report(truck_id: TruckId, body: ProblemReport) -> Problem:
-        return svc.report_problem(truck_id, body.kind, body.note)
+        return svc.report_problem(truck_id, body.kind, body.note, at=phone_time(body.at))
 
     return app
 

@@ -343,6 +343,7 @@ class Problem(Model):
 class ProblemReport(Model):
     kind: ProblemKind
     note: str = Field(default="", max_length=500)
+    at: Optional[ClockTime] = None
 
 
 class Choice(Model):
@@ -437,6 +438,7 @@ class DeliveredLine(Model):
 
 class DeliveryRecord(Model):
     truck_id: TruckId
+    at: Optional[ClockTime] = None  # when it happened on the phone, if it was sent later (no signal); see Service._when
     # The order being delivered, not the stop's number: the office may change the stop order while the driver is unloading.
     order_id: Key
     door_seconds: int = Field(ge=0, le=config.MAX_DOOR_SECONDS)
@@ -456,6 +458,7 @@ class Signature(Model):
 
 class TemperatureRecord(Model):
     temp_c: Temperature
+    at: Optional[ClockTime] = None
 
 
 class TemperatureResult(Model):
@@ -474,6 +477,7 @@ class StopMove(Model):
 class LoadingRecord(Model):
     door_seconds: int = Field(ge=0, le=config.MAX_DOOR_SECONDS)
     stops_loaded: int = Field(ge=0, le=config.MAX_ORDERS)
+    at: Optional[ClockTime] = None
 
 
 # ---------------- Signing in

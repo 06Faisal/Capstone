@@ -1,6 +1,8 @@
-import type { BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Signature, StopMove, TemperatureResult, TraitsSuggestion, Truck } from "./types";
+import type { BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck } from "./types";
 
-/** Everything the screens can ask the backend for. Screens only ever call `api.something()`. */
+/** Everything the screens can ask the backend for. Screens only ever call `api.something()`.
+ * The driver's own records (loading, deliveries, temperatures, reports) go through lib/driverActions, which keeps them
+ * on the phone when there is no signal. */
 export interface Api {
   /** Whether this browser is signed in, and whether the site asks for a password at all. */
   getSession(): Promise<Session>;
@@ -44,11 +46,6 @@ export interface Api {
   getSignature(truckId: string, orderId: string): Promise<Signature>;
   getDriverRoute(truckId: string): Promise<Route>;
   getDoorEvents(truckId: string): Promise<DoorEvent[]>;
-  recordLoading(truckId: string, doorSeconds: number, stopsLoaded: number): Promise<void>;
-  recordDelivery(record: DeliveryRecord): Promise<void>;
-  reportProblem(truckId: string, kind: ProblemKind, note: string): Promise<Problem>;
   /** The phone's GPS position, about every 30 seconds. */
   sendPosition(truckId: string, lat: number, lng: number, accuracyM: number): Promise<void>;
-  /** A temperature read off the truck display. Too warm raises a cooling problem for the office. */
-  recordTemperature(truckId: string, tempC: number): Promise<TemperatureResult>;
 }

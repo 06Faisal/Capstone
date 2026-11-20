@@ -8,6 +8,7 @@ import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { quantityLabel, spokenTime } from "@/lib/format";
 import { useDoorTimer } from "@/lib/useDoorTimer";
+import { loadTruck } from "@/lib/driverActions";
 import { cargoChip, mustLoadFirst, useMyRoute } from "./shared";
 
 const LOADING_TARGET_MINUTES = 20;
@@ -26,7 +27,7 @@ export function LoadPage() {
 
   async function start() {
     if (done < total && !window.confirm(`Only ${done} of ${total} stops are marked as loaded. Start the route anyway?`)) return;
-    try { await api.recordLoading(truck, timer.seconds, done); navigate("/driver"); } catch (e) { setError((e as Error).message); }
+    try { await loadTruck(truck, timer.seconds, done); navigate("/driver"); } catch (e) { setError((e as Error).message); }
   }
 
   const finished = route && !mustLoadFirst(route);

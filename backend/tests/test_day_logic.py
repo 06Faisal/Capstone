@@ -317,3 +317,28 @@ def test_stops_beyond_a_working_day_are_left_out_with_the_reason(empty, monkeypa
     plan = empty.get("/plan").json()
     assert any("working day" in u for u in plan["unplanned"])
     assert any("works more than 0.5 hours" in c for c in plan["checks"])
+
+
+# ---------------- Driver app without signal
+def test_a_change_sent_twice_is_made_once(client):
+    route = client.get("/driver/C-04/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    headers = {"Idempotency-Key": "a1b2c3d4-0000-4000-8000-000000000001"}
+    first = client.post("/driver/C-04/problems", json={"kind": "other", "note": "Mirror"}, headers=headers)
+    again = client.post("/driver/C-04/problems", json={"kind": "other", "note": "Mirror"}, headers=headers)
+    assert first.status_code == again.status_code == 201 and first.json()["id"] == again.json()["id"]
+    assert sum(p["summary"].endswith("Mirror") for p in client.get("/problems").json()) == 1
+    d = {"Idempotency-Key": "a1b2c3d4-0000-4000-8000-000000000002"}
+    assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04"), headers=d).status_code == 204
+    assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04"), headers=d).status_code == 204  # not "already delivered"
+
+
+def test_records_sent_late_keep_the_time_they_happened(client):
+    route = client.get("/driver/C-04/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    assert client.post("/driver/C-04/deliveries", json={**_record(nxt, "C-04"), "at": "08:20"}).status_code == 204
+    done = next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["orderId"] == nxt["orderId"])
+    assert done["deliveredAt"] == "08:20"
+    later = next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["status"] == "next")
+    assert client.post("/driver/C-04/deliveries", json={**_record(later, "C-04"), "at": "23:00"}).status_code == 204  # in the future: server time
+    assert next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["orderId"] == later["orderId"])["deliveredAt"] == "08:42"

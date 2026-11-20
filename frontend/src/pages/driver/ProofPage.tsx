@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
-import { api } from "@/api";
+import { deliver } from "@/lib/driverActions";
 import { AsyncView, Button, Checkbox, Field, Notice, Panel, TextInput } from "@/components/ui";
 import { SignaturePad } from "@/components/SignaturePad";
 import { DriverScreen } from "@/layout/DriverLayout";
@@ -32,8 +32,8 @@ export function ProofPage() {
     if (!signature) return setError("Ask the receiver to sign in the box.");
     setBusy(true);
     try {
-      await api.recordDelivery({ truckId: truck, orderId: stop.orderId, doorSeconds: result.doorSeconds, receivedBy: receivedBy.trim(), damaged, signature,
-        delivered: stop.items.map((it) => ({ name: it.name, delivered: result.counts[it.name] ?? 0, expected: it.quantity, unit: it.unit })) });
+      await deliver({ truckId: truck, orderId: stop.orderId, doorSeconds: result.doorSeconds, receivedBy: receivedBy.trim(), damaged, signature,
+        delivered: stop.items.map((it) => ({ name: it.name, delivered: result.counts[it.name] ?? 0, expected: it.quantity, unit: it.unit })) }, stop.shop);
       navigate("/driver");
     } catch (e) {
       setError((e as Error).message); setBusy(false);
