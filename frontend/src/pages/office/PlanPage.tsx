@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "@/api";
 import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, RiskTag, StopNo, Tabs, Tag } from "@/components/ui";
+import { SignatureLink } from "@/components/SignaturePad";
 import { NoPlan } from "@/components/NoPlan";
 import { StaleNotice } from "@/components/StaleNotice";
 import { count, riskText, rupees } from "@/lib/format";
@@ -17,6 +18,13 @@ export function PlanPage() {
     if (!window.confirm("Make a new plan? What happened so far is filed in the History, delivered orders are not planned again, and the remaining orders are planned from the dispatch time.")) return;
     setBusy(true); setError("");
     try { await api.rebuildPlan(); } catch (e) { setError((e as Error).message); }
+    setBusy(false);
+    await state.reload();
+  }
+
+  async function move(fromTruck: string, stopNumber: number, toTruck: string, toPosition: number) {
+    setBusy(true); setError("");
+    try { await api.moveStop({ fromTruck, stopNumber, toTruck, toPosition }); } catch (e) { setError((e as Error).message); }
     setBusy(false);
     await state.reload();
   }
@@ -54,12 +62,14 @@ export function PlanPage() {
           <div className="split">
             <Panel title="Routes" flush>
               <Tabs label="Truck" value={route.truckId} onChange={setTruckId} options={plan.routes.map((r) => ({ value: r.truckId, label: r.truckId }))} />
+              {error && <div style={{ padding: "10px 16px 0" }}><Notice tone="error"><b>Not changed.</b> {error}</Notice></div>}
+              {route.stops.some((s) => s.late) && <div style={{ padding: "10px 16px 0" }}><Notice tone="warn"><b>Warning:</b> {count(route.stops.filter((s) => s.late).length, "stop")} on this truck would arrive after the shop's delivery time.</Notice></div>}
               <p className="muted" style={{ padding: "10px 16px" }}>
                 {route.truckType} truck, driver {route.driver}. {count(route.stops.length, "stop")}, {route.loadedCrates} of {route.capacity} crates loaded, {route.km} km.
               </p>
               <div className="table-wrap">
                 <table className="table">
-                  <thead><tr><th>Stop</th><th>Shop</th><th>Arrives</th><th>Shop accepts</th><th>Freshness</th><th>Risk</th></tr></thead>
+                  <thead><tr><th>Stop</th><th>Shop</th><th>Arrives</th><th>Shop accepts</th><th>Freshness</th><th>Risk</th><th>Change</th></tr></thead>
                   <tbody>
                     {route.stops.map((s) => (
                       <tr key={s.number}>
@@ -69,6 +79,18 @@ export function PlanPage() {
                         <td className="nowrap">{s.windowFrom} to {s.windowUntil}</td>
                         <td><FreshnessTag value={s.freshness} /></td>
                         <td className="nowrap"><div>{riskText(s.risk)}</div><RiskTag risky={s.risky} /></td>
+                        <td className="nowrap">
+                          {s.status === "done" ? <><span className="muted small">Delivered</span>{s.signed && <div><SignatureLink truckId={route.truckId} orderId={s.orderId} receivedBy={s.receivedBy} /></div>}</> : (
+                            <div className="plan-edit">
+                              <Button variant="secondary" disabled={busy || s.number === 1} aria-label="Earlier" onClick={() => void move(route.truckId, s.number, route.truckId, s.number - 1)}>↑</Button>
+                              <Button variant="secondary" disabled={busy || s.number === route.stops.length} aria-label="Later" onClick={() => void move(route.truckId, s.number, route.truckId, s.number + 1)}>↓</Button>
+                              <select className="input" disabled={busy} value="" aria-label="Move to truck" onChange={(e) => e.target.value && void move(route.truckId, s.number, e.target.value, 1000)}>
+                                <option value="">Move to…</option>
+                                {plan.routes.filter((r) => r.truckId !== route.truckId).map((r) => <option key={r.truckId} value={r.truckId}>{r.truckId} ({r.truckType})</option>)}
+                              </select>
+                            </div>
+                          )}
+                        </td>
                       </tr>
                     ))}
                   </tbody>

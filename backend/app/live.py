@@ -99,7 +99,8 @@ def risk_of(route: PlanRoute, stop, now: float) -> float:
 
 
 # ---------------- What the screens show
-def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: dict[str, Delivered], now: float, gps: Optional[Gps] = None) -> Route:
+def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: dict[str, Delivered], now: float, gps: Optional[Gps] = None,
+               loaded_at: Optional[str] = None) -> Route:
     sched = schedule(route, store, ambient, now)
     status = status_of(route, sched, set(done), now)
     waiting = status in ("Broken down", "Cooling failed") and route.hold_position is not None
@@ -137,14 +138,15 @@ def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: d
     on_board = sum(item_load(it) for s in route.stops if s.order_id not in done for it in s.items)
     return Route(truck_id=route.truck_id, truck_type=route.truck_type, driver=route.driver, color=route.color, status=status,  # type: ignore[arg-type]
                  cargo_temp=round(cargo, 1), set_temp=set_c, km=round(sched.km, 1), loaded_crates=round(on_board, 1), capacity=route.capacity,
-                 driven=driven, remaining=remaining, position=position, gps=gps, stops=stops,
+                 driven=driven, remaining=remaining, position=position, gps=gps, stops=stops, loaded_at=loaded_at, needs_loading=route.via is None,
                  readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > config.SAFE_MAX_TEMP[route.truck_type]) for m, c in reversed(route.readings)])
 
 
 def view_plan(plan: StoredPlan, store: Store, ambient: Sequence[float], delivered: Sequence[Delivered], now: float, depot_name: str,
-              gps: Optional[dict[str, Gps]] = None) -> Plan:
-    gps = gps or {}
-    routes = [view_route(r, store, ambient, {d.order_id: d for d in delivered if d.truck_id == r.truck_id}, now, gps.get(r.truck_id)) for r in plan.routes]
+              gps: Optional[dict[str, Gps]] = None, loaded: Optional[dict[str, str]] = None) -> Plan:
+    gps, loaded = gps or {}, loaded or {}
+    routes = [view_route(r, store, ambient, {d.order_id: d for d in delivered if d.truck_id == r.truck_id}, now, gps.get(r.truck_id), loaded.get(r.truck_id))
+              for r in plan.routes]
     cost = sum(expected_cost(r, store, ambient) for r in plan.routes)
     day = dt.date.fromisoformat(plan.date)
     conditions = Conditions(traffic=geo.traffic_source(store), weather=geo.weather_source(plan.depot, day, store),  # type: ignore[arg-type]

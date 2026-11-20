@@ -257,6 +257,8 @@ class Route(Model):
     capacity: float
     driven: list[LatLng]
     remaining: list[LatLng]
+    loaded_at: Optional[str] = None  # when the driver finished loading at the depot; None until then
+    needs_loading: bool = True  # False for a spare truck, which takes its cargo over on the road
     position: LatLng  # the phone's GPS position when fresh, otherwise where the truck should be by the plan
     gps: Optional[Gps] = None
     stops: list[Stop]
@@ -436,6 +438,14 @@ class TemperatureRecord(Model):
 class TemperatureResult(Model):
     too_warm: bool
     problem: Optional[Problem] = None  # raised when the reading is too warm and no cooling problem is open yet
+
+
+class StopMove(Model):
+    """The office moves one delivery to another place in the plan: another truck, or another place in the same truck's order."""
+    from_truck: TruckId
+    stop_number: int = Field(ge=1, le=config.MAX_ORDERS)
+    to_truck: TruckId
+    to_position: int = Field(ge=1, le=1000)  # place in the target truck's list of stops, 1 = first
 
 
 class LoadingRecord(Model):

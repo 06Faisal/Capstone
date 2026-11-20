@@ -8,7 +8,8 @@ import { useAsync } from "@/lib/useAsync";
 
 /** Finished days: every delivery with who received and signed it, what was left over, and the problems of the day. */
 export function HistoryPage() {
-  const state = useAsync(() => api.getHistory());
+  // Today first (what has been delivered so far), then the filed days.
+  const state = useAsync(async () => { const [today, past] = await Promise.all([api.getToday(), api.getHistory()]); return [today, ...past]; });
   const [query, setQuery] = useState("");
   return (
     <AsyncView state={state}>{(days) => {
@@ -17,15 +18,15 @@ export function HistoryPage() {
       const shown = days.map((day) => ({ day, rows: day.delivered.filter(match) })).filter((x) => !q || x.rows.length > 0);
       return (
         <>
-          <PageHeader title="History" subtitle="Each finished day is filed here: at midnight, or when the day is planned again." />
+          <PageHeader title="History" subtitle="Every delivery with what was handed over and who signed for it. Today is shown as it happens; each finished day is filed below." />
           {days.length > 0 && (
             <label className="history-search"><span className="visually-hidden">Search the history</span>
               <TextInput type="search" placeholder="Search by shop, product, truck, driver or receiver" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
           )}
-          {days.length === 0 && <Notice>Nothing is filed yet. Today's deliveries move here at the end of the day.</Notice>}
+          {days.length === 1 && days[0].delivered.length === 0 && <Notice>Nothing has been delivered yet. Deliveries appear here as soon as the receiver signs.</Notice>}
           {days.length > 0 && shown.length === 0 && <Notice>No delivery matches “{query}”.</Notice>}
-          {shown.map(({ day, rows }, i) => (
+          {shown.filter(({ day }) => day.id !== "today" || day.delivered.length > 0 || day.problems.length > 0).map(({ day, rows }, i) => (
             <Panel key={day.id} flush title={
               <span className="row-tight"><span>{day.label}</span>
                 <span className="muted small" style={{ fontWeight: 400 }}>{count(day.delivered.length, "delivery", "deliveries")} · {day.km} km · {rupees(day.cost)}</span></span>
@@ -45,7 +46,7 @@ export function HistoryPage() {
                             <td className="nowrap">{d.truckId}<div className="muted small">{d.driver}</div></td>
                             <td>{d.lines.map((l) => <div key={l.name}>{l.name}: <span className={l.delivered < l.expected ? "text-warn strong" : ""}>{l.delivered} of {l.expected} {l.unit}</span></div>)}
                               {(short.length > 0 || d.damaged) && <div className="small text-warn">{d.damaged ? "Damage reported" : "Less than ordered"}</div>}</td>
-                            <td>{d.signed ? <SignatureLink historyId={day.id} truckId={d.truckId} orderId={d.orderId} receivedBy={d.receivedBy} /> : d.receivedBy}</td>
+                            <td>{d.signed ? <SignatureLink historyId={day.id === "today" ? undefined : day.id} truckId={d.truckId} orderId={d.orderId} receivedBy={d.receivedBy} /> : d.receivedBy}</td>
                           </tr>
                         );
                       })}

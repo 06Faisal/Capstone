@@ -46,7 +46,6 @@ export function HomePage() {
       const done = all.filter((s) => s.status === "done");
       const onTime = done.filter((s) => !s.late).length;
       const risky = all.filter((s) => s.risky).length;
-      const open = problems.filter((p) => p.options.length > 0 && !p.chosenOptionId);
       return (
         <>
           <section className="ov-hero">
@@ -84,7 +83,7 @@ export function HomePage() {
             ))}
           </section>
 
-          {view === "status" ? <ByStatus plan={plan} open={open} /> : <ByTruck plan={plan} />}
+          {view === "status" ? <ByStatus plan={plan} problems={problems} /> : <ByTruck plan={plan} />}
           <ConditionsLine plan={plan} />
         </>
       );
@@ -111,7 +110,10 @@ function Card({ title, sub, meta, tone, children }: { title: string; sub: string
   );
 }
 
-function ByStatus({ plan, open }: { plan: Plan; open: Problem[] }) {
+function ByStatus({ plan, problems }: { plan: Plan; problems: Problem[] }) {
+  const open = problems.filter((p) => p.options.length > 0 && !p.chosenOptionId);
+  const noted = problems.filter((p) => p.options.length === 0);
+  const decided = problems.filter((p) => p.chosenOptionId);
   const pairs = plan.routes.flatMap((r) => r.stops.map((s) => ({ r, s })));
   const watch = pairs.filter(({ s }) => s.status !== "done" && s.status !== "waiting" && (s.risky || s.late));
   const next = plan.routes.flatMap((r) => { const s = r.stops.find((x) => x.status === "next"); return s && !stopped(r) ? [{ r, s }] : []; }).sort((a, b) => a.s.eta.localeCompare(b.s.eta));
@@ -121,12 +123,27 @@ function ByStatus({ plan, open }: { plan: Plan; open: Problem[] }) {
   return (
     <div className="ov-board">
       <Column title="Needs attention" n={String(open.length + watch.length)} tone="accent">
-        {open.length + watch.length === 0 && <p className="ov-empty">Nothing needs you right now.</p>}
+        {open.length + watch.length + noted.length + decided.length === 0 && (
+          <p className="ov-empty">Nothing needs you right now. When a driver reports a problem it appears here, with a button to decide what to do.</p>
+        )}
         {open.map((p) => (
           <Card key={p.id} tone="warn" title={p.title} sub={p.summary} meta={p.raisedAt}>
-            <LinkButton to="/problems" variant="accent" block>Compare {p.options.length} options</LinkButton>
+            <LinkButton to="/problems" variant="accent" block>Decide: compare {p.options.length} options</LinkButton>
           </Card>
         ))}
+        {noted.map((p) => (
+          <Card key={p.id} title={p.title} sub={`${p.summary} Nothing to decide; noted in the day report.`} meta={p.raisedAt}>
+            <Link to="/problems" className="sig-link">See the report</Link>
+          </Card>
+        ))}
+        {decided.map((p) => {
+          const choice = p.options.find((o) => o.id === p.chosenOptionId);
+          return (
+            <Card key={p.id} title={p.title} sub={`Decided: ${choice?.name ?? "an option"}. The driver's phone has the new plan.`} meta={p.raisedAt}>
+              <Link to="/live" className="sig-link">Follow it on the live map</Link>
+            </Card>
+          );
+        })}
         {watch.map(({ r, s }) => <Card key={`${r.truckId}-${s.number}`} tone="warn" title={`${s.shop} · ${itemsLine(s.items)}`} sub={`${r.truckId} · ${why(s)}${s.risky ? " · check the cooling" : ""}`} meta={s.eta} />)}
       </Column>
       <Column title="Next stops" n={later ? `${next.length} + ${later} later` : String(next.length)} tone="strong">

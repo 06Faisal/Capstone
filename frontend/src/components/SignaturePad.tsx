@@ -10,13 +10,20 @@ export function SignaturePad({ onChange }: { onChange: (png: string) => void }) 
   const canvas = useRef<HTMLCanvasElement>(null);
   const drawing = useRef(false);
   const last = useRef<{ x: number; y: number } | null>(null);
-  const [empty, setEmpty] = useState(true);
+  const [empty, setEmptyState] = useState(true);
+  const emptyRef = useRef(true);
+  const setEmpty = (v: boolean) => { emptyRef.current = v; setEmptyState(v); };
 
-  // Size the drawing surface to the box on screen (sharp on any phone), white background.
+  // Size the drawing surface to the box on screen (sharp on any phone), white background. When the box changes size
+  // (the phone turns, or the keyboard opens), the drawing so far is kept and scaled to the new size.
   useEffect(() => {
     const c = canvas.current!;
+    let width = 0;
     const fit = () => {
       const box = c.getBoundingClientRect();
+      if (Math.round(box.width) === width) return;  // only the height of the window changed: nothing to redo
+      width = Math.round(box.width);
+      const before = c.width > 0 && !emptyRef.current ? c.toDataURL("image/png") : "";
       const ratio = Math.min(2, window.devicePixelRatio || 1);
       c.width = Math.round(box.width * ratio);
       c.height = Math.round(box.height * ratio);
@@ -24,12 +31,16 @@ export function SignaturePad({ onChange }: { onChange: (png: string) => void }) 
       g.setTransform(ratio, 0, 0, ratio, 0, 0);
       g.fillStyle = "#ffffff"; g.fillRect(0, 0, box.width, box.height);
       g.lineWidth = 2.4; g.lineCap = "round"; g.lineJoin = "round"; g.strokeStyle = "#111827";
-      setEmpty(true); onChange("");
+      if (before) {
+        const img = new Image();
+        img.onload = () => g.drawImage(img, 0, 0, box.width, box.height);
+        img.src = before;
+      }
     };
     fit();
     window.addEventListener("resize", fit);
     return () => window.removeEventListener("resize", fit);
-  }, []); // eslint-disable-line react-hooks/exhaustive-deps
+  }, []);
 
   const point = (e: React.PointerEvent) => { const r = canvas.current!.getBoundingClientRect(); return { x: e.clientX - r.left, y: e.clientY - r.top }; };
   const down = (e: React.PointerEvent) => { canvas.current!.setPointerCapture(e.pointerId); drawing.current = true; last.current = point(e); };

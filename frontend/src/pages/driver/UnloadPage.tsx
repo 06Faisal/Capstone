@@ -1,11 +1,11 @@
 import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { DoorTimer } from "@/components/DoorTimer";
-import { AsyncView, Button, Notice, Panel, QuantityStepper } from "@/components/ui";
+import { AsyncView, Button, LinkButton, Notice, Panel, QuantityStepper } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { spokenTime } from "@/lib/format";
 import { useDoorTimer } from "@/lib/useDoorTimer";
-import { cargoChip, useMyRoute } from "./shared";
+import { cargoChip, useMyRoute, mustLoadFirst } from "./shared";
 
 const UNLOADING_TARGET_MINUTES = 8;
 
@@ -23,7 +23,9 @@ export function UnloadPage() {
   const total = stop ? stop.items.length : 0;
   const done = stop ? stop.items.filter((it) => (counts[it.name] ?? 0) === it.quantity).length : 0;
 
-  const action = timer.phase === "closed" ? <Button block large onClick={timer.open}>Doors opened: start unloading</Button>
+  const action = route && mustLoadFirst(route) ? <LinkButton to="/driver/load" block large>Load the truck first</LinkButton>
+    : stop && stop.status === "done" ? <LinkButton to="/driver" block large>Back to my stops</LinkButton>
+    : timer.phase === "closed" ? <Button block large onClick={timer.open}>Doors opened: start unloading</Button>
     : timer.phase === "open" ? <Button block large onClick={timer.close}>Doors closed: unloading finished</Button>
     : <>
         <div className="strong" style={{ textAlign: "center" }}>Doors open {spokenTime(timer.seconds)}. {done} of {total} items fully out.</div>

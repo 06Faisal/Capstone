@@ -1,4 +1,4 @@
-import type { Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Signature, TemperatureResult, TraitsSuggestion, Truck } from "./types";
+import type { Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Signature, StopMove, TemperatureResult, TraitsSuggestion, Truck } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`. */
 export interface Api {
@@ -19,6 +19,8 @@ export interface Api {
   getOrders(): Promise<OrderView[]>;
   /** Finished days, newest first. */
   getHistory(): Promise<HistoryDay[]>;
+  /** Today so far, in the same form as a filed day. */
+  getToday(): Promise<HistoryDay>;
   getHistorySignature(historyId: string, truckId: string, orderId: string): Promise<Signature>;
   addOrder(order: NewOrder): Promise<Order>;
   /** Changes an order; the plan follows. */
@@ -31,6 +33,8 @@ export interface Api {
   getPlan(): Promise<Plan>;
   /** Plans the day again with the current orders and trucks. What happened so far is filed in the History first. */
   rebuildPlan(): Promise<Plan>;
+  /** Move one delivery to another truck or place; refused with the reason if a rule would break. */
+  moveStop(move: StopMove): Promise<Plan>;
   getProblems(): Promise<Problem[]>;
   chooseOption(problemId: string, optionId: string): Promise<Problem>;
   getSummary(): Promise<DaySummary>;
