@@ -1,4 +1,7 @@
 """What keeps the app safe: limits on what may be entered, the password, request limits, and surviving bad saved data."""
+import hashlib
+import hmac
+
 import pytest
 from fastapi.testclient import TestClient
 
@@ -187,3 +190,24 @@ def test_the_driver_site_may_change_data(locked, monkeypatch):
     assert locked.post("/trucks", json=TRUCK, headers=driver).status_code == 403  # not trusted until it is named
     monkeypatch.setattr(config, "DRIVER_APP_URL", "https://coldchain-driver.vercel.app")
     assert locked.post("/trucks", json=TRUCK, headers=driver).status_code == 201
+
+
+def test_guessing_from_other_addresses_never_locks_the_owner_out(tmp_path, monkeypatch):
+    monkeypatch.setattr(config, "APP_PASSWORD", "correct horse battery staple")
+    app = create_app(Store(str(tmp_path / "l.db"), url=""))
+    for i in range(60):
+        TestClient(app, client=(f"10.0.0.{i}", 1)).post("/auth/login", json={"password": "guess"})
+    assert TestClient(app, client=("192.168.1.5", 1)).post("/auth/login", json={"password": "correct horse battery staple"}).status_code == 204
+
+
+def test_the_cookie_key_is_not_a_quick_function_of_the_password(monkeypatch):
+    from app import auth
+    monkeypatch.setattr(config, "APP_PASSWORD", "pw-one-is-long-enough")
+    monkeypatch.setattr(config, "SESSION_SECRET", "")
+    slow = auth._key()
+    assert slow != hmac.new(b"pw-one-is-long-enough", b"coldchain-session-v1", hashlib.sha256).digest()
+    monkeypatch.setattr(config, "SESSION_SECRET", "a" * 64)
+    token = auth.new_token()
+    assert auth.valid_token(token) and auth._key() != slow
+    monkeypatch.setattr(config, "SESSION_SECRET", "b" * 64)
+    assert not auth.valid_token(token)  # a new secret signs everyone out

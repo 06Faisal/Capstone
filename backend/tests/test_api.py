@@ -148,11 +148,12 @@ def test_risk_score_is_shown_and_flags_long_trips(client):
 
 
 def test_normal_temperature_reading_is_kept(client):
-    result = client.post("/driver/C-01/temperature", json={"tempC": 3.4}).json()
+    normal = client.get("/driver/C-01/route").json()["maxTemp"] - 0.5  # within what the goods on board accept
+    result = client.post("/driver/C-01/temperature", json={"tempC": normal}).json()
     assert result == {"tooWarm": False, "problem": None}
     route = client.get("/driver/C-01/route").json()
-    assert route["readings"][0] == {"time": "08:42", "tempC": 3.4, "tooWarm": False}
-    assert route["cargoTemp"] == 3.4
+    assert route["readings"][0] == {"time": "08:42", "tempC": normal, "tooWarm": False}
+    assert route["cargoTemp"] == normal
 
 
 def test_warm_reading_raises_a_cooling_problem_once_and_lowers_freshness(client):

@@ -177,6 +177,7 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
 }
 
 const ORDERS_PER_PAGE = 12;
+const BULK_SIZE = 10;  // the server's BULK_ORDERS
 
 /** Today's orders, a page at a time, newest first. */
 function OrderList({ orders, editingId, onEdit, onRemove }: { orders: OrderView[]; editingId?: string; onEdit: (o: OrderView) => void; onRemove: (o: OrderView) => void }) {
@@ -233,8 +234,12 @@ export function OrdersPage() {
     if (orders.length > 100) return setError("A list can hold at most 100 deliveries. Split it into smaller lists.");
     setBusy(true);
     let added = 0;
-    for (const o of orders) {
-      try { await api.addOrder(o); added++; } catch (e) { problems.push(`${o.shop}: ${(e as Error).message}`); }
+    // Sent in groups: one request per group keeps within the request limits, and new addresses are looked up a few at a time.
+    for (let i = 0; i < orders.length; i += BULK_SIZE) {
+      const group = orders.slice(i, i + BULK_SIZE);
+      setSaved(`Adding orders ${i + 1}–${i + group.length} of ${orders.length}…`);
+      try { const r = await api.addOrders(group); added += r.added; problems.push(...r.problems); }
+      catch (e) { problems.push(`${group.map((o) => o.shop).join(", ")}: ${(e as Error).message}`); }
     }
     setBusy(false);
     setSaved(added ? `${added} order${added > 1 ? "s" : ""} added from ${file.name}.` : "");

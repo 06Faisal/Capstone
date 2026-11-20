@@ -173,6 +173,11 @@ class NewOrder(Model):
         return self
 
 
+class BulkResult(Model):
+    added: int
+    problems: list[str]  # one sentence per order that was not added
+
+
 class Order(NewOrder):
     id: str
     position: Optional[LatLng] = None

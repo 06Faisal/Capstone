@@ -10,7 +10,7 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from . import ai, auth, catalogue, config, live
-from .models import (Availability, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
+from .models import (Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
                      Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service
 from .store import Store
@@ -80,7 +80,6 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/auth/login", tags=["access"], status_code=204)
     def login(body: Login, request: Request, response: Response) -> None:
         auth.limit(svc.store, request, "login")
-        auth.limit(svc.store, request, "login-all", per_address=False)
         if not auth.password_matches(body.password):
             raise HTTPException(401, "That password is not right.")
         auth.set_cookie(response)
@@ -130,6 +129,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/orders", tags=["office"], status_code=201)
     def add_order(o: NewOrder) -> Order:
         return svc.add_order(o)
+
+    @app.post("/orders/bulk", tags=["office"])
+    def add_orders(orders: Annotated[list[NewOrder], Field(min_length=1, max_length=config.BULK_ORDERS)]) -> BulkResult:
+        """Several orders at once, from an uploaded list (sent in groups of BULK_ORDERS)."""
+        return svc.add_orders(orders)
 
     @app.put("/orders/{order_id}", tags=["office"])
     def update_order(order_id: Key, o: NewOrder) -> Order:

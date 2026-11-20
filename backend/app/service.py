@@ -10,7 +10,7 @@ from pydantic import ValidationError
 
 from . import catalogue, config, geo, live, planner, replan
 from .live import Delivered
-from .models import (Choice, DeliveredLine, StopMove, Gps, GpsFix, Model, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
+from .models import (BulkResult, Choice, DeliveredLine, StopMove, Gps, GpsFix, Model, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
                      HistoryDay, HistoryDelivery, HistoryProblem, MissedDelivery, OrderView, Signature, SummaryEvent, TemperatureResult, Truck, TruckLine)
 from .planner import PlanRoute, StoredPlan, hhmm
 from .store import Store
@@ -74,6 +74,17 @@ class Service:
         order = Order(**new.model_dump(), id=order_id or uuid.uuid4().hex[:8], position=geo.locate(new.drop, self.store))
         self.store.put("orders", order.id, order)
         return order
+
+    def add_orders(self, orders: list[NewOrder]) -> BulkResult:
+        """Orders from an uploaded list. Each is added on its own: one that cannot be added is reported, the rest still are."""
+        added, problems = 0, []
+        for o in orders:
+            try:
+                self.add_order(o)
+                added += 1
+            except Conflict as e:
+                problems.append(f"{o.shop}: {e}")
+        return BulkResult(added=added, problems=problems)
 
     def orders_view(self) -> list[OrderView]:
         """Orders with what has happened to them today, for the Orders screen."""

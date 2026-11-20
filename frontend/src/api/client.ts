@@ -1,4 +1,4 @@
-import type { Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Signature, StopMove, TemperatureResult, TraitsSuggestion, Truck } from "./types";
+import type { BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DeliveryRecord, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route, Session, Signature, StopMove, TemperatureResult, TraitsSuggestion, Truck } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`. */
 export interface Api {
@@ -23,6 +23,8 @@ export interface Api {
   getToday(): Promise<HistoryDay>;
   getHistorySignature(historyId: string, truckId: string, orderId: string): Promise<Signature>;
   addOrder(order: NewOrder): Promise<Order>;
+  /** Up to 10 orders from an uploaded list; each is added on its own, and the ones that could not be are explained. */
+  addOrders(orders: NewOrder[]): Promise<BulkResult>;
   /** Changes an order; the plan follows. */
   updateOrder(id: string, order: NewOrder): Promise<Order>;
   removeOrder(id: string): Promise<void>;

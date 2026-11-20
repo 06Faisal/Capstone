@@ -37,6 +37,8 @@ class VrpInput:
     start_minute: float = 0.0
     balance_per_minute: float = 0.0  # ₹ per minute of the longest route
     drop_cost: float = 0.0  # ₹ charged for leaving a stop out; 0 = every stop must be visited
+    max_work_minutes: float = 0.0  # driving and service per vehicle; 0 = no limit
+    max_span_minutes: float = 0.0  # from leaving to coming back, waits included; 0 = no limit
 
 
 def solve(inp: VrpInput, seconds: float) -> Optional[list[list[int]]]:
@@ -57,6 +59,11 @@ def solve(inp: VrpInput, seconds: float) -> Optional[list[list[int]]]:
     time_dim = routing.GetDimensionOrDie("Time")
     if inp.balance_per_minute:
         time_dim.SetGlobalSpanCostCoefficient(_int(inp.balance_per_minute * PAISE))
+    if inp.max_span_minutes:
+        for v in range(nv):
+            time_dim.SetSpanUpperBoundForVehicle(_int(inp.max_span_minutes), v)
+    if inp.max_work_minutes:  # the same travel and service, without waiting: what the driver actually works
+        routing.AddDimension(time_cb, 0, _int(inp.max_work_minutes), True, "Work")
     late = int(round(inp.cost_per_late_minute * PAISE))
     for i in range(1, n):
         idx = manager.NodeToIndex(i)

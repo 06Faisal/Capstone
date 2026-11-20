@@ -432,7 +432,8 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
                        windows=[(0, 24 * 60)] + [(minute_of(o.deliver_from), minute_of(o.deliver_until)) for o, _, _ in nodes], load=loads,
                        capacity=[t.capacity for t in fleet], cost_per_km=config.COST_PER_KM, cost_per_late_minute=config.COST_PER_LATE_MINUTE,
                        value_per_minute=value, allowed={i + 1: [v for v, t in enumerate(fleet) if t.type == nodes[i][1]] for i in range(len(nodes))},
-                       separate=separate, start_minute=dispatch_min, balance_per_minute=config.BALANCE_PER_MINUTE, drop_cost=1e6)
+                       separate=separate, start_minute=dispatch_min, balance_per_minute=config.BALANCE_PER_MINUTE, drop_cost=1e6,
+                       max_work_minutes=config.MAX_WORK_HOURS * 60, max_span_minutes=config.MAX_SPREAD_HOURS * 60)
     solution = vrp.solve(inp, config.PLAN_SECONDS) if nodes and fleet else None
     solution = solution or [[] for _ in fleet]
 
@@ -447,7 +448,8 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
             unplanned.append(f"{o.shop}: {what} cannot share a truck with {other[0].shop}'s {', '.join(x.product for x in other[2])} ({reason}), "
                              f"and no other {catalogue.truck_phrase(ttype)} is free. Add a truck or move one delivery to another day.")
         else:
-            unplanned.append(f"{o.shop}: {what} did not fit. The trucks are full or cannot reach it within its delivery time.")
+            unplanned.append(f"{o.shop}: {what} did not fit. The trucks are full, or cannot reach it within its delivery time "
+                             f"and the drivers' working day ({config.MAX_WORK_HOURS:g} hours of work).")
 
     routes: list[PlanRoute] = []
     for v, (truck, seq) in enumerate(zip(fleet, solution)):
@@ -505,5 +507,6 @@ def _checks(nodes, separate, products) -> list[str]:
                         seen.add(r)
                         out.append(f"Kept on different trucks where {r}.")
     out.append("No truck carries more than it holds.")
+    out.append(f"No driver works more than {config.MAX_WORK_HOURS:g} hours or is out more than {config.MAX_SPREAD_HOURS:g} hours.")
     out.append("Goods that spoil fastest weigh most in the stop order.")
     return out

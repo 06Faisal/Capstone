@@ -276,3 +276,44 @@ def test_medicines_get_no_margin(empty):
     _order(empty, "Clinic", "Hebbal", [_item(empty, "Insulin", 50)])  # 2 to 8 °C
     assert empty.get("/driver/C-01/route").json()["maxTemp"] == 8
     assert empty.post("/driver/C-01/temperature", json={"tempC": 8.4}).json()["tooWarm"]
+
+
+def test_big_days_ask_the_route_service_in_blocks(tmp_path, monkeypatch):
+    """250 places are asked for in blocks of at most 100, and the answers fill one full table."""
+    asked = []
+
+    def fake(url, params=None, timeout=8.0):
+        coords = url.rsplit("/", 1)[1].split(";")
+        assert len(coords) <= 100
+        src = [int(x) for x in params["sources"].split(";")] if "sources" in params else list(range(len(coords)))
+        dst = [int(x) for x in params["destinations"].split(";")] if "destinations" in params else list(range(len(coords)))
+        asked.append(len(coords))
+        lat = lambda k: float(coords[k].split(",")[1])  # noqa: E731
+        return {"code": "Ok", "durations": [[abs(lat(a) - lat(b)) * 6000 for b in dst] for a in src],
+                "distances": [[abs(lat(a) - lat(b)) * 100000 for b in dst] for a in src]}
+    monkeypatch.setattr(geo, "_get", fake)
+    points = [(12.0 + i / 1000, 77.5) for i in range(250)]
+    minutes, km = geo._road_table(points, Store(str(tmp_path / "g.db"), url=""))
+    assert len(asked) == 25 and max(asked) <= 100
+    assert abs(km[3][240] - 23.7) < 1e-6 and abs(minutes[240][3] - 23.7) < 1e-6 and km[7][7] == 0
+
+
+def test_no_driver_works_longer_than_the_law_allows(client):
+    store = _svc(client).store
+    ambient = _svc(client).ambient(_svc(client).stored_plan())
+    for r in _svc(client).stored_plan().routes:
+        if r.via is None and r.hold_position is None:
+            sched = planner.schedule(r, store, ambient)
+            work = sum(1 for _ in r.stops) * config.SERVICE_MINUTES
+            assert sched.waypoints[-1].arrive - r.start_minute <= config.MAX_SPREAD_HOURS * 60 + 60  # morning plan, before any problem
+            assert work <= config.MAX_WORK_HOURS * 60
+
+
+def test_stops_beyond_a_working_day_are_left_out_with_the_reason(empty, monkeypatch):
+    monkeypatch.setattr(config, "MAX_WORK_HOURS", 0.5)
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 300, "driver": "D"})
+    for shop, place in (("A", "Hebbal"), ("B", "Whitefield"), ("C", "Kengeri"), ("D", "Electronic City")):
+        _order(empty, shop, place, [_item(empty, "Curd (dahi)", 5)], start="06:00", end="20:00")
+    plan = empty.get("/plan").json()
+    assert any("working day" in u for u in plan["unplanned"])
+    assert any("works more than 0.5 hours" in c for c in plan["checks"])
