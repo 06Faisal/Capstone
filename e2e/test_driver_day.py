@@ -1,8 +1,9 @@
 """A driver's day in a real browser, against the real backend and the built driver site.
 
-The office adds a truck and two deliveries (through the API, as the office screens do). Then, on a phone-sized screen,
-the driver signs in, chooses the truck, loads it, and delivers both stops with a name and a signature. Finally the office
-sees both deliveries recorded. Run from the repository root after building the driver site (see .github/workflows/ci.yml):
+The office adds two trucks and two deliveries for one of them, and makes that truck's driver a sign-in code (through the
+API, as the office screens do). Then, on a phone-sized screen, the driver signs in with the truck number and the code,
+loads the truck and delivers both stops with a name and a signature. The phone is refused everything that is not its
+own truck. Finally the office sees both deliveries recorded. Run from the repository root after building the driver site (see .github/workflows/ci.yml):
 
     cd frontend && VITE_APP=driver npx vite build --outDir dist-driver && cd ..
     python -m pytest -q e2e
@@ -70,6 +71,7 @@ def office(servers):
     with httpx.Client(base_url=API, timeout=60) as c:
         assert c.post("/auth/login", json={"password": PASSWORD}).status_code == 204
         assert c.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 300, "driver": "Ravi"}).status_code == 201
+        assert c.post("/trucks", json={"id": "C-02", "type": "chilled", "capacity": 300, "driver": "Imran", "spare": True}).status_code == 201
         packed = (dt.date.today() - dt.timedelta(days=1)).isoformat()  # yesterday: valid whichever side of the day change the test runs
         for shop, drop in [("Daily Dairy", "7, 1st Main Road, Yeshwanthpur"), ("Milk Point", "2, Dr Rajkumar Road, Rajajinagar")]:
             order = {"shop": shop, "pickup": "Peenya depot", "drop": drop, "items": [ITEM], "deliverFrom": "04:30", "deliverUntil": "03:30", "packedOn": packed}
@@ -77,6 +79,7 @@ def office(servers):
             assert r.status_code == 201, r.text
         route = c.get("/driver/C-01/route").json()
         assert len(route["stops"]) == 2, route
+        c.code = c.post("/trucks/C-01/driver-code").json()["code"]  # what the office reads out to Ravi
         yield c
 
 
@@ -105,10 +108,23 @@ def _sign(page: Page) -> None:
 
 def test_a_driver_loads_the_truck_and_delivers_every_stop(office, phone: Page):
     page = phone
-    page.goto(f"{SITE}/driver?truck=C-01")
-    page.get_by_label("Password").fill(PASSWORD)
-    page.get_by_role("button", name="Sign in").click()
+    page.goto(f"{SITE}/driver?truck=C-01")  # the link the office sends: the truck number is filled in
+    expect(page.get_by_label("Truck number")).to_have_value("C-01")
+    page.get_by_label("Code").fill("wrng-code")
+    page.get_by_role("button", name="Sign in", exact=True).click()
+    expect(page.get_by_text("That truck number and code do not match")).to_be_visible()
+    page.get_by_label("Code").fill(office.code.lower())  # typed in small letters: still accepted
+    page.get_by_role("button", name="Sign in", exact=True).click()
     expect(page.get_by_text("Truck C-01")).to_be_visible()
+
+    # This phone is for C-01 only: the office's screens and the other truck are refused by the server itself.
+    for path in ("/api/plan", "/api/orders", "/api/trucks", "/api/driver/C-02/route"):
+        assert page.request.get(SITE + path).status == 403, path
+    assert page.request.post(SITE + "/api/trucks", data={"id": "X-1", "type": "chilled", "capacity": 1, "driver": "x"}, headers={"Origin": SITE}).status == 403
+    page.goto(f"{SITE}/driver/truck")
+    expect(page.get_by_text("This phone is signed in for truck")).to_be_visible()
+    expect(page.get_by_label("This phone is for truck")).to_have_count(0)  # no choosing another truck
+    page.goto(f"{SITE}/driver")
     expect(page.get_by_text("Load the truck at the depot first")).to_be_visible()
 
     # Loading at the depot: doors open, both stops ticked, doors closed, off we go.

@@ -462,6 +462,11 @@ class HistoryDay(Model):
     temperatures: list[TruckLog] = []  # every reading the drivers entered, per truck (empty for days filed before)
 
 
+class TruckView(Truck):
+    """A truck as the Trucks screen shows it."""
+    driver_sign_in: bool = False  # its driver has a sign-in code
+
+
 class OrderView(Order):
     """An order as the Orders screen shows it: with where it is today."""
     delivered_at: Optional[str] = None  # every part of it was delivered (time of the last part)
@@ -524,6 +529,28 @@ class Login(Model):
     password: str = Field(min_length=1, max_length=200)
 
 
+class DriverLogin(Model):
+    """A driver signs in with their truck's number and the code the office gave them."""
+    truck_id: str = Field(min_length=1, max_length=40)
+    code: str = Field(min_length=1, max_length=40)
+
+
+class DriverCode(Model):
+    """A new sign-in code for a truck's driver. Shown once: only a salted hash of it is kept."""
+    truck_id: str
+    code: str
+
+
+class DriverAccess(Model):
+    """Stored per truck: what its driver's code must match. A new code gets a new version, which signs the old phone out."""
+    salt: str
+    hash: str
+    version: str
+    created_at: str
+
+
 class Session(Model):
     signed_in: bool
     required: bool  # False only on a developer's own computer with no password set
+    role: Optional[Literal["office", "driver"]] = None  # office: everything; driver: only their own truck
+    truck_id: Optional[str] = None  # a driver's truck

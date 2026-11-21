@@ -26,6 +26,8 @@ export type HistoryDelivery = S["HistoryDelivery"];
 export type MissedDelivery = S["MissedDelivery"];
 export type NewTruck = S["NewTruck"];
 export type Truck = S["Truck"];
+export type TruckView = S["TruckView"];
+export type DriverCode = S["DriverCode"];
 
 export type StopItem = S["StopItem"];
 export type Stop = S["Stop"];

@@ -1,7 +1,8 @@
 import { useState, type FormEvent } from "react";
 import { api } from "@/api";
-import type { Truck, TruckType } from "@/api/types";
+import type { DriverCode, Truck, TruckType, TruckView } from "@/api/types";
 import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Panel, Select, Switch, Tag, TextInput } from "@/components/ui";
+import { DRIVER_APP_URL } from "@/lib/sites";
 import { useAsync } from "@/lib/useAsync";
 
 /** The same limits the server enforces (backend/app/config.py), checked here first so the message appears at once. */
@@ -15,6 +16,7 @@ export function TrucksPage() {
   const [editing, setEditing] = useState<string | null>(null);  // the truck being changed, or null when adding one
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const [code, setCode] = useState<DriverCode & { driver: string }>();  // a code just made: shown this once
 
   /** Runs a change, shows what went wrong if it fails, and reloads the list either way. */
   async function change(action: () => Promise<unknown>) {
@@ -46,6 +48,15 @@ export function TrucksPage() {
     setDraft({ id: t.id, type: t.type, capacity: String(t.capacity), driver: t.driver === "Not assigned" ? "" : t.driver, spare: t.spare, base: t.base ?? "" });
   };
   const cancelEdit = () => { setEditing(null); setDraft(EMPTY); setError(""); };
+  const makeCode = (t: TruckView) => {
+    if (t.driverSignIn && !window.confirm(`Make a new code for truck ${t.id}? The phone signed in with the old code is signed out.`)) return;
+    void change(async () => { setCode({ ...(await api.newDriverCode(t.id)), driver: t.driver }); });
+  };
+  const stopCode = (t: TruckView) => {
+    if (!window.confirm(`Stop the sign-in for truck ${t.id}? The driver's phone is signed out and cannot sign in again until you make a new code.`)) return;
+    setCode(undefined);
+    void change(() => api.removeDriverCode(t.id));
+  };
   const remove = (t: Truck) => { if (window.confirm(`Remove truck ${t.id}? This cannot be undone.`)) void change(() => api.removeTruck(t.id)); };
 
   return (
@@ -58,19 +69,27 @@ export function TrucksPage() {
           <PageHeader title="Trucks" subtitle="Switch off any truck that is not available today. The plan uses only the trucks that are on."
             actions={<LinkButton to="/plan">See the plan</LinkButton>} />
           {error && <Notice tone="error">{error}</Notice>}
+          {code && <CodeNotice code={code} onClose={() => setCode(undefined)} />}
           <div className="split">
             <Panel title={`${trucks.length} ${trucks.length === 1 ? "truck" : "trucks"}`} actions={<span className="muted small">{inUse} on routes today, {spare} spare at the depot</span>} flush>
               {trucks.length === 0 ? <p className="empty">No trucks yet. Add the first one with the form.</p> : (
                 <div className="table-wrap">
                   <table className="table">
-                    <thead><tr><th>Truck</th><th>Type</th><th className="right">Holds</th><th>Driver and depot</th><th>Today</th><th /></tr></thead>
+                    <thead><tr><th>Truck</th><th>Type</th><th className="right">Holds</th><th>Driver, depot and phone</th><th>Today</th><th /></tr></thead>
                     <tbody>
                       {trucks.map((t) => (
                         <tr key={t.id}>
                           <td className="nowrap"><span className="row-tight"><span className="strong">{t.id}</span>{t.spare && <Tag>Spare</Tag>}</span></td>
                           <td className="nowrap">{label(t.type)}</td>
                           <td className="right nowrap">{t.capacity.toLocaleString("en-IN")} crates</td>
-                          <td>{t.driver}<div className="muted small">{t.base ?? meta.depotName}</div></td>
+                          <td>
+                            {t.driver}<div className="muted small">{t.base ?? meta.depotName}</div>
+                            <div className="row-tight small" style={{ marginTop: 4 }}>
+                              {t.driverSignIn ? <Tag tone="ok">Phone code given</Tag> : <span className="muted">No phone code</span>}
+                              <button type="button" className="sig-link nowrap" onClick={() => makeCode(t)}>{t.driverSignIn ? "New code" : "Make code"}</button>
+                              {t.driverSignIn && <button type="button" className="sig-link" onClick={() => stopCode(t)}>Stop</button>}
+                            </div>
+                          </td>
                           <td><Switch checked={t.availableToday} label={t.availableToday ? "Available" : "Off"} onChange={(v) => void change(() => api.setTruckAvailable(t.id, v))} /></td>
                           <td className="right nowrap"><Button variant="secondary" small onClick={() => startEdit(t)}>Edit</Button> <Button variant="ghost" small onClick={() => remove(t)}>Remove</Button></td>
                         </tr>
@@ -99,5 +118,20 @@ export function TrucksPage() {
         </>
       );
     }}</AsyncView>
+  );
+}
+
+/** A driver's new code, shown once: the server keeps only a hash of it. */
+function CodeNotice({ code, onClose }: { code: DriverCode & { driver: string }; onClose: () => void }) {
+  const link = `${DRIVER_APP_URL || window.location.origin}/driver?truck=${encodeURIComponent(code.truckId)}`;
+  return (
+    <Notice tone="ok">
+      <div className="stack-sm">
+        <div>Sign-in code for truck <b>{code.truckId}</b>{code.driver !== "Not assigned" ? ` (${code.driver})` : ""}:</div>
+        <div className="driver-code" aria-label="Driver's code">{code.code}</div>
+        <div className="small">Give it to the driver now; it is not shown again. They open <b>{link}</b> on their phone and enter it. The phone then sees only this truck.</div>
+        <div><Button variant="secondary" small onClick={onClose}>Done</Button></div>
+      </div>
+    </Notice>
   );
 }

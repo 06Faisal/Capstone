@@ -92,24 +92,31 @@ export function HomePage() {
   );
 }
 
-function Column({ title, n, tone, children }: { title: string; n: string; tone: "accent" | "strong" | "ok"; children: ReactNode }) {
+/** Cards shown per column. The columns stay level however busy the day is; the rest are a link away. */
+const SHOWN = 4;
+
+function Column({ title, n, tone, more, children }: { title: string; n: string; tone: "accent" | "strong" | "ok"; more?: ReactNode; children: ReactNode }) {
   return (
     <section className="ov-col">
       <div className="ov-col__head"><span className={`ov-dot ov-dot--${tone}`} /><h2>{title}</h2><span className="muted small num">{n}</span></div>
       {children}
+      {more}
     </section>
   );
 }
 
+/** Every card on the board has the same shape: title and time, one or two lines of detail, and one link at the foot. */
 function Card({ title, sub, meta, tone, children }: { title: string; sub: string; meta?: string; tone?: "warn" | "done"; children?: ReactNode }) {
   return (
     <article className={`ov-card${tone ? ` ov-card--${tone}` : ""}`}>
-      <div className="row-between"><b className="ov-card__title">{title}</b>{meta && <span className="muted small num nowrap">{meta}</span>}</div>
-      <div className="muted small">{sub}</div>
-      {children}
+      <div className="row-between"><b className="ov-card__title" title={title}>{title}</b>{meta && <span className="muted small num nowrap">{meta}</span>}</div>
+      <div className="muted small ov-card__sub" title={sub}>{sub}</div>
+      {children && <div className="ov-card__foot">{children}</div>}
     </article>
   );
 }
+
+const More = ({ to, n, what }: { to: string; n: number; what: string }) => (n > 0 ? <Link to={to} className="ov-more">{n} more {what}</Link> : null);
 
 function ByStatus({ plan, problems, dayStartsAt }: { plan: Plan; problems: Problem[]; dayStartsAt: string }) {
   const open = problems.filter((p) => p.options.length > 0 && !p.chosenOptionId);
@@ -121,35 +128,37 @@ function ByStatus({ plan, problems, dayStartsAt }: { plan: Plan; problems: Probl
   const later = pairs.filter(({ s }) => s.status === "later").length;
   const done = pairs.filter(({ s }) => s.status === "done" && !isCollect(s)).sort((a, b) => dayMinutes(b.s.deliveredAt ?? "00:00", dayStartsAt) - dayMinutes(a.s.deliveredAt ?? "00:00", dayStartsAt));
   const why = (s: Stop) => [s.late && "late", s.risky && `risk ${riskText(s.risk)}`].filter(Boolean).join(" · ");
+  // Most urgent first: problems to decide, then reports, then decisions being carried out, then stops to keep an eye on.
+  const attention: { kind: "problem" | "stop"; card: ReactNode }[] = [
+    ...open.map((p) => ({ kind: "problem" as const, card: (
+      <Card key={p.id} tone="warn" title={p.title} sub={p.summary} meta={p.raisedAt}>
+        <Link to="/problems" className="ov-act">Decide: compare {p.options.length} options</Link>
+      </Card>) })),
+    ...noted.map((p) => ({ kind: "problem" as const, card: (
+      <Card key={p.id} title={p.title} sub={`${p.summary} Nothing to decide; noted in the day report.`} meta={p.raisedAt}>
+        <Link to="/problems" className="sig-link">See the report</Link>
+      </Card>) })),
+    ...decided.map((p) => ({ kind: "problem" as const, card: (
+      <Card key={p.id} title={p.title} sub={`Decided: ${p.options.find((o) => o.id === p.chosenOptionId)?.name ?? "an option"}. The driver's phone has the new plan.`} meta={p.raisedAt}>
+        <Link to="/live" className="sig-link">Follow it on the live map</Link>
+      </Card>) })),
+    ...watch.map(({ r, s }) => ({ kind: "stop" as const, card: (
+      <Card key={`${r.truckId}-${s.number}`} tone="warn" title={stopTitle(s)} sub={`${r.truckId} · ${itemsLine(s.items)} · ${why(s)}${s.risky ? " · check the cooling" : ""}`} meta={s.eta}>
+        <Link to="/plan" className="sig-link">See it on the plan</Link>
+      </Card>) })),
+  ];
   return (
     <div className="ov-board">
-      <Column title="Needs attention" n={String(open.length + watch.length)} tone="accent">
-        {open.length + watch.length + noted.length + decided.length === 0 && (
+      <Column title="Needs attention" n={String(open.length + watch.length)} tone="accent"
+        more={<More to={attention.length > SHOWN && attention[SHOWN].kind === "stop" && open.length + noted.length + decided.length <= SHOWN ? "/plan" : "/problems"} n={attention.length - SHOWN} what="to look at" />}>
+        {attention.length === 0 && (
           <p className="ov-empty">Nothing needs you right now. When a driver reports a problem it appears here, with a button to decide what to do.</p>
         )}
-        {open.map((p) => (
-          <Card key={p.id} tone="warn" title={p.title} sub={p.summary} meta={p.raisedAt}>
-            <LinkButton to="/problems" variant="accent" block>Decide: compare {p.options.length} options</LinkButton>
-          </Card>
-        ))}
-        {noted.map((p) => (
-          <Card key={p.id} title={p.title} sub={`${p.summary} Nothing to decide; noted in the day report.`} meta={p.raisedAt}>
-            <Link to="/problems" className="sig-link">See the report</Link>
-          </Card>
-        ))}
-        {decided.map((p) => {
-          const choice = p.options.find((o) => o.id === p.chosenOptionId);
-          return (
-            <Card key={p.id} title={p.title} sub={`Decided: ${choice?.name ?? "an option"}. The driver's phone has the new plan.`} meta={p.raisedAt}>
-              <Link to="/live" className="sig-link">Follow it on the live map</Link>
-            </Card>
-          );
-        })}
-        {watch.map(({ r, s }) => <Card key={`${r.truckId}-${s.number}`} tone="warn" title={`${stopTitle(s)} · ${itemsLine(s.items)}`} sub={`${r.truckId} · ${why(s)}${s.risky ? " · check the cooling" : ""}`} meta={s.eta} />)}
+        {attention.slice(0, SHOWN).map((a) => a.card)}
       </Column>
-      <Column title="Next stops" n={later ? `${next.length} + ${later} later` : String(next.length)} tone="strong">
+      <Column title="Next stops" n={later ? `${next.length} + ${later} later` : String(next.length)} tone="strong" more={<More to="/live" n={next.length - SHOWN} what="on the live map" />}>
         {next.length === 0 && <p className="ov-empty">No truck is on its way to a shop.</p>}
-        {next.map(({ r, s }) => {
+        {next.slice(0, SHOWN).map(({ r, s }) => {
           const n = r.stops.length, d = r.stops.filter((x) => x.status === "done").length;
           return (
             <Card key={r.truckId} title={stopTitle(s)} sub={`${s.area} · ${r.truckId} · ${itemsLine(s.items)}`} meta={s.eta}>
@@ -158,14 +167,13 @@ function ByStatus({ plan, problems, dayStartsAt }: { plan: Plan; problems: Probl
           );
         })}
       </Column>
-      <Column title="Delivered" n={String(done.length)} tone="ok">
+      <Column title="Delivered" n={String(done.length)} tone="ok" more={<More to="/summary" n={done.length - SHOWN} what="in the day report" />}>
         {done.length === 0 && <p className="ov-empty">Nothing delivered yet.</p>}
-        {done.slice(0, 6).map(({ r, s }) => (
+        {done.slice(0, SHOWN).map(({ r, s }) => (
           <Card key={`${r.truckId}-${s.number}`} tone="done" title={s.shop} sub={`${r.truckId} · ${itemsLine(s.items)}${s.late ? " · late" : ""}`} meta={s.deliveredAt ?? undefined}>
             {s.signed && <SignatureLink truckId={r.truckId} orderId={s.orderId} receivedBy={s.receivedBy} />}
           </Card>
         ))}
-        {done.length > 6 && <Link to="/summary" className="ov-more">See all {done.length} in the day report</Link>}
       </Column>
     </div>
   );

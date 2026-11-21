@@ -23,7 +23,7 @@ When adding a truck you can mark it as a **spare**: it stays at its depot and is
 
 ## Using the driver app
 
-Open the site on the phone and add `/driver` to the address. On the **Truck** tab, choose your truck once; the phone remembers it.
+Open the link the office sends and sign in with the truck number and code (see Signing in). The phone then shows only that truck.
 
 - **Stops**: where to go next, exactly what to unload there, and how much. A **Collect for …** stop is where goods are taken on board for a later shop; the app counts what was collected and who handed it over.
 - **I have arrived**: a timer runs while the doors are open, to keep the cargo cold. Confirm what was handed over and who received it.
@@ -44,9 +44,19 @@ Put one product on each row. Rows with the same shop, address and times become o
 
 ## Signing in
 
-The site is protected by one password. Everyone who uses it, in the office or on a driver's phone, signs in with it once on their device and stays signed in for a week.
+**Office:** one password (`APP_PASSWORD`) for everyone in the office. It opens everything.
 
-After five wrong passwords from one place, sign-in from there is paused for 15 minutes. Wrong passwords from elsewhere never stop you signing in, so use a long password (12 characters or more).
+**Drivers:** each driver has their own sign-in, and their phone sees only their own truck.
+
+1. On **Trucks**, press **Make code** next to the truck. The app shows a code like `K7MP-3QXA` once, with the link to the driver site. Give both to the driver.
+2. The driver opens the link (`/driver?truck=C-01`, so the truck number is already filled in), types the code and signs in. Small letters, spaces and a missing dash are all fine.
+3. From then on the phone shows only that truck's route. The server refuses everything else from it: orders, the plan, other trucks, problems, history, signatures and every office change. The phone stays signed in for a week, also without signal.
+
+**New code** signs the old phone out straight away, for example when a phone is lost or another driver takes the truck. **Stop** ends the truck's sign-in, and removing a truck ends it too. The server keeps only a salted hash of each code, so even someone with a copy of the database cannot read them.
+
+Office staff can still open the driver site with the office password, to see any truck.
+
+After five wrong passwords or codes from one place, sign-in from there is paused for 15 minutes. Wrong tries from elsewhere never stop you signing in, so use a long office password (12 characters or more).
 
 ## What may be entered
 
@@ -147,7 +157,7 @@ The operating day runs from `DAY_STARTS_AT` (04:00) to 04:00 the next morning, s
 
 ## Code layout
 
-- `backend/app/main.py`: the web API (routes, sign-in, request ids). `service/`: what each endpoint does, one file per area: `orders`, `trucks`, `planning`, `driver`, `problems`, `history`.
+- `backend/app/main.py`: the web API (routes, request ids). `auth.py`: who is signed in (office or one truck's driver) and what each may reach. `service/`: what each endpoint does, one file per area: `orders`, `trucks`, `planning`, `driver`, `problems`, `history`.
 - `backend/app/planner.py` and `vrp.py`: building the day's plan and the OR-Tools model. `quality.py`: freshness. `geo.py`: addresses, roads and traffic. `store.py`: the database and its changes.
 - `frontend/src/pages/office` and `pages/driver`: the two sites' screens; `lib/`: shared logic (CSV, the phone's outbox, formatting), each with its tests.
 

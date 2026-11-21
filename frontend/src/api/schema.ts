@@ -38,6 +38,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/driver-login": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Driver Login
+         * @description A driver signs in with their truck's number and the code from the office; the phone then sees only that truck.
+         */
+        post: operations["driver_login_auth_driver_login_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -62,7 +82,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Health */
+        /**
+         * Health
+         * @description For uptime monitors: ok only when the database answers too.
+         */
         get: operations["health_health_get"];
         put?: never;
         post?: never;
@@ -240,6 +263,30 @@ export interface paths {
         post?: never;
         /** Remove Truck */
         delete: operations["remove_truck_trucks__truck_id__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/trucks/{truck_id}/driver-code": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * New Driver Code
+         * @description A new sign-in code for the truck's driver, shown this once. The phone signed in with the old code is signed out.
+         */
+        post: operations["new_driver_code_trucks__truck_id__driver_code_post"];
+        /**
+         * Remove Driver Code
+         * @description The truck's driver can no longer sign in; a phone signed in now is signed out.
+         */
+        delete: operations["remove_driver_code_trucks__truck_id__driver_code_delete"];
         options?: never;
         head?: never;
         patch?: never;
@@ -720,6 +767,26 @@ export interface components {
             detail: string;
             /** Minutes */
             minutes: number;
+        };
+        /**
+         * DriverCode
+         * @description A new sign-in code for a truck's driver. Shown once: only a salted hash of it is kept.
+         */
+        DriverCode: {
+            /** Truckid */
+            truckId: string;
+            /** Code */
+            code: string;
+        };
+        /**
+         * DriverLogin
+         * @description A driver signs in with their truck's number and the code the office gave them.
+         */
+        DriverLogin: {
+            /** Truckid */
+            truckId: string;
+            /** Code */
+            code: string;
         };
         /** Effect */
         Effect: {
@@ -1415,6 +1482,10 @@ export interface components {
             signedIn: boolean;
             /** Required */
             required: boolean;
+            /** Role */
+            role: ("office" | "driver") | null;
+            /** Truckid */
+            truckId: string | null;
         };
         /** Signature */
         Signature: {
@@ -1703,6 +1774,47 @@ export interface components {
             /** Readings */
             readings: components["schemas"]["Reading"][];
         };
+        /**
+         * TruckView
+         * @description A truck as the Trucks screen shows it.
+         */
+        TruckView: {
+            /** Id */
+            id: string;
+            /**
+             * Type
+             * @enum {string}
+             */
+            type: "chilled" | "cool" | "frozen";
+            /** Capacity */
+            capacity: number;
+            /** Driver */
+            driver: string;
+            /**
+             * Spare
+             * @default false
+             */
+            spare: boolean;
+            /** Base */
+            base: string | null;
+            /** Role */
+            role: string;
+            /**
+             * Availabletoday
+             * @default true
+             */
+            availableToday: boolean;
+            /** Baseposition */
+            basePosition: [
+                number,
+                number
+            ] | null;
+            /**
+             * Driversignin
+             * @default false
+             */
+            driverSignIn: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1755,6 +1867,37 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["Login"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    driver_login_auth_driver_login_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["DriverLogin"];
             };
         };
         responses: {
@@ -2120,7 +2263,7 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content: {
-                    "application/json": components["schemas"]["Truck"][];
+                    "application/json": components["schemas"]["TruckView"][];
                 };
             };
         };
@@ -2194,6 +2337,66 @@ export interface operations {
         };
     };
     remove_truck_trucks__truck_id__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    new_driver_code_trucks__truck_id__driver_code_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DriverCode"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_driver_code_trucks__truck_id__driver_code_delete: {
         parameters: {
             query?: never;
             header?: never;

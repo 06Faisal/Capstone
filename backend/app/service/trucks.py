@@ -1,6 +1,10 @@
-"""The fleet: adding, changing and switching off trucks, and whether a truck is out with goods. Part of Service (see __init__.py)."""
-from .. import config, geo, live
-from ..models import DoorEvent, NewTruck, Truck
+"""The fleet: adding, changing and switching off trucks, whether a truck is out with goods, and its driver's sign-in code. Part of Service (see __init__.py)."""
+import datetime as dt
+import secrets
+from typing import Optional
+
+from .. import auth, config, geo, live
+from ..models import DoorEvent, DriverAccess, DriverCode, NewTruck, Truck, TruckView
 from ..planner import PlanRoute
 
 from .core import Conflict, NotFound
@@ -9,6 +13,35 @@ from .core import Conflict, NotFound
 class TrucksMixin:
     def trucks(self) -> list[Truck]:
         return self.store.all("trucks", Truck)
+
+    def trucks_view(self) -> list[TruckView]:
+        with_code = {a for a in self.store.keys("driver_access")}
+        return [TruckView(**t.model_dump(), driver_sign_in=t.id in with_code) for t in self.trucks()]
+
+    # ---- drivers' sign-in codes
+    def new_driver_code(self, truck_id: str) -> DriverCode:
+        """A new code for the truck's driver. Any phone signed in with the old one is signed out at its next request."""
+        if not self.store.get("trucks", truck_id, Truck):
+            raise NotFound(f"No truck {truck_id}")
+        code, salt = auth.new_driver_code(), secrets.token_hex(16)
+        access = DriverAccess(salt=salt, hash=auth.hash_code(code, salt), version=secrets.token_hex(8), created_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"))
+        self.store.put("driver_access", truck_id, access)
+        return DriverCode(truck_id=truck_id, code=code)
+
+    def remove_driver_code(self, truck_id: str) -> None:
+        if not self.store.delete("driver_access", truck_id):
+            raise NotFound(f"Truck {truck_id} has no driver sign-in")
+
+    def driver_sign_in(self, truck_id: str, code: str) -> Optional[auth.Who]:
+        """The driver of `truck_id` (any case, as typed) if `code` is theirs."""
+        truck = next((t for t in self.trucks() if t.id.lower() == truck_id.strip().lower()), None)
+        access = truck and self.store.get("driver_access", truck.id, DriverAccess)
+        if not truck or not access:
+            auth.hash_code(code, "00" * 16)  # the same work either way, so the answer's timing does not say which trucks have codes
+            return None
+        if not secrets.compare_digest(auth.hash_code(code, access.salt), access.hash):
+            return None
+        return auth.Who("driver", truck.id, access.version)
 
     def add_truck(self, new: NewTruck) -> Truck:
         if any(t.id.lower() == new.id.lower() for t in self.trucks()):
@@ -45,6 +78,7 @@ class TrucksMixin:
             raise Conflict(f"Truck {truck_id} is on the road with goods on board. Let it finish, or move its deliveries on the Problems or Plan screen first.")
         if not self.store.delete("trucks", truck_id):
             raise NotFound(f"No truck {truck_id}")
+        self.store.delete("driver_access", truck_id)  # its driver is signed out too
 
     def set_available(self, truck_id: str, available: bool) -> None:
         truck = self.store.get("trucks", truck_id, Truck)

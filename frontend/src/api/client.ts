@@ -1,12 +1,15 @@
-import type { BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck } from "./types";
+import type { BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`.
  * The driver's own records (loading, deliveries, temperatures, reports) go through lib/driverActions, which keeps them
  * on the phone when there is no signal. */
 export interface Api {
-  /** Whether this browser is signed in, and whether the site asks for a password at all. */
+  /** Whether this browser is signed in, as the office or as one truck's driver, and whether the site asks at all. */
   getSession(): Promise<Session>;
+  /** The office, with the password: everything. */
   signIn(password: string): Promise<void>;
+  /** A driver, with their truck's number and the code from the office: only that truck. */
+  signInDriver(truckId: string, code: string): Promise<void>;
   signOut(): Promise<void>;
   /** Units, kinds of product, truck types and the depot. */
   getMeta(): Promise<Meta>;
@@ -30,7 +33,11 @@ export interface Api {
   /** Changes an order; the plan follows. */
   updateOrder(id: string, order: NewOrder): Promise<Order>;
   removeOrder(id: string): Promise<void>;
-  getTrucks(): Promise<Truck[]>;
+  getTrucks(): Promise<TruckView[]>;
+  /** A new sign-in code for the truck's driver, shown once. A phone signed in with the old code is signed out. */
+  newDriverCode(truckId: string): Promise<DriverCode>;
+  /** The truck's driver can no longer sign in. */
+  removeDriverCode(truckId: string): Promise<void>;
   addTruck(truck: NewTruck): Promise<Truck>;
   /** Changes a truck; its name stays. Once it is out with goods, only the driver's name may change. */
   updateTruck(truckId: string, truck: NewTruck): Promise<Truck>;

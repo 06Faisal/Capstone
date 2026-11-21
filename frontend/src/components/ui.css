@@ -180,3 +180,4 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .plan-edit { display: flex; gap: 6px; align-items: center; }
 .plan-edit .btn { min-height: 32px; padding: 0 10px; }
 .plan-edit select { min-height: 32px; width: auto; }
+.driver-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 700; letter-spacing: 0.12em; }
