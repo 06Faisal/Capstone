@@ -138,6 +138,9 @@ class Store:
         rows = self._run(f"SELECT id, body FROM records WHERE collection=? ORDER BY seq {order}", (collection,), "all")
         return [m for m in (self._load(collection, r[0], r[1], model) for r in rows) if m is not None]
 
+    def keys(self, collection: str) -> list[str]:
+        return [row[0] for row in self._run("SELECT id FROM records WHERE collection = ?", (collection,), "all")]
+
     def count(self, collection: str) -> int:
         return self._run("SELECT COUNT(*) FROM records WHERE collection=?", (collection,), "one")[0]
 

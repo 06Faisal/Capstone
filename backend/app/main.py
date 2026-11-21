@@ -14,8 +14,8 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from . import ai, auth, catalogue, config, live, observability
-from .models import (Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
-                     Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
+from .models import (Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, DriverCode, DriverLogin, Meta, NewOrder, NewTruck,
+                     Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, TruckView, Unit)
 from .service import Conflict, NotFound, Service, phone_time
 from .store import Store
 
@@ -72,8 +72,10 @@ def create_app(store: Store | None = None) -> FastAPI:
         """A change sent again with the same Idempotency-Key (the driver app resending after losing signal) is not made twice:
         the first answer is given again. Only for a caller who may make the change at all."""
         key = request.headers.get("idempotency-key", "")
-        if request.method != "POST" or not ONCE_KEY.fullmatch(key) or (auth.required() and not auth.signed_in(request)):
+        signed = auth.who(request, svc.store) if request.method == "POST" and ONCE_KEY.fullmatch(key) else None
+        if signed is None:
             return await call_next(request)
+        key = f"{signed.scope}:{key}"  # kept per sign-in: one phone's saved answers are never given to another
         if not svc.store.once_reserve(key):
             seen = svc.store.once_get(key)
             if isinstance(seen, dict):  # made before: the same answer again
@@ -123,7 +125,8 @@ def create_app(store: Store | None = None) -> FastAPI:
     # ---- signing in
     @app.get("/auth/session", tags=["access"])
     def session(request: Request) -> Session:
-        return Session(signed_in=not auth.required() or auth.signed_in(request), required=auth.required())
+        signed = auth.who(request, svc.store)
+        return Session(signed_in=signed is not None, required=auth.required(), role=signed and signed.role, truck_id=(signed.truck or None) if signed else None)
 
     @app.post("/auth/login", tags=["access"], status_code=204)
     def login(body: Login, request: Request, response: Response) -> None:
@@ -131,6 +134,15 @@ def create_app(store: Store | None = None) -> FastAPI:
         if not auth.password_matches(body.password):
             raise HTTPException(401, "That password is not right.")
         auth.set_cookie(response)
+
+    @app.post("/auth/driver-login", tags=["access"], status_code=204)
+    def driver_login(body: DriverLogin, request: Request, response: Response) -> None:
+        """A driver signs in with their truck's number and the code from the office; the phone then sees only that truck."""
+        auth.limit(svc.store, request, "login")
+        signed = svc.driver_sign_in(body.truck_id, body.code)
+        if not signed:
+            raise HTTPException(401, "That truck number and code do not match. Check them with the office.")
+        auth.set_cookie(response, signed)
 
     @app.post("/auth/logout", tags=["access"], status_code=204)
     def logout(response: Response) -> None:
@@ -200,8 +212,8 @@ def create_app(store: Store | None = None) -> FastAPI:
         svc.remove_order(order_id)
 
     @app.get("/trucks", tags=["office"])
-    def trucks() -> list[Truck]:
-        return svc.trucks()
+    def trucks() -> list[TruckView]:
+        return svc.trucks_view()
 
     @app.post("/trucks", tags=["office"], status_code=201)
     def add_truck(t: NewTruck) -> Truck:
@@ -215,6 +227,16 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.delete("/trucks/{truck_id}", tags=["office"], status_code=204)
     def remove_truck(truck_id: TruckId) -> None:
         svc.remove_truck(truck_id)
+
+    @app.post("/trucks/{truck_id}/driver-code", tags=["office"], status_code=201)
+    def new_driver_code(truck_id: TruckId) -> DriverCode:
+        """A new sign-in code for the truck's driver, shown this once. The phone signed in with the old code is signed out."""
+        return svc.new_driver_code(truck_id)
+
+    @app.delete("/trucks/{truck_id}/driver-code", tags=["office"], status_code=204)
+    def remove_driver_code(truck_id: TruckId) -> None:
+        """The truck's driver can no longer sign in; a phone signed in now is signed out."""
+        svc.remove_driver_code(truck_id)
 
     @app.post("/trucks/{truck_id}/available", tags=["office"], status_code=204)
     def set_available(truck_id: TruckId, body: Availability) -> None:

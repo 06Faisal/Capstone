@@ -91,7 +91,7 @@ def locked(tmp_path, monkeypatch):
 
 def test_nothing_is_readable_or_changeable_without_signing_in(locked):
     assert locked.get("/health").status_code == 200
-    assert locked.get("/auth/session").json() == {"signedIn": False, "required": True}
+    assert locked.get("/auth/session").json() == {"signedIn": False, "required": True, "role": None, "truckId": None}
     for path in (*SCREENS, "/products", "/meta", "/driver/KA-01/route", "/openapi.json"):
         assert locked.get(path).status_code in (401, 404), path
     assert locked.post("/trucks", json=TRUCK).status_code == 401
@@ -109,6 +109,136 @@ def test_sign_in_and_out(locked):
     assert locked.post("/trucks", json=TRUCK).status_code == 201
     assert locked.post("/auth/logout").status_code == 204
     assert locked.get("/trucks").status_code == 401
+
+
+# ---------------- Drivers see only their own truck
+OFFICE_PASSWORD = "correct horse battery"
+
+
+def _office(app):
+    c = TestClient(app)
+    assert c.post("/auth/login", json={"password": OFFICE_PASSWORD}).status_code == 204
+    return c
+
+
+@pytest.fixture
+def fleet(tmp_path, monkeypatch):
+    """Two trucks with a delivery each, and the office signed in."""
+    monkeypatch.setattr(config, "APP_PASSWORD", OFFICE_PASSWORD)
+    app = create_app(Store(str(tmp_path / "fleet.db"), url=""))
+    office = _office(app)
+    for truck in ("KA-01", "KA-02"):
+        assert office.post("/trucks", json={**TRUCK, "id": truck, "capacity": 15}).status_code == 201
+    for shop in ("A", "B"):
+        assert office.post("/orders", json={**ORDER, "shop": shop}).status_code == 201  # 10 crates each: one per truck
+    assert {r["truckId"] for r in office.get("/plan").json()["routes"]} == {"KA-01", "KA-02"}
+    return app, office
+
+
+def _driver(app, truck, code):
+    phone = TestClient(app)
+    r = phone.post("/auth/driver-login", json={"truckId": truck, "code": code})
+    return phone, r.status_code
+
+
+def test_a_driver_sees_and_changes_only_their_own_truck(fleet):
+    app, office = fleet
+    made = office.post("/trucks/KA-01/driver-code").json()
+    assert made["truckId"] == "KA-01" and len(made["code"]) == 9
+    phone, status = _driver(app, "ka-01", made["code"].lower().replace("-", " "))  # as typed on a phone
+    assert status == 204
+    assert phone.get("/auth/session").json() == {"signedIn": True, "required": True, "role": "driver", "truckId": "KA-01"}
+
+    route = phone.get("/driver/KA-01/route")
+    assert route.status_code == 200 and route.json()["truckId"] == "KA-01"
+    assert phone.get("/meta").status_code == 200
+    assert phone.post("/driver/KA-01/loading", json={"doorSeconds": 600, "stopsLoaded": 1}).status_code == 204
+    assert phone.post("/driver/KA-01/problems", json={"kind": "traffic"}).status_code == 201
+
+    # Another truck, and every office screen, are closed to this phone; it cannot change anything there either.
+    for path in ("/driver/KA-02/route", "/driver/KA-02/doors", "/orders", "/plan", "/trucks", "/problems", "/summary", "/history",
+                 "/history/today", "/products", "/signatures/KA-02/x"):
+        r = phone.get(path)
+        assert r.status_code == 403 and "KA-01" in r.json()["detail"], path
+    for path, body in (("/driver/KA-02/loading", {"doorSeconds": 1, "stopsLoaded": 1}), ("/driver/KA-02/problems", {"kind": "traffic"}),
+                       ("/orders", ORDER), ("/trucks", {**TRUCK, "id": "X-1"}), ("/plan/rebuild", None), ("/trucks/KA-01/driver-code", None),
+                       ("/plan/move", {"fromTruck": "KA-02", "stopId": "x", "toTruck": "KA-01", "toPosition": 1})):
+        assert phone.post(path, json=body).status_code == 403, path
+    assert phone.delete("/trucks/KA-02").status_code == 403
+    assert phone.put("/trucks/KA-01", json=TRUCK).status_code == 403
+    assert len(office.get("/trucks").json()) == 2  # nothing changed
+
+
+def test_wrong_or_missing_codes_do_not_sign_in(fleet):
+    app, office = fleet
+    code = office.post("/trucks/KA-01/driver-code").json()["code"]
+    assert _driver(app, "KA-01", "AAAA-AAAA")[1] == 401
+    assert _driver(app, "KA-02", code)[1] == 401  # another truck's code
+    assert _driver(app, "NOPE", code)[1] == 401
+    assert _driver(app, "KA-02", "")[1] == 422
+    assert office.get("/trucks").json()[0].get("code") is None and "hash" not in str(office.get("/trucks").json())
+    assert [t["driverSignIn"] for t in office.get("/trucks").json()] == [True, False]
+
+
+def test_a_new_code_signs_the_old_phone_out(fleet):
+    app, office = fleet
+    old = office.post("/trucks/KA-01/driver-code").json()["code"]
+    lost_phone, _ = _driver(app, "KA-01", old)
+    assert lost_phone.get("/driver/KA-01/route").status_code == 200
+    new = office.post("/trucks/KA-01/driver-code").json()["code"]
+    assert new != old
+    assert lost_phone.get("/driver/KA-01/route").status_code == 401
+    assert lost_phone.get("/auth/session").json()["signedIn"] is False
+    assert _driver(app, "KA-01", old)[1] == 401 and _driver(app, "KA-01", new)[1] == 204
+    assert office.delete("/trucks/KA-01/driver-code").status_code == 204
+    assert _driver(app, "KA-01", new)[1] == 401
+    assert office.delete("/trucks/KA-01/driver-code").status_code == 404
+
+
+def test_removing_a_truck_removes_its_driver_sign_in(fleet):
+    app, office = fleet
+    code = office.post("/trucks/KA-02/driver-code").json()["code"]
+    phone, _ = _driver(app, "KA-02", code)
+    office.delete("/orders/" + next(o["id"] for o in office.get("/orders").json() if o["shop"] == "B"))
+    assert office.delete("/trucks/KA-02").status_code == 204
+    assert phone.get("/driver/KA-02/route").status_code == 401
+    assert office.post("/trucks", json={**TRUCK, "id": "KA-02"}).status_code == 201  # a new truck of the same name
+    assert phone.get("/driver/KA-02/route").status_code == 401 and _driver(app, "KA-02", code)[1] == 401
+
+
+def test_a_driver_cookie_cannot_be_turned_into_another(fleet, monkeypatch):
+    from app import auth
+    app, office = fleet
+    office.post("/trucks/KA-01/driver-code")
+    version = app.state.service.store.get("driver_access", "KA-01", auth.DriverAccess).version
+    forged = TestClient(app)
+    body = auth.new_token(auth.Who("driver", "KA-01", version)).split(".")[0]
+    for claims in ('{"r":"office"', '{"r":"driver","t":"KA-02"'):  # a cookie edited to say office, or another truck
+        tampered = auth.base64.urlsafe_b64encode(claims.encode()).decode() + body[10:]
+        forged.cookies.set(auth.COOKIE, f"{tampered}.{auth.new_token().split('.')[1]}")
+        assert forged.get("/plan").status_code == 401
+    forged.cookies.set(auth.COOKIE, auth.new_token(auth.Who("driver", "KA-01", "an-old-version")))
+    assert forged.get("/driver/KA-01/route").status_code == 401
+
+
+def test_code_guessing_is_cut_off(fleet):
+    app, office = fleet
+    code = office.post("/trucks/KA-01/driver-code").json()["code"]
+    tries, _ = config.RATE_LIMITS["login"]
+    phone = TestClient(app, client=("10.9.9.9", 1))
+    for _ in range(tries):
+        assert phone.post("/auth/driver-login", json={"truckId": "KA-01", "code": "WRNG-CODE"}).status_code == 401
+    assert phone.post("/auth/driver-login", json={"truckId": "KA-01", "code": code}).status_code == 429
+
+
+def test_a_repeated_change_is_kept_per_phone(fleet):
+    app, office = fleet
+    one, _ = _driver(app, "KA-01", office.post("/trucks/KA-01/driver-code").json()["code"])
+    two, _ = _driver(app, "KA-02", office.post("/trucks/KA-02/driver-code").json()["code"])
+    key = {"Idempotency-Key": "a1b2c3d4-0000-4000-8000-00000000beef"}
+    first = one.post("/driver/KA-01/problems", json={"kind": "traffic"}, headers=key).json()
+    second = two.post("/driver/KA-02/problems", json={"kind": "traffic"}, headers=key).json()  # the same key from another phone
+    assert first["truckId"] == "KA-01" and second["truckId"] == "KA-02"
 
 
 def test_forged_and_expired_cookies_are_refused(locked, monkeypatch):

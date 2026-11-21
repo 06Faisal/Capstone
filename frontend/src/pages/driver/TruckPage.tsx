@@ -4,7 +4,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { AsyncView, Button, Field, Figure, Figures, LinkButton, Notice, Panel, Select, Tag, TextInput } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { setMyTruck, useMyTruck } from "@/lib/myTruck";
-import { signOut } from "@/lib/session";
+import { signOut, useWho } from "@/lib/session";
 import { isWarm, onBoard, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { useOutbox } from "@/lib/outbox";
@@ -63,6 +63,7 @@ function TruckChooser({ truck }: { truck: string }) {
 
 export function TruckPage() {
   const truck = useMyTruck();
+  const who = useWho();
   const loaded = useAsync(async () => { const route = await routeOf(truck); return { route, doors: await api.getDoorEvents(truck).catch(() => []) }; }, [truck]);
   const { jobs } = useOutbox();
   const state = { ...loaded, data: loaded.data && { ...loaded.data, route: withPending(loaded.data.route, jobs) } };
@@ -70,7 +71,9 @@ export function TruckPage() {
   return (
     <DriverScreen title={truck ? `Truck ${truck}` : "Your truck"} subtitle={route ? `${route.truckType} truck, ${onBoard(route)} on board` : undefined} cargo={route && cargoChip(route)}
       action={<LinkButton to="/driver/help" variant="secondary" block>Report a cooling problem</LinkButton>}>
-      <TruckChooser truck={truck} />
+      {who.role === "driver"
+        ? <p className="muted small">This phone is signed in for truck <b>{truck}</b> only. If you drive another truck today, ask the office for its code.</p>
+        : <TruckChooser truck={truck} />}
       {truck && <AsyncView state={state}>{({ route, doors }) => {
         const warm = isWarm(route);
         return (
