@@ -439,6 +439,15 @@ class HistoryProblem(Model):
     outcome: str
 
 
+class TruckLog(Model):
+    """A truck's temperature readings for the day, with what it was set to and the most its goods accepted (for audits)."""
+    truck_id: str
+    driver: str
+    set_temp: float
+    max_temp: float
+    readings: list[Reading]
+
+
 class HistoryDay(Model):
     """One finished day (or the part of a day before it was planned again), kept after the day's records are cleared."""
     id: str
@@ -450,6 +459,7 @@ class HistoryDay(Model):
     problems: list[HistoryProblem]
     km: float
     cost: float
+    temperatures: list[TruckLog] = []  # every reading the drivers entered, per truck (empty for days filed before)
 
 
 class OrderView(Order):

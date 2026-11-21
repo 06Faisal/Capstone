@@ -2,6 +2,7 @@
 import json
 import logging
 import re
+import time
 import typing
 from typing import Annotated
 
@@ -11,7 +12,7 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import ai, auth, catalogue, config, live
+from . import ai, auth, catalogue, config, live, observability
 from .models import (Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
                      Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
 from .service import Conflict, NotFound, Service, phone_time
@@ -40,6 +41,7 @@ def _plain(errors: list[dict]) -> str:
 
 
 def create_app(store: Store | None = None) -> FastAPI:
+    observability.setup()
     svc = Service(store or Store())
     docs = None if auth.required() else "/docs"  # the API description is only served on a developer's own computer
 
@@ -47,7 +49,8 @@ def create_app(store: Store | None = None) -> FastAPI:
                   dependencies=[Depends(auth.guard(svc.store))],
                   description="Plans refrigerated deliveries with OR-Tools, tracks freshness with the Arrhenius model and compares recovery options after problems on the road.")
     if config.CORS_ORIGINS:
-        app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type"])
+        app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE"],
+                           allow_headers=["Content-Type", "Idempotency-Key", "X-Request-ID"], expose_headers=["X-Request-ID"])
     app.state.service = svc
 
     @app.middleware("http")
@@ -77,6 +80,27 @@ def create_app(store: Store | None = None) -> FastAPI:
         svc.store.once_put(key, {"status": response.status_code, "body": body.decode()})
         return Response(content=body, status_code=response.status_code, headers=dict(response.headers), media_type=response.media_type)
 
+    # Added last, so it runs first: every request (also ones answered by the steps above) gets an id and a log line,
+    # and an unexpected error is answered here, with that id as its reference.
+    @app.middleware("http")
+    async def _trace(request: Request, call_next):
+        rid = observability.new_request_id(request.headers.get("x-request-id"))
+        token = observability.request_id.set(rid)
+        started = time.perf_counter()
+        status = 500
+        try:
+            try:
+                response = await call_next(request)
+            except Exception:
+                log.exception("Unhandled error on %s %s", request.method, request.scope.get("path"))
+                response = JSONResponse(status_code=500, content={"detail": f"Something went wrong on the server. Nothing was changed; please try again. (Reference {rid})"})
+            status = response.status_code
+            response.headers["X-Request-ID"] = rid
+            return response
+        finally:
+            observability.log_request(request.method, request.scope.get("path", ""), status, started)
+            observability.request_id.reset(token)
+
     @app.exception_handler(NotFound)
     async def _not_found(_: Request, e: NotFound):
         return JSONResponse(status_code=404, content={"detail": str(e)})
@@ -88,12 +112,6 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.exception_handler(RequestValidationError)
     async def _invalid(_: Request, e: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": _plain(e.errors())})
-
-    @app.exception_handler(Exception)
-    async def _failed(request: Request, e: Exception):
-        # The details go to the server log only; the caller learns nothing about the inside of the server.
-        log.exception("Unhandled error on %s %s", request.method, request.scope.get("path"))
-        return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server. Nothing was changed; please try again."})
 
     # ---- signing in
     @app.get("/auth/session", tags=["access"])
@@ -113,8 +131,15 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     # ---- reference data
     @app.get("/health", tags=["reference"])
-    def health() -> dict:
-        return {"status": "ok"}
+    def health(response: Response) -> dict:
+        """For uptime monitors: ok only when the database answers too."""
+        try:
+            svc.store._run("SELECT 1", (), "one")
+            return {"status": "ok", "database": "ok"}
+        except Exception:
+            log.exception("Health check: the database did not answer")
+            response.status_code = 503
+            return {"status": "failing", "database": "not answering"}
 
     @app.get("/meta", tags=["reference"])
     def meta() -> Meta:

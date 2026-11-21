@@ -804,6 +804,11 @@ export interface components {
             km: number;
             /** Cost */
             cost: number;
+            /**
+             * Temperatures
+             * @default []
+             */
+            temperatures: components["schemas"]["TruckLog"][];
         };
         /** HistoryDelivery */
         HistoryDelivery: {
@@ -1681,6 +1686,22 @@ export interface components {
             id: string;
             /** Text */
             text: string;
+        };
+        /**
+         * TruckLog
+         * @description A truck's temperature readings for the day, with what it was set to and the most its goods accepted (for audits).
+         */
+        TruckLog: {
+            /** Truckid */
+            truckId: string;
+            /** Driver */
+            driver: string;
+            /** Settemp */
+            setTemp: number;
+            /** Maxtemp */
+            maxTemp: number;
+            /** Readings */
+            readings: components["schemas"]["Reading"][];
         };
         /** ValidationError */
         ValidationError: {

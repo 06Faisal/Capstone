@@ -528,3 +528,12 @@ def test_a_truck_can_be_changed_but_not_while_it_carries_goods(client):
     assert client.put("/trucks/C-04", json={**body, "capacity": out["capacity"] + 50}).status_code == 409
     assert client.put("/trucks/C-04", json={**body, "driver": "Relief driver"}).status_code == 200
     assert client.put("/trucks/C-04", json={**body, "id": "C-99"}).status_code == 409
+
+
+def test_each_filed_day_keeps_its_temperature_log(client):
+    client.post("/driver/C-04/temperature", json={"tempC": 3.0})
+    _choose_open_problems(client)
+    client.post("/plan/rebuild")
+    filed = client.get("/history").json()[0]
+    log = next(t for t in filed["temperatures"] if t["truckId"] == "C-04")
+    assert log["readings"][-1]["tempC"] == 3.0 and log["maxTemp"] >= log["setTemp"]

@@ -11,7 +11,7 @@ from pydantic import ValidationError
 from . import catalogue, config, geo, live, planner, replan
 from .live import Delivered
 from .models import (BulkResult, Choice, DeliveredLine, StopMove, Gps, GpsFix, Model, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, NewOrder, NewTruck, Order, Plan, Problem, ProblemKind, Product, Route,
-                     HistoryDay, HistoryDelivery, HistoryProblem, MissedDelivery, OrderView, Signature, SummaryEvent, TemperatureResult, Truck, TruckLine)
+                     HistoryDay, HistoryDelivery, HistoryProblem, MissedDelivery, Reading, TruckLog, OrderView, Signature, SummaryEvent, TemperatureResult, Truck, TruckLine)
 from .planner import PlanRoute, StoredPlan, hhmm
 from .store import Store
 
@@ -475,7 +475,12 @@ class Service:
         ambient, now = self.ambient(plan), live.now_minute()
         km = sum(planner.schedule(r, self.store, ambient, now, self._progress(r, delivered)).km for r in plan.routes)
         cost = sum(planner.expected_cost(r, self.store, ambient, self._progress(r, delivered)) for r in plan.routes)
-        return HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing, missed=missed,
+        logs = []
+        for r in plan.routes:
+            limit = planner.alarm_limit(r.truck_type, [it for s in r.stops if s.kind == "drop" for it in s.items])
+            logs.append(TruckLog(truck_id=r.truck_id, driver=r.driver, set_temp=planner.route_set_point(r), max_temp=limit,
+                                 readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > limit) for m, c in r.readings]))
+        return HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing, missed=missed, temperatures=logs,
                           problems=sorted(problems, key=lambda x: x.time), km=round(km, 1), cost=round(cost))
 
     def history(self) -> list[HistoryDay]:

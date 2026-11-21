@@ -20,6 +20,8 @@ SESSION_HOURS = _float("SESSION_HOURS", 24 * 7)
 # Without it, a key is derived from APP_PASSWORD with a deliberately slow function, so a stolen cookie cannot be used to
 # test password guesses quickly. Changing either signs everyone out.
 SESSION_SECRET = os.getenv("SESSION_SECRET", "")
+# Error reports to Sentry (free tier), when set: the address Sentry gives for a project. Nothing personal is sent.
+SENTRY_DSN = os.getenv("SENTRY_DSN", "")
 MIN_PASSWORD_LENGTH = 12
 
 # Requests allowed per address. (name: (how many, in how many seconds))
