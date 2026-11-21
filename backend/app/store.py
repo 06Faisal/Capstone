@@ -19,12 +19,17 @@ from . import config
 M = TypeVar("M", bound=BaseModel)
 log = logging.getLogger("coldchain.store")
 
-SCHEMA = [
-    "CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))",
-    "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)",
-    "CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start BIGINT, hits INTEGER)",
+# The database's shape, as numbered steps. Each runs once per database, in order, and is recorded in schema_version.
+# Add a new step at the end for any change; never edit or remove a step that has run. Steps must be safe to run twice
+# (IF NOT EXISTS, ON CONFLICT ...), because two copies of the server may start at the same moment.
+MIGRATIONS: list[tuple[int, str, list[str]]] = [
+    (1, "records, cache and request limits", [
+        "CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))",
+        "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)",
+        "CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start BIGINT, hits INTEGER)",
+    ]),
     # Monthly allowances for paid services. Kept apart from rate_limits, whose old rows are cleared, so a quiet day never resets them.
-    "CREATE TABLE IF NOT EXISTS budgets (key TEXT PRIMARY KEY, used INTEGER)",
+    (2, "monthly allowances", ["CREATE TABLE IF NOT EXISTS budgets (key TEXT PRIMARY KEY, used INTEGER)"]),
 ]
 
 
@@ -35,8 +40,20 @@ class Store:
         self.lock = threading.RLock()  # one connection is shared by the server threads
         self.conn: Any = None
         self._connect()
-        for sql in SCHEMA:
-            self._run(sql)
+        self.migrate()
+
+    def migrate(self) -> int:
+        """Brings the database up to the latest shape. Returns its version."""
+        self._run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, name TEXT, applied_at BIGINT)")
+        done = {row[0] for row in self._run("SELECT version FROM schema_version", (), "all")}
+        for version, name, steps in MIGRATIONS:
+            if version in done:
+                continue
+            for sql in steps:
+                self._run(sql)
+            self._run("INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (version) DO NOTHING", (version, name, int(time.time())))
+            log.info("Database updated to version %s (%s)", version, name)
+        return max(v for v, _, _ in MIGRATIONS)
 
     @property
     def kind(self) -> str:

@@ -537,3 +537,13 @@ def test_each_filed_day_keeps_its_temperature_log(client):
     filed = client.get("/history").json()[0]
     log = next(t for t in filed["temperatures"] if t["truckId"] == "C-04")
     assert log["readings"][-1]["tempC"] == 3.0 and log["maxTemp"] >= log["setTemp"]
+
+
+def test_the_database_shape_is_versioned_and_updated_once(tmp_path):
+    from app import store as store_module
+    s = Store(str(tmp_path / "m.db"), url="")
+    versions = [r[0] for r in s._run("SELECT version FROM schema_version ORDER BY version", (), "all")]
+    assert versions == [v for v, _, _ in store_module.MIGRATIONS]
+    assert s.migrate() == versions[-1] and len(s._run("SELECT version FROM schema_version", (), "all")) == len(versions)  # running again changes nothing
+    Store(str(tmp_path / "m.db"), url="")  # a second copy of the server starting on the same database
+    assert len(s._run("SELECT version FROM schema_version", (), "all")) == len(versions)

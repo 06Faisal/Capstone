@@ -41,7 +41,7 @@ def _on_postgres(monkeypatch):
         return
     import psycopg
     with psycopg.connect(test_db, autocommit=True) as conn:
-        for table in ("records", "cache", "rate_limits", "budgets"):
+        for table in ("records", "cache", "rate_limits", "budgets", "schema_version"):
             conn.execute(f"DROP TABLE IF EXISTS {table}")
     plain = Store.__init__
 
