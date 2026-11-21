@@ -11,13 +11,13 @@ There are two parts:
 
 ## Using the office app
 
-1. **Trucks.** Add your trucks: a name or number, the type (chilled, cool or frozen), how many crates it holds and the driver. A truck kept at another depot gets that depot's address; it starts and ends its day there. Switch off any truck that is not working today.
-2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. If the goods are not at a depot, choose "Another address" for the pick-up: the truck that delivers them collects them there first. Start typing a product name and its storage temperature and half-life (how long until it has lost half its freshness) fill in. New products are remembered. You can also upload a list as a CSV file (see below).
+1. **Trucks.** Add your trucks: a name or number, the type (chilled, cool or frozen), how many crates it holds and the driver. A truck kept at another depot gets that depot's address; it starts and ends its day there. Switch off any truck that is not working today. **Edit** changes a truck's type, size, driver or depot later; a truck out with goods on board cannot be changed until it is back.
+2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. If the goods are not at a depot, choose "Another address" for the pick-up: the truck that delivers them collects them there first. Give the supplier's **collection hours** too if they only hand goods over at certain times. Start typing a product name and its storage temperature and half-life (how long until it has lost half its freshness) fill in. New products are remembered. You can also upload a list as a CSV file (see below).
 3. **Plan.** The app plans the routes by itself. Check them; any order it could not fit is listed with the reason. Each delivery shows its expected freshness on arrival and its **risk**: hours on the road × how fast the goods spoil. At 2% or more it is marked **Risky trip**.
 4. **Live map.** See every truck on the map, which deliveries are done, and the temperatures each driver has entered.
 5. **Problems.** When a driver reports a breakdown, a cooling failure or heavy traffic, the app compares the choices (wait, send the spare truck, change the order) and suggests the cheapest.
 6. **Day report.** A summary of what was delivered, on time and fresh, and what it cost.
-7. **History.** Every finished day: each delivery with what was handed over, who received it and their signature, what was left over and the problems of the day. Searchable by shop, product, truck, driver or receiver.
+7. **History.** Every finished day: each delivery with what was handed over, who received it and their signature, what was left over and the problems of the day. Searchable by shop, product, truck, driver or receiver. **Deliveries CSV** and **Temperatures CSV** download a day's records for audits or a spreadsheet.
 
 When adding a truck you can mark it as a **spare**: it stays at its depot and is used only when another truck has a problem.
 
@@ -40,7 +40,7 @@ Save the sheet as CSV with these columns in the first row:
 shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on
 ```
 
-Put one product on each row. Rows with the same shop, address and times become one delivery. Times look like `08:00`. `unit` and `packed_on` may be left empty. Products must already be in the product list (add a new one once with the form). An optional `pickup` column gives the address to collect the goods from, when they are not at the depot. Any number of rows can be uploaded; they are sent ten at a time.
+Put one product on each row. Rows with the same shop, address and times become one delivery. Times look like `08:00`. `unit` and `packed_on` may be left empty. Products must already be in the product list (add a new one once with the form). Optional columns: `pickup`, the address to collect the goods from when they are not at the depot, and `collect_from` / `collect_until`, the hours they can be collected there. Any number of rows can be uploaded; they are sent ten at a time.
 
 ## Signing in
 
@@ -74,7 +74,19 @@ npm run dev
 
 Then open http://localhost:5173. On your own computer no password is asked for unless you set one (see below).
 
-Tests: `python -m pytest -q` in `backend`, `npm test` in `frontend`. With `TEST_DATABASE_URL` set to an empty Postgres database, the backend tests run on Postgres instead (they empty it each time). GitHub runs all of them, on SQLite and on Postgres, for every pull request.
+Tests:
+
+- `python -m pytest -q` in `backend`: the whole day (planning, problems, history, security). `tests/test_units.py` alone checks the freshness formulas, the day's clock and the route solver in a few seconds. With `TEST_DATABASE_URL` set to an empty Postgres database, the tests run on Postgres instead (they empty it each time).
+- `npm test` in `frontend`.
+- A driver's day in a real browser (`e2e/test_driver_day.py`): the office adds a truck and two deliveries, then the driver signs in on a phone-sized screen, loads the truck and delivers both stops with a signature. Build the driver site first:
+
+  ```
+  pip install -r e2e/requirements.txt && python -m playwright install chromium
+  cd frontend && VITE_APP=driver npx vite build --outDir dist-driver && cd ..
+  python -m pytest -q e2e
+  ```
+
+GitHub runs all of them for every pull request, the backend tests on both SQLite and Postgres.
 
 ## Putting it online
 
@@ -89,6 +101,8 @@ The repository is set up for Vercel with a Postgres database. Set these in the p
 | `GOOGLE_MONTHLY_ELEMENTS` | No | The most Google traffic lookups the app may make in a month. Default 4500. |
 | `VITE_OFFICE_PHONE` | No | The office phone number, for the driver's "Call the office" button, for example `+918012345678`. |
 | `MAX_WORK_HOURS`, `MAX_SPREAD_HOURS` | No | A driver's day: hours of work (default 8) and hours from leaving to coming back (default 12), as in the Motor Transport Workers Act. |
+| `DAY_STARTS_AT` | No | When one operating day ends and the next begins. Default `04:00`, so a night shift until 03:59 belongs to the evening it started. |
+| `SENTRY_DSN` | No | A Sentry project's address, to be told about server errors (Sentry's free plan is enough). |
 | `HISTORY_KEEP_DAYS` | No | How long finished days, with receivers' names and signatures, are kept. Default 365; 0 keeps them forever. |
 
 Never put a password or key in the code or in a file that is committed.
@@ -117,6 +131,25 @@ Google charges for this after a free monthly allowance (5,000 lookups a month at
 - On the server, a database (`DATABASE_URL`) is required; without it the API refuses requests rather than keeping the day in a temporary file.
 - No route asks a driver for more than 8 hours of work, or more than 12 hours from leaving the depot to coming back. A delivery that does not fit is listed with the reason.
 - Goods collected from another address are collected by the truck that delivers them, before it delivers them. A truck makes room for them by delivering first: what it carries never goes over what it holds at any point of the route.
+
+## Night deliveries
+
+Roads are empty at night, so trucks drive faster and burn less time and fuel in traffic, and shops are often happy to receive before they open. Give an order a window like `22:00` to `02:00`: the route leaves in the evening, just in time for its first stop, rather than at the morning dispatch time, and driving times use the night's lighter traffic.
+
+The operating day runs from `DAY_STARTS_AT` (04:00) to 04:00 the next morning, so a delivery at 01:30 is part of the evening before it, appears after 23:00 in the plan, and is filed with that day. A window may run past midnight but not past 04:00. Drivers' hours limits apply the same way at night.
+
+## Keeping it running
+
+- **Health check:** `GET /api/health` answers `ok` only when the database answers too. Point a free uptime monitor (UptimeRobot, Better Stack) at it.
+- **Logs:** each request is logged as one line of JSON with its time, path, status and duration, and a request id. The same id is sent back in the `X-Request-ID` header and shown in any error message ("reference …"), so a driver's screenshot of an error leads straight to its log line. With `SENTRY_DSN` set, server errors are also sent to Sentry.
+- **Database changes:** the database records which changes it has had (`schema_version`). When the app starts it makes any new ones, in order, once; nothing needs to be run by hand after a deploy.
+- **Repeated requests:** a phone that loses signal may send the same delivery twice. Each change carries an `Idempotency-Key`, and a second copy gets the first one's answer instead of being applied again.
+
+## Code layout
+
+- `backend/app/main.py`: the web API (routes, sign-in, request ids). `service/`: what each endpoint does, one file per area: `orders`, `trucks`, `planning`, `driver`, `problems`, `history`.
+- `backend/app/planner.py` and `vrp.py`: building the day's plan and the OR-Tools model. `quality.py`: freshness. `geo.py`: addresses, roads and traffic. `store.py`: the database and its changes.
+- `frontend/src/pages/office` and `pages/driver`: the two sites' screens; `lib/`: shared logic (CSV, the phone's outbox, formatting), each with its tests.
 
 ## How it works
 
