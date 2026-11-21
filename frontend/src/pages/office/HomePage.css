@@ -22,12 +22,16 @@
 .ov-col__head .num { margin-left: auto; }
 .ov-dot { width: 8px; height: 8px; border-radius: 50%; }
 .ov-dot--accent { background: var(--accent); } .ov-dot--strong { background: var(--strong); } .ov-dot--ok { background: var(--ok); }
-.ov-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: var(--s4); display: flex; flex-direction: column; gap: 6px; }
-.ov-card__title { font-size: 15px; }
-.ov-card--warn { background: var(--warn-bg); border-color: var(--warn-border); }
+.ov-card { background: var(--surface); border: 1px solid var(--border); border-radius: 18px; padding: 14px var(--s4); display: flex; flex-direction: column; gap: 4px; min-height: 112px; }
+.ov-card__title { font-size: 15px; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ov-card__sub { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.ov-card__foot { margin-top: auto; padding-top: 4px; }
+/* Needs attention: the same card, marked by a coloured edge rather than a different size */
+.ov-card--warn { box-shadow: inset 3px 0 0 var(--accent); }
 .ov-card--done { background: var(--sunken); }
-.ov-card .btn { margin-top: var(--s2); }
-.ov-track { height: 4px; border-radius: 2px; background: var(--track); margin-top: 6px; }
+.ov-act { display: inline-flex; align-items: center; height: 30px; padding: 0 14px; border-radius: 999px; background: var(--accent); color: var(--on-accent); font-size: 13px; font-weight: 600; text-decoration: none; }
+.ov-act:hover { filter: brightness(0.95); }
+.ov-track { height: 4px; border-radius: 2px; background: var(--track); }
 .ov-track > div { height: 4px; border-radius: 2px; background: var(--strong); }
 .ov-empty { padding: var(--s4); border: 1px dashed var(--border-strong); border-radius: 18px; color: var(--text-muted); text-align: center; }
 .ov-more { text-align: center; font-size: 13px; font-weight: 600; padding: 6px; }
