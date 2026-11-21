@@ -168,11 +168,18 @@ class NewOrder(Model):
     deliver_until: ClockTime
     packed_on: dt.date
     deliver_anyway: bool = False  # deliver even if some goods have already lost more freshness than shops accept
+    # When the goods may be collected at the pick-up address (its opening hours), when they are not at a depot. Either may be left out.
+    collect_from: Optional[ClockTime] = None
+    collect_until: Optional[ClockTime] = None
 
     @model_validator(mode="after")
     def _times(self):
         if _day_minute(self.deliver_from) >= _day_minute(self.deliver_until):
             raise ValueError(f"Delivery must start before it ends. A window may run past midnight (22:00 to 02:00), but not past {config.DAY_STARTS_AT}, when the next day starts.")
+        if self.collect_from and self.collect_until and _day_minute(self.collect_from) >= _day_minute(self.collect_until):
+            raise ValueError("Collection must start before it ends")
+        if self.collect_from and _day_minute(self.collect_from) >= _day_minute(self.deliver_until):
+            raise ValueError("The goods can only be collected after the delivery has to be made; check the collection time")
         if not dt.date(2000, 1, 1) <= self.packed_on <= dt.date(2100, 1, 1):
             raise ValueError("The packing date is not a real date")
         names = [it.product.lower() for it in self.items]

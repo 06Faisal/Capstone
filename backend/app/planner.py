@@ -484,7 +484,11 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
         crates = sum(item_load(it) for it in p.items)
         load[n] = crates if kind == "collect" else -crates  # on board rises where collected, falls where dropped
         until = minute_of(p.order.deliver_until)
-        windows[n] = (0.0, until) if kind == "collect" else (minute_of(p.order.deliver_from), until)
+        if kind == "collect":  # the supplier's hours, and in time for the delivery
+            o = p.order
+            windows[n] = (float(minute_of(o.collect_from)) if o.collect_from else 0.0, float(min(until, minute_of(o.collect_until))) if o.collect_until else until)
+        else:
+            windows[n] = (minute_of(p.order.deliver_from), until)
         if kind == "drop":
             value[n] = sum(item_value(it) * quality.k_ref_per_hour(it.half_life_hours) / 60.0 for it in p.items)
     # Travel to each stop is slowed by the usual traffic around the time it is due (so night deliveries are as quick as
@@ -532,7 +536,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
             if kind == "collect":
                 where = ["by the doors"] * len(p.items)  # collected on the way: last in, so by the doors
                 stops.append(PlanStop(order_id=o.id, kind="collect", shop=o.shop, area=o.pickup.split(",")[-1].strip(), address=o.pickup, position=p.source,
-                                      items=p.items, where=where, window_from=0, window_until=minute_of(o.deliver_until), eta=0, q0=q0))
+                                      items=p.items, where=where, window_from=round(windows[n][0]), window_until=round(windows[n][1]), eta=0, q0=q0))
             else:
                 k = drops_from_depot.index(n) if n in drops_from_depot else 0
                 where = [_where(k, len(drops_from_depot)) if p.collect is None else "by the doors"] * len(p.items)

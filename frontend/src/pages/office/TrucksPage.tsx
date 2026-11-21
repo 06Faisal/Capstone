@@ -12,6 +12,7 @@ const EMPTY = { id: "", type: "chilled" as TruckType, capacity: "", driver: "", 
 export function TrucksPage() {
   const state = useAsync(async () => { const [trucks, meta] = await Promise.all([api.getTrucks(), api.getMeta()]); return { trucks, meta }; });
   const [draft, setDraft] = useState(EMPTY);
+  const [editing, setEditing] = useState<string | null>(null);  // the truck being changed, or null when adding one
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -30,8 +31,9 @@ export function TrucksPage() {
     if (!Number.isFinite(capacity) || capacity < 1 || capacity > MAX_CRATES) return setError(`Enter how many crates the truck holds, between 1 and ${MAX_CRATES.toLocaleString("en-IN")}.`);
     setBusy(true);
     try {
-      await api.addTruck({ id, type: draft.type, capacity, driver: draft.driver.trim() || "Not assigned", spare: draft.spare, base: draft.base.trim() || null });
-      setDraft(EMPTY); setError("");
+      const truck = { id, type: draft.type, capacity, driver: draft.driver.trim() || "Not assigned", spare: draft.spare, base: draft.base.trim() || null };
+      await (editing ? api.updateTruck(editing, truck) : api.addTruck(truck));
+      setDraft(EMPTY); setEditing(null); setError("");
     } catch (err) {
       setError((err as Error).message);
     } finally {
@@ -39,6 +41,11 @@ export function TrucksPage() {
     }
     await state.reload();
   }
+  const startEdit = (t: Truck) => {
+    setEditing(t.id); setError("");
+    setDraft({ id: t.id, type: t.type, capacity: String(t.capacity), driver: t.driver === "Not assigned" ? "" : t.driver, spare: t.spare, base: t.base ?? "" });
+  };
+  const cancelEdit = () => { setEditing(null); setDraft(EMPTY); setError(""); };
   const remove = (t: Truck) => { if (window.confirm(`Remove truck ${t.id}? This cannot be undone.`)) void change(() => api.removeTruck(t.id)); };
 
   return (
@@ -65,7 +72,7 @@ export function TrucksPage() {
                           <td className="right nowrap">{t.capacity.toLocaleString("en-IN")} crates</td>
                           <td>{t.driver}<div className="muted small">{t.base ?? meta.depotName}</div></td>
                           <td><Switch checked={t.availableToday} label={t.availableToday ? "Available" : "Off"} onChange={(v) => void change(() => api.setTruckAvailable(t.id, v))} /></td>
-                          <td className="right"><Button variant="ghost" small onClick={() => remove(t)}>Remove</Button></td>
+                          <td className="right nowrap"><Button variant="secondary" small onClick={() => startEdit(t)}>Edit</Button> <Button variant="ghost" small onClick={() => remove(t)}>Remove</Button></td>
                         </tr>
                       ))}
                     </tbody>
@@ -73,9 +80,9 @@ export function TrucksPage() {
                 </div>
               )}
             </Panel>
-            <Panel title="Add a truck">
+            <Panel title={editing ? `Change truck ${editing}` : "Add a truck"} actions={editing ? <Button variant="ghost" small onClick={cancelEdit}>Cancel</Button> : undefined}>
               <form className="stack" onSubmit={(e) => void addTruck(e)} noValidate>
-                <Field label="Truck name or number">{(id) => <TextInput id={id} maxLength={20} placeholder="KA-01-AB-1234" value={draft.id} onChange={(e) => setDraft({ ...draft, id: e.target.value })} />}</Field>
+                <Field label="Truck name or number">{(id) => <TextInput id={id} maxLength={20} placeholder="KA-01-AB-1234" value={draft.id} disabled={Boolean(editing)} onChange={(e) => setDraft({ ...draft, id: e.target.value })} />}</Field>
                 <Field label="Type">{(id) => <Select id={id} value={draft.type} onChange={(e) => setDraft({ ...draft, type: e.target.value as TruckType })}>{meta.truckTypes.map((t) => <option key={t.id} value={t.id}>{t.label}</option>)}</Select>}</Field>
                 <Field label="How many crates it holds" hint={`A whole number from 1 to ${MAX_CRATES.toLocaleString("en-IN")}.`}>
                   {(id) => <TextInput id={id} type="number" inputMode="numeric" min={1} max={MAX_CRATES} step={1} placeholder="300" value={draft.capacity} onChange={(e) => setDraft({ ...draft, capacity: e.target.value })} />}
@@ -85,7 +92,7 @@ export function TrucksPage() {
                   {(id) => <TextInput id={id} maxLength={200} placeholder={meta.depotName} value={draft.base} onChange={(e) => setDraft({ ...draft, base: e.target.value })} />}
                 </Field>
                 <Checkbox checked={draft.spare} onChange={(spare) => setDraft({ ...draft, spare })}>Spare truck. Stays at its depot and is used only when another truck has a problem.</Checkbox>
-                <Button type="submit" disabled={busy}>{busy ? "Adding…" : "Add truck"}</Button>
+                <Button type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add truck"}</Button>
               </form>
             </Panel>
           </div>

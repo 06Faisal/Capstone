@@ -175,6 +175,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     def add_truck(t: NewTruck) -> Truck:
         return svc.add_truck(t)
 
+    @app.put("/trucks/{truck_id}", tags=["office"])
+    def update_truck(truck_id: TruckId, body: NewTruck) -> Truck:
+        """Changes a truck's type, size, driver, depot or spare role. Its name stays."""
+        return svc.update_truck(truck_id, body)
+
     @app.delete("/trucks/{truck_id}", tags=["office"], status_code=204)
     def remove_truck(truck_id: TruckId) -> None:
         svc.remove_truck(truck_id)

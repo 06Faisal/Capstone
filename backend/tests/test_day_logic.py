@@ -503,3 +503,28 @@ def test_after_midnight_still_belongs_to_the_night_shift(monkeypatch):
     from app.service import phone_time
     assert live.now_minute() == 24 * 60 + 5 and phone_time("23:58") == 23 * 60 + 58  # a reading from before midnight keeps its time
     assert geo.traffic_factor(live.now_minute()) < geo.traffic_factor(18 * 60)  # night roads are quicker
+
+
+def test_goods_are_collected_within_the_suppliers_hours(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    day = empty.get("/meta").json()["date"]
+    r = empty.post("/orders", json={"shop": "Hotel", "pickup": "KR Market", "drop": "Koramangala", "items": [_item(empty, "Curd (dahi)", 5)],
+                                    "deliverFrom": "09:00", "deliverUntil": "17:00", "packedOn": day, "collectFrom": "12:00", "collectUntil": "13:00"})
+    assert r.status_code == 201
+    collect, drop = empty.get("/driver/C-01/route").json()["stops"]
+    assert collect["kind"] == "collect" and "12:00" <= collect["eta"] <= "13:00" and (collect["windowFrom"], collect["windowUntil"]) == ("12:00", "13:00")
+    assert drop["eta"] > collect["eta"]
+    bad = empty.post("/orders", json={"shop": "H2", "pickup": "KR Market", "drop": "Koramangala", "items": [_item(empty, "Curd (dahi)", 5)],
+                                      "deliverFrom": "09:00", "deliverUntil": "11:00", "packedOn": day, "collectFrom": "12:00"})
+    assert bad.status_code == 422 and "only be collected after" in bad.text
+
+
+def test_a_truck_can_be_changed_but_not_while_it_carries_goods(client):
+    t = next(t for t in client.get("/trucks").json() if t["id"] == "C-05")
+    changed = client.put("/trucks/C-05", json={"id": "C-05", "type": t["type"], "capacity": t["capacity"] + 10, "driver": "New driver", "spare": t["spare"]})
+    assert changed.status_code == 200 and changed.json()["capacity"] == t["capacity"] + 10 and changed.json()["availableToday"] == t["availableToday"]
+    out = next(t for t in client.get("/trucks").json() if t["id"] == "C-04")
+    body = {"id": "C-04", "type": out["type"], "capacity": out["capacity"], "driver": out["driver"], "spare": out["spare"]}
+    assert client.put("/trucks/C-04", json={**body, "capacity": out["capacity"] + 50}).status_code == 409
+    assert client.put("/trucks/C-04", json={**body, "driver": "Relief driver"}).status_code == 200
+    assert client.put("/trucks/C-04", json={**body, "id": "C-99"}).status_code == 409

@@ -23,7 +23,7 @@ const NO_TRAITS: Traits = { strongOdour: false, absorbsOdour: false, ethylenePro
 const TRAIT_LABELS: [keyof Traits, string][] = [["strongOdour", "Gives off a strong smell"], ["absorbsOdour", "Picks up smells"], ["ethyleneProducer", "Gives off ripening gas"],
   ["ethyleneSensitive", "Spoiled by ripening gas"], ["rawMeatOrFish", "Raw meat or fish"], ["readyToEat", "Eaten without cooking"], ["medicine", "Medicine or vaccine"]];
 const emptyItem = (): ItemDraft => ({ product: "", category: "", quantity: "", unit: "kg", life: "", lifeUnit: "days", minC: "", maxC: "", edited: false, traits: null, traitsFrom: "" });
-const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()] });
+const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", collectFrom: "", collectUntil: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()] });
 
 /** An order already added, put back into the form so it can be changed. */
 function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm> {
@@ -32,7 +32,7 @@ function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm
     return { product: it.product, category: it.category, quantity: String(it.quantity), unit: it.unit, ...life, minC: String(it.storageMinC), maxC: String(it.storageMaxC), edited: it.source === "entered", traits: null, traitsFrom: "" };
   });
   const atDepot = o.pickup === depotName || depotName.toLowerCase().startsWith(o.pickup.trim().toLowerCase());
-  return { pickupChoice: atDepot ? DEPOT : "other", pickupAddress: atDepot ? "" : o.pickup, shop: o.shop, drop: o.drop, from: o.deliverFrom, until: o.deliverUntil,
+  return { pickupChoice: atDepot ? DEPOT : "other", pickupAddress: atDepot ? "" : o.pickup, collectFrom: o.collectFrom ?? "", collectUntil: o.collectUntil ?? "", shop: o.shop, drop: o.drop, from: o.deliverFrom, until: o.deliverUntil,
     packedOn: o.packedOn, deliverAnyway: o.deliverAnyway ?? false, items };
 }
 
@@ -255,7 +255,9 @@ export function OrdersPage() {
     const items: OrderItem[] = [];
     for (const it of form.items) { const r = toOrderItem(it, products); if (typeof r === "string") return setError(r); items.push(r); }
     if (new Set(items.map((it) => it.product.toLowerCase())).size !== items.length) return setError("The same product is listed twice. Add the quantities together in one line.");
-    const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn, deliverAnyway: form.deliverAnyway };
+    const elsewhere = form.pickupChoice === "other";
+    const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn, deliverAnyway: form.deliverAnyway,
+      collectFrom: elsewhere && form.collectFrom ? form.collectFrom : null, collectUntil: elsewhere && form.collectUntil ? form.collectUntil : null };
     const newOnes = items.filter((it) => !findProduct(it.product, products));
     setBusy(true);
     try {
@@ -314,7 +316,13 @@ export function OrdersPage() {
                 <Field label="Pick-up location">{(id) => (
                   <Select id={id} value={form.pickupChoice} onChange={(e) => set("pickupChoice", e.target.value)}><option value={DEPOT}>{meta.depotName} (your depot)</option><option value="other">Another address</option></Select>
                 )}</Field>
-                {form.pickupChoice === "other" && <Field label="Pick-up address">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="KR Market, Bengaluru" value={form.pickupAddress} onChange={(e) => set("pickupAddress", e.target.value)} />}</Field>}
+                {form.pickupChoice === "other" && <>
+                  <Field label="Pick-up address">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="KR Market, Bengaluru" value={form.pickupAddress} onChange={(e) => set("pickupAddress", e.target.value)} />}</Field>
+                  <div className="grid-2">
+                    <Field label="Can be collected from" hint="Optional: the supplier's hours.">{(id) => <TextInput id={id} type="time" value={form.collectFrom} onChange={(e) => set("collectFrom", e.target.value)} />}</Field>
+                    <Field label="Collected by">{(id) => <TextInput id={id} type="time" value={form.collectUntil} onChange={(e) => set("collectUntil", e.target.value)} />}</Field>
+                  </div>
+                </>}
                 <Field label="Deliver to" hint="The shop, hospital or customer.">{(id) => <TextInput id={id} maxLength={LIMITS.name} placeholder="Fresh Mart" value={form.shop} onChange={(e) => set("shop", e.target.value)} />}</Field>
                 <Field label="Drop location" hint="An address or area.">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="Koramangala" value={form.drop} onChange={(e) => set("drop", e.target.value)} />}</Field>
 

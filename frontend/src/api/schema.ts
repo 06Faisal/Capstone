@@ -232,7 +232,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Update Truck
+         * @description Changes a truck's type, size, driver, depot or spare role. Its name stays.
+         */
+        put: operations["update_truck_trucks__truck_id__put"];
         post?: never;
         /** Remove Truck */
         delete: operations["remove_truck_trucks__truck_id__delete"];
@@ -919,6 +923,10 @@ export interface components {
              * @default false
              */
             deliverAnyway?: boolean;
+            /** Collectfrom */
+            collectFrom?: string | null;
+            /** Collectuntil */
+            collectUntil?: string | null;
         };
         /** NewTruck */
         NewTruck: {
@@ -972,6 +980,10 @@ export interface components {
              * @default false
              */
             deliverAnyway: boolean;
+            /** Collectfrom */
+            collectFrom: string | null;
+            /** Collectuntil */
+            collectUntil: string | null;
             /** Id */
             id: string;
             /** Position */
@@ -1075,6 +1087,10 @@ export interface components {
              * @default false
              */
             deliverAnyway: boolean;
+            /** Collectfrom */
+            collectFrom: string | null;
+            /** Collectuntil */
+            collectUntil: string | null;
             /** Id */
             id: string;
             /** Position */
@@ -2103,6 +2119,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Truck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_truck_trucks__truck_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTruck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -170,6 +170,23 @@ class Service:
         self.store.put("trucks", truck.id, truck)
         return truck
 
+    def update_truck(self, truck_id: str, new: NewTruck) -> Truck:
+        """Changes a truck (its name stays). Once it is out with goods on board, only the driver's name may change."""
+        old = self.store.get("trucks", truck_id, Truck)
+        if not old:
+            raise NotFound(f"No truck {truck_id}")
+        if new.id != old.id:
+            raise Conflict("A truck's name cannot change. Add it as a new truck instead.")
+        if self._on_the_road(old.id) and new.model_dump(exclude={"driver"}) != NewTruck(**old.model_dump()).model_dump(exclude={"driver"}):
+            raise Conflict(f"Truck {old.id} is on the road with goods on board; only its driver's name can change today.")
+        base_position = old.base_position if new.base == old.base else (geo.locate(new.base, self.store) if new.base else None)
+        if new.base and base_position is None:
+            raise Conflict(f"Could not find the depot “{new.base}” on the map. Add the area or town to the address.")
+        role = "Spare: stays at its depot for emergencies" if new.spare else "Regular route truck"
+        truck = Truck(**new.model_dump(), role=role, base_position=base_position, available_today=old.available_today)
+        self.store.put("trucks", truck.id, truck)
+        return truck
+
     def remove_truck(self, truck_id: str) -> None:
         if self._on_the_road(truck_id):
             raise Conflict(f"Truck {truck_id} is on the road with goods on board. Let it finish, or move its deliveries on the Problems or Plan screen first.")

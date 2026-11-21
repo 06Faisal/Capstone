@@ -32,6 +32,8 @@ export interface Api {
   removeOrder(id: string): Promise<void>;
   getTrucks(): Promise<Truck[]>;
   addTruck(truck: NewTruck): Promise<Truck>;
+  /** Changes a truck; its name stays. Once it is out with goods, only the driver's name may change. */
+  updateTruck(truckId: string, truck: NewTruck): Promise<Truck>;
   setTruckAvailable(id: string, available: boolean): Promise<void>;
   removeTruck(id: string): Promise<void>;
   getPlan(): Promise<Plan>;
