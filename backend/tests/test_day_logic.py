@@ -1,5 +1,8 @@
 """What must stay true once real trucks are out: re-planning, deliveries, problems and saving from several servers at once."""
+import os
 import time
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -211,6 +214,7 @@ def test_monthly_allowances_survive_quiet_days(tmp_path):
     assert store.spent("google-elements:2026-11") == 4000 and not store.spend("google-elements:2026-11", 600, 4500)
 
 
+@pytest.mark.skipif(bool(os.getenv("TEST_DATABASE_URL")), reason="checks the SQLite case")
 def test_production_needs_a_real_database(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "IS_PRODUCTION", True)
     monkeypatch.setattr(config, "APP_PASSWORD", "x")

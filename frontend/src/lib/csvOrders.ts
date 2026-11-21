@@ -26,8 +26,9 @@ export function ordersFromCsv(text: string, products: Product[], pickup: string,
     if (!p) return problems.push(`Row ${line}: “${get("product")}” is not in your product list. Add it once with the form, then upload again.`);
     if (!(quantity > 0)) return problems.push(`Row ${line}: the quantity must be a number above 0.`);
     if (!/^\d{2}:\d{2}$/.test(from) || !/^\d{2}:\d{2}$/.test(until) || from >= until) return problems.push(`Row ${line}: delivery times must look like 08:00 and 11:00, start before end.`);
-    const key = [get("shop"), get("drop"), from, until].join("|");
-    const order = byDelivery.get(key) ?? { shop: get("shop"), pickup, drop: get("drop"), items: [], deliverFrom: from, deliverUntil: until, packedOn: get("packed_on") || today };
+    const from_ = get("pickup") || pickup;  // an optional column: where to collect the goods, when not at the depot
+    const key = [get("shop"), from_, get("drop"), from, until].join("|");
+    const order = byDelivery.get(key) ?? { shop: get("shop"), pickup: from_, drop: get("drop"), items: [], deliverFrom: from, deliverUntil: until, packedOn: get("packed_on") || today };
     order.items.push({ product: p.name, category: p.category, quantity, unit: (get("unit") || p.defaultUnit) as Unit, halfLifeHours: p.halfLifeHours,
       storageMinC: p.storageMinC, storageMaxC: p.storageMaxC, source: "list" });
     byDelivery.set(key, order);

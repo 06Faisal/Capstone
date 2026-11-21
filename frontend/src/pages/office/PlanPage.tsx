@@ -4,7 +4,7 @@ import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton
 import { SignatureLink } from "@/components/SignaturePad";
 import { NoPlan } from "@/components/NoPlan";
 import { StaleNotice } from "@/components/StaleNotice";
-import { count, drops, riskText, rupees, stopTitle } from "@/lib/format";
+import { count, drops, isCollect, riskText, rupees, stopTitle } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { ConditionsLine } from "./HomePage";
 
@@ -76,7 +76,7 @@ export function PlanPage() {
                         <td><StopNo n={s.number} /></td>
                         <td><div className="strong">{stopTitle(s)}</div><div className="muted small">{s.area}</div>{s.items.map((it) => <div key={it.name} className="muted small">{it.name}, {it.quantity} {it.unit}</div>)}</td>
                         <td className="nowrap"><div className="strong">{s.eta}</div>{s.late && <Tag tone="warn">Late</Tag>}</td>
-                        <td className="nowrap">{s.windowFrom} to {s.windowUntil}</td>
+                        <td className="nowrap">{isCollect(s) ? `Before ${s.windowUntil}` : `${s.windowFrom} to ${s.windowUntil}`}</td>
                         <td><FreshnessTag value={s.freshness} /></td>
                         <td className="nowrap"><div>{riskText(s.risk)}</div><RiskTag risky={s.risky} /></td>
                         <td className="nowrap">

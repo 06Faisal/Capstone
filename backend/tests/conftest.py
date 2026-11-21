@@ -1,4 +1,7 @@
-"""Tests run offline (no map, route or weather services) against a fresh database each time."""
+"""Tests run offline (no map, route or weather services) against a fresh database each time.
+
+With TEST_DATABASE_URL set (a Postgres database just for tests: it is emptied before every test), every test runs on
+Postgres instead of a SQLite file, as the server does in production. CI does both."""
 import os
 
 os.environ["USE_ONLINE_SERVICES"] = "0"
@@ -27,3 +30,22 @@ def empty(tmp_path):
     """A server with no data, as a new user starts."""
     with TestClient(create_app(Store(str(tmp_path / "empty.db"), url=""))) as c:
         yield c
+
+
+@pytest.fixture(autouse=True)
+def _on_postgres(monkeypatch):
+    """Points every Store at TEST_DATABASE_URL, emptied first, when that is set."""
+    test_db = os.getenv("TEST_DATABASE_URL")
+    if not test_db:
+        yield
+        return
+    import psycopg
+    with psycopg.connect(test_db, autocommit=True) as conn:
+        for table in ("records", "cache", "rate_limits", "budgets"):
+            conn.execute(f"DROP TABLE IF EXISTS {table}")
+    plain = Store.__init__
+
+    def on_postgres(self, path=None, url=None):
+        plain(self, path, test_db)
+    monkeypatch.setattr(Store, "__init__", on_postgres)
+    yield

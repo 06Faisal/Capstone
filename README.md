@@ -11,25 +11,26 @@ There are two parts:
 
 ## Using the office app
 
-1. **Trucks.** Add your trucks: a name or number, the type (chilled, cool or frozen), how many crates it holds and the driver. Switch off any truck that is not working today.
-2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. Start typing a product name and its storage temperature and half-life (how long until it has lost half its freshness) fill in. New products are remembered. You can also upload a list as a CSV file (see below).
+1. **Trucks.** Add your trucks: a name or number, the type (chilled, cool or frozen), how many crates it holds and the driver. A truck kept at another depot gets that depot's address; it starts and ends its day there. Switch off any truck that is not working today.
+2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. If the goods are not at a depot, choose "Another address" for the pick-up: the truck that delivers them collects them there first. Start typing a product name and its storage temperature and half-life (how long until it has lost half its freshness) fill in. New products are remembered. You can also upload a list as a CSV file (see below).
 3. **Plan.** The app plans the routes by itself. Check them; any order it could not fit is listed with the reason. Each delivery shows its expected freshness on arrival and its **risk**: hours on the road × how fast the goods spoil. At 2% or more it is marked **Risky trip**.
 4. **Live map.** See every truck on the map, which deliveries are done, and the temperatures each driver has entered.
 5. **Problems.** When a driver reports a breakdown, a cooling failure or heavy traffic, the app compares the choices (wait, send the spare truck, change the order) and suggests the cheapest.
 6. **Day report.** A summary of what was delivered, on time and fresh, and what it cost.
 7. **History.** Every finished day: each delivery with what was handed over, who received it and their signature, what was left over and the problems of the day. Searchable by shop, product, truck, driver or receiver.
 
-When adding a truck you can mark it as a **spare**: it stays at the depot and is used only when another truck has a problem.
+When adding a truck you can mark it as a **spare**: it stays at its depot and is used only when another truck has a problem.
 
 ## Using the driver app
 
 Open the site on the phone and add `/driver` to the address. On the **Truck** tab, choose your truck once; the phone remembers it.
 
-- **Stops**: where to go next, exactly what to unload there, and how much.
+- **Stops**: where to go next, exactly what to unload there, and how much. A **Collect for …** stop is where goods are taken on board for a later shop; the app counts what was collected and who handed it over.
 - **I have arrived**: a timer runs while the doors are open, to keep the cargo cold. Confirm what was handed over and who received it.
-- **Truck**: enter the temperature shown on the truck's display. Freshness is worked out from it; if it is too warm (above 5 °C chilled, 16 °C cool, −15 °C frozen) the office gets a cooling problem with options straight away. Also shows how long the doors have been open today.
+- **Truck**: enter the temperature shown on the truck's display. Freshness is worked out from it; if it is warmer than the goods on board accept, the office gets a cooling problem with options straight away. Also shows how long the doors have been open today.
 - **Map**: the route, with a button to open directions in Google Maps.
 - **Report**: report a breakdown, a cooling problem, traffic or a delivery that could not be made. The office sees it straight away.
+- **No signal**: everything still works. Loading, deliveries, temperatures and reports are kept on the phone and sent by themselves, in order and with the time they happened, as soon as there is signal. A bar at the top lists what is waiting. The app also opens without signal, with the route as last loaded.
 
 ## Uploading orders from a spreadsheet
 
@@ -39,13 +40,13 @@ Save the sheet as CSV with these columns in the first row:
 shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on
 ```
 
-Put one product on each row. Rows with the same shop, address and times become one delivery. Times look like `08:00`. `unit` and `packed_on` may be left empty. Products must already be in the product list (add a new one once with the form).
+Put one product on each row. Rows with the same shop, address and times become one delivery. Times look like `08:00`. `unit` and `packed_on` may be left empty. Products must already be in the product list (add a new one once with the form). An optional `pickup` column gives the address to collect the goods from, when they are not at the depot. Any number of rows can be uploaded; they are sent ten at a time.
 
 ## Signing in
 
 The site is protected by one password. Everyone who uses it, in the office or on a driver's phone, signs in with it once on their device and stays signed in for a week.
 
-After five wrong passwords from one place, sign-in from there is paused for 15 minutes.
+After five wrong passwords from one place, sign-in from there is paused for 15 minutes. Wrong passwords from elsewhere never stop you signing in, so use a long password (12 characters or more).
 
 ## What may be entered
 
@@ -73,17 +74,22 @@ npm run dev
 
 Then open http://localhost:5173. On your own computer no password is asked for unless you set one (see below).
 
+Tests: `python -m pytest -q` in `backend`, `npm test` in `frontend`. With `TEST_DATABASE_URL` set to an empty Postgres database, the backend tests run on Postgres instead (they empty it each time). GitHub runs all of them, on SQLite and on Postgres, for every pull request.
+
 ## Putting it online
 
 The repository is set up for Vercel with a Postgres database. Set these in the project's environment variables:
 
 | Name | Needed | What it is |
 |---|---|---|
-| `APP_PASSWORD` | Yes | The password for the site. Without it the online site refuses every request. Use a long one. |
+| `APP_PASSWORD` | Yes | The password for the site. Without it the online site refuses every request. Use 12 characters or more. |
+| `SESSION_SECRET` | Recommended | A long random value that signs the sign-in cookie, for example from `python -c "import secrets; print(secrets.token_hex(32))"`. Changing it signs everyone out. |
 | `DATABASE_URL` | Yes | The Postgres database. Vercel sets this when you add a Neon database. |
 | `GOOGLE_MAPS_SERVER_KEY` | No | A Google Maps Platform key with the Routes API enabled, for live traffic. See below. |
 | `GOOGLE_MONTHLY_ELEMENTS` | No | The most Google traffic lookups the app may make in a month. Default 4500. |
 | `VITE_OFFICE_PHONE` | No | The office phone number, for the driver's "Call the office" button, for example `+918012345678`. |
+| `MAX_WORK_HOURS`, `MAX_SPREAD_HOURS` | No | A driver's day: hours of work (default 8) and hours from leaving to coming back (default 12), as in the Motor Transport Workers Act. |
+| `HISTORY_KEEP_DAYS` | No | How long finished days, with receivers' names and signatures, are kept. Default 365; 0 keeps them forever. |
 
 Never put a password or key in the code or in a file that is committed.
 
@@ -93,7 +99,7 @@ Never put a password or key in the code or in a file that is committed.
 
 **Traffic** works in two ways:
 
-- Without a Google key, road distances and driving times come from OpenStreetMap, slowed down by the usual traffic for the time of day in Bengaluru.
+- Without a Google key, road distances and driving times come from OpenStreetMap, slowed down by the usual traffic for the time of day in the depot's city (`backend/data/traffic_factors.json`; a city without its own values uses Bengaluru's until you add them). Days with more than 100 places are asked for in blocks.
 - With `GOOGLE_MAPS_SERVER_KEY` set, the app asks Google once, when the day is planned, for the driving time between every pair of today's places in the traffic at that moment. Those times are kept for the day and replace the estimates.
 
 Google charges for this after a free monthly allowance (5,000 lookups a month at the time of writing; a day with 25 deliveries uses 676). The app counts what it uses and stops at `GOOGLE_MONTHLY_ELEMENTS`, falling back to the usual-traffic estimate, so it cannot run up a bill on its own. In Google Cloud, restrict the key to the Routes API and set a daily quota as a second safeguard.
@@ -109,12 +115,14 @@ Google charges for this after a free monthly allowance (5,000 lookups a month at
 - If a shop cannot take its goods, that stop moves to the end of the driver's list straight away, and the office chooses between trying again at the end and bringing the goods back.
 - A temperature reading back within the limit after a cooling problem counts as the cooling working again (for example, when a reading was mistyped).
 - On the server, a database (`DATABASE_URL`) is required; without it the API refuses requests rather than keeping the day in a temporary file.
+- No route asks a driver for more than 8 hours of work, or more than 12 hours from leaving the depot to coming back. A delivery that does not fit is listed with the reason.
+- Goods collected from another address are collected by the truck that delivers them, before it delivers them. A truck makes room for them by delivering first: what it carries never goes over what it holds at any point of the route.
 
 ## How it works
 
 | Part | Method |
 |---|---|
-| Truck assignment and route order | Google OR-Tools routing solver (vehicle routing with time windows), solved together: path-cheapest-arc start, then guided local search. Truck space, chilled/cool/frozen type, keep-apart rules and soft delivery times are constraints. |
+| Truck assignment and route order | Google OR-Tools routing solver (vehicle routing with time windows, pick-up and delivery pairs and several depots), solved together: path-cheapest-arc start, then guided local search. Truck space along the route, chilled/cool/frozen type, keep-apart rules, drivers' working hours and soft delivery times are constraints. |
 | Cost | ₹40 per km + ₹20 per late minute + value of freshness lost on the way. |
 | Freshness | Arrhenius temperature–time decay: freshness halves after the product's half-life at its storage temperature, faster when warmer. Below 70% a delivery is rejected. |
 | Risk | Exposure score: planned hours on the road × spoilage rate. |

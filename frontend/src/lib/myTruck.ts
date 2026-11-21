@@ -12,7 +12,10 @@ const listeners = new Set<() => void>();
 /** "" means not chosen yet; the Truck tab asks. */
 function read(): string {
   const fromLink = new URLSearchParams(window.location.search).get("truck");
-  if (fromLink && TRUCK_NAME.test(fromLink)) return fromLink;
+  if (fromLink && TRUCK_NAME.test(fromLink)) {  // a link given to the driver: remembered, like choosing on the Truck tab
+    try { localStorage.setItem(KEY, fromLink); } catch { /* storage blocked: it lasts until the page reloads */ }
+    return fromLink;
+  }
   try {
     const saved = localStorage.getItem(KEY) ?? "";
     return TRUCK_NAME.test(saved) ? saved : "";
