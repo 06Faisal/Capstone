@@ -1,4 +1,5 @@
 """HTTP API for the Cold-Chain Console. Run: uvicorn app.main:app --reload  (docs at /docs while developing)."""
+import json
 import logging
 import re
 import typing
@@ -63,11 +64,14 @@ def create_app(store: Store | None = None) -> FastAPI:
         key = request.headers.get("idempotency-key", "")
         if request.method != "POST" or not ONCE_KEY.fullmatch(key) or (auth.required() and not auth.signed_in(request)):
             return await call_next(request)
-        seen = svc.store.once_get(key)
-        if seen:
-            return Response(content=seen["body"], status_code=seen["status"], media_type="application/json")
+        if not svc.store.once_reserve(key):
+            seen = svc.store.once_get(key)
+            if isinstance(seen, dict):  # made before: the same answer again
+                return Response(content=seen["body"], status_code=seen["status"], media_type="application/json")
+            return Response(content=json.dumps({"detail": "This change is already being made."}), status_code=409, media_type="application/json")
         response = await call_next(request)
         if not 200 <= response.status_code < 300:
+            svc.store.once_release(key)  # not made: sending it again may succeed
             return response
         body = b"".join([chunk async for chunk in response.body_iterator])  # type: ignore[attr-defined]
         svc.store.once_put(key, {"status": response.status_code, "body": body.decode()})
@@ -117,7 +121,7 @@ def create_app(store: Store | None = None) -> FastAPI:
         return Meta(units=list(typing.get_args(Unit)), categories=list(typing.get_args(Category)),
                     truck_types=[Option(id=k, label=v) for k, v in catalogue.TRUCK_LABEL.items()],
                     depot_name=f"{config.DEPOT_NAME}, {config.CITY}", date=live.today().isoformat(),
-                    dispatch_time=config.DISPATCH_TIME)
+                    dispatch_time=config.DISPATCH_TIME, day_starts_at=config.DAY_STARTS_AT)
 
     @app.get("/products", tags=["reference"])
     def products() -> list[Product]:

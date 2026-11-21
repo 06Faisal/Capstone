@@ -36,16 +36,23 @@ def short_load(done: dict[str, "Delivered"]) -> float:
     return total
 
 
+IST = dt.timezone(dt.timedelta(hours=5, minutes=30))
+
+
 def now_minute() -> float:
+    """Minutes into the operating day (after midnight, counting on past 24:00 until DAY_STARTS_AT)."""
     if config.FIXED_CLOCK:
         h, m = config.FIXED_CLOCK.split(":")
-        return int(h) * 60 + int(m)
-    t = dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30)))
-    return t.hour * 60 + t.minute
+        minute = int(h) * 60 + int(m)
+    else:
+        t = dt.datetime.now(IST)
+        minute = t.hour * 60 + t.minute
+    return minute + 24 * 60 if minute < config.DAY_START_MINUTE else minute
 
 
 def today() -> dt.date:
-    return dt.datetime.now(dt.timezone(dt.timedelta(hours=5, minutes=30))).date()
+    """The operating day: until DAY_STARTS_AT in the morning it is still the day before (its night shift)."""
+    return (dt.datetime.now(IST) - dt.timedelta(minutes=config.DAY_START_MINUTE)).date()
 
 
 def nearest_area(pos: LatLng) -> str:

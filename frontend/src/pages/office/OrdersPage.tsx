@@ -228,10 +228,10 @@ export function OrdersPage() {
   const [editing, setEditing] = useState<Order | null>(null);
   const set = <K extends keyof ReturnType<typeof emptyForm>>(key: K, value: ReturnType<typeof emptyForm>[K]) => { setForm((f) => ({ ...f, [key]: value })); setError(""); setSaved(""); };
 
-  async function upload(file: File, products: Product[], depotName: string) {
+  async function upload(file: File, products: Product[], depotName: string, dayStartsAt: string) {
     if (file.size > 1_000_000) return setError("That file is larger than 1 MB. Split it into smaller lists.");
-    const { orders, problems } = ordersFromCsv(await file.text(), products, depotName, localDate());
-    if (orders.length > 100) return setError("A list can hold at most 100 deliveries. Split it into smaller lists.");
+    const { orders, problems } = ordersFromCsv(await file.text(), products, depotName, localDate(), dayStartsAt);
+    if (orders.length > 300) return setError("A list can hold at most 300 deliveries, a full day. Split it into smaller lists.");
     setBusy(true);
     let added = 0;
     // Sent in groups: one request per group keeps within the request limits, and new addresses are looked up a few at a time.
@@ -304,7 +304,7 @@ export function OrdersPage() {
           <PageHeader title="Orders" subtitle="Today's deliveries. Delivered orders move to the History at the end of the day, or when the day is planned again."
             actions={<><label className="btn btn--secondary" title="Columns: shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on. Save an Excel sheet as CSV first.">
               Upload a list (CSV)
-              <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName); }} />
+              <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName, meta.dayStartsAt); }} />
             </label><LinkButton to="/trucks">Check trucks</LinkButton></>} />
           {saved && <Notice tone="ok">{saved}</Notice>}
           <div className="split split--even">

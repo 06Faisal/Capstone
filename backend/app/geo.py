@@ -180,9 +180,12 @@ def _factors() -> dict[int, float]:
 
 
 def traffic_factor(minute_of_day: float) -> float:
-    """How much slower than free-flow traffic is at this time (from the paper's Google traffic-aware matrices)."""
-    h = minute_of_day / 60.0
+    """How much slower than free-flow traffic is at this time (from the paper's Google traffic-aware matrices).
+    Night (22:00 to 05:00) has its own, much lighter value."""
+    h = (minute_of_day / 60.0) % 24
     f = _factors()
+    if (h >= 22 or h < 5) and 0 in f:
+        return f[0]
     return f[6] if h < 8.5 else f[11] if h < 14.5 else f[18]
 
 

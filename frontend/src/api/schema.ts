@@ -872,6 +872,8 @@ export interface components {
             date: string;
             /** Dispatchtime */
             dispatchTime: string;
+            /** Daystartsat */
+            dayStartsAt: string;
         };
         /**
          * MissedDelivery

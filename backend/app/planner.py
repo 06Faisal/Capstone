@@ -16,8 +16,11 @@ from .store import Store
 
 
 def minute_of(hhmm: str) -> int:
+    """Minutes into the operating day: from midnight, with times before DAY_STARTS_AT counted after 24:00
+    (with the day starting at 04:00, "01:30" is 1530, after "23:00" at 1380)."""
     h, m = hhmm.split(":")
-    return int(h) * 60 + int(m)
+    minute = int(h) * 60 + int(m)
+    return minute + 24 * 60 if minute < config.DAY_START_MINUTE else minute
 
 
 def hhmm(minute: float) -> str:
@@ -358,7 +361,7 @@ def resequence(stops: Sequence[PlanStop], start_minute: float, start_position: L
     drop_at = {s.order_id: i for i, s in enumerate(stops, start=1) if s.kind == "drop"}
     pairs = [(i, drop_at[s.order_id]) for i, s in enumerate(stops, start=1) if s.kind == "collect" and s.order_id in drop_at]
     inp = vrp.VrpInput(km=km, minutes=[[m * factor for m in row] for row in minutes], service=[0.0] + [config.SERVICE_MINUTES] * len(stops),
-                       windows=[(0, 24 * 60)] + [(s.window_from, s.window_until) for s in stops], load=[0.0] * len(points), capacity=[1e6],
+                       windows=[(0, vrp.HORIZON)] + [(s.window_from, s.window_until) for s in stops], load=[0.0] * len(points), capacity=[1e6],
                        cost_per_km=config.COST_PER_KM, cost_per_late_minute=config.COST_PER_LATE_MINUTE, value_per_minute=value,
                        return_to_start=False, start_minute=start_minute, pairs=pairs)
     routes = vrp.solve(inp, config.RESEQUENCE_SECONDS)
@@ -390,10 +393,13 @@ def depot_position(store: Store) -> LatLng:
 
 @dataclass
 class _Part:
-    """Goods of one order that travel together on one truck: one drop, and one collection first if they are not at a depot."""
+    """Goods of one order that travel together on one truck. Trucks based where the goods are (`loaders`) load them at
+    their depot; when there is none, any truck of the right kind collects them there first."""
     order: Order
     truck_type: TruckType
     items: list[OrderItem]
+    source: LatLng = (0.0, 0.0)  # where the goods are: a depot or a supplier's address
+    loaders: list[int] = field(default_factory=list)  # vehicles that may load them at their own depot
     drop: int = 0  # node numbers in the solver
     collect: Optional[int] = None
 
@@ -458,9 +464,11 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     bases = list(dict.fromkeys(_home(t, depot) for t in fleet))  # only depots a truck starts from (a solver node nobody starts at would be a stop)
     points: list[LatLng] = list(bases)
     for p in parts:
-        if p.order.pickup_position is not None:
+        p.source = p.order.pickup_position or depot
+        p.loaders = [v for v, t in enumerate(fleet) if t.type == p.truck_type and _home(t, depot) == p.source]
+        if not p.loaders:  # no truck of this kind is based where the goods are: one collects them there
             p.collect = len(points)
-            points.append(p.order.pickup_position)
+            points.append(p.source)
         p.drop = len(points)
         points.append(p.order.position)  # type: ignore[arg-type]
     by_node = {n: (p, kind) for p in parts for n, kind in ((p.drop, "drop"), (p.collect, "collect")) if n is not None}
@@ -468,10 +476,9 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
 
     geo.refresh_live_traffic(points, store)  # only with a Google key; otherwise typical traffic is used
     minutes, km = geo.free_flow(points, store)
-    plan_factor = geo.traffic_factor(11 * 60)  # planned on typical late-morning traffic, as in the paper
     load = [0.0] * len(points)
     value = [0.0] * len(points)
-    windows = [(0.0, 24.0 * 60)] * len(points)
+    windows = [(0.0, float(vrp.HORIZON))] * len(points)
     for n in nodes:
         p, kind = by_node[n]
         crates = sum(item_load(it) for it in p.items)
@@ -480,19 +487,25 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
         windows[n] = (0.0, until) if kind == "collect" else (minute_of(p.order.deliver_from), until)
         if kind == "drop":
             value[n] = sum(item_value(it) * quality.k_ref_per_hour(it.half_life_hours) / 60.0 for it in p.items)
+    # Travel to each stop is slowed by the usual traffic around the time it is due (so night deliveries are as quick as
+    # they really are): the slower of that hour and the hour before, as the trip may start before traffic eases.
+    due = [max(windows[n][0], dispatch_min) if n >= len(bases) else dispatch_min for n in range(len(points))]
+    slow = [max(geo.traffic_factor(t), geo.traffic_factor(t - 60)) for t in due]
+    plan_minutes = [[minutes[i][j] * (slow[j] if j >= len(bases) else slow[i]) for j in range(len(points))] for i in range(len(points))]
     separate = []
     for a in range(len(parts)):
         for b in range(a + 1, len(parts)):
             if parts[a].truck_type == parts[b].truck_type and any(catalogue.conflicts(x, y, products) for x in parts[a].items for y in parts[b].items):
                 separate.append((parts[a].drop, parts[b].drop))  # a collection always rides with its own drop
-    inp = vrp.VrpInput(km=km, minutes=[[m * plan_factor for m in row] for row in minutes], service=[0.0 if n < len(bases) else config.SERVICE_MINUTES for n in range(len(points))],
+    inp = vrp.VrpInput(km=km, minutes=plan_minutes, service=[0.0 if n < len(bases) else config.SERVICE_MINUTES for n in range(len(points))],
                        windows=windows, load=load, capacity=[t.capacity for t in fleet], cost_per_km=config.COST_PER_KM, cost_per_late_minute=config.COST_PER_LATE_MINUTE,
-                       value_per_minute=value, allowed={n: [v for v, t in enumerate(fleet) if t.type == by_node[n][0].truck_type] for n in nodes},
+                       value_per_minute=value, allowed={n: by_node[n][0].loaders or [v for v, t in enumerate(fleet) if t.type == by_node[n][0].truck_type] for n in nodes},
                        separate=separate, start_minute=dispatch_min, balance_per_minute=config.BALANCE_PER_MINUTE, drop_cost=1e6,
                        max_work_minutes=config.MAX_WORK_HOURS * 60, max_span_minutes=config.MAX_SPREAD_HOURS * 60,
-                       starts=[bases.index(_home(t, depot)) for t in fleet], pairs=[(p.collect, p.drop) for p in parts if p.collect is not None])
-    solution = vrp.solve(inp, config.PLAN_SECONDS) if parts and fleet else None
-    solution = solution or [[] for _ in fleet]
+                       starts=[bases.index(_home(t, depot)) for t in fleet], pairs=[(p.collect, p.drop) for p in parts if p.collect is not None],
+                       flexible_start=True)
+    solved = vrp.solve_with_times(inp, config.PLAN_SECONDS) if parts and fleet else None
+    solution, departures = solved or ([[] for _ in fleet], [float(dispatch_min)] * len(fleet))
 
     visited = {n for r in solution for n in r}
     for p in parts:
@@ -509,7 +522,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
                              f"and the drivers' working day ({config.MAX_WORK_HOURS:g} hours of work).")
 
     routes: list[PlanRoute] = []
-    for v, (truck, seq) in enumerate(zip(fleet, solution)):
+    for v, (truck, seq, leaves) in enumerate(zip(fleet, solution, departures)):
         drops_from_depot = [n for n in seq if by_node[n][1] == "drop" and by_node[n][0].collect is None]
         stops = []
         for n in seq:
@@ -518,7 +531,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
             q0 = [starting_quality(it, o.packed_on, dispatch) for it in p.items]
             if kind == "collect":
                 where = ["by the doors"] * len(p.items)  # collected on the way: last in, so by the doors
-                stops.append(PlanStop(order_id=o.id, kind="collect", shop=o.shop, area=o.pickup.split(",")[-1].strip(), address=o.pickup, position=o.pickup_position,  # type: ignore[arg-type]
+                stops.append(PlanStop(order_id=o.id, kind="collect", shop=o.shop, area=o.pickup.split(",")[-1].strip(), address=o.pickup, position=p.source,
                                       items=p.items, where=where, window_from=0, window_until=minute_of(o.deliver_until), eta=0, q0=q0))
             else:
                 k = drops_from_depot.index(n) if n in drops_from_depot else 0
@@ -529,7 +542,7 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
             continue
         home = _home(truck, depot)
         route = PlanRoute(truck_id=truck.id, truck_type=truck.type, driver=truck.driver, color=config.ROUTE_COLORS[v % len(config.ROUTE_COLORS)],
-                          capacity=truck.capacity, loaded_minute=dispatch_min, start_minute=dispatch_min, start_position=home, stops=stops, end_position=home,
+                          capacity=truck.capacity, loaded_minute=dispatch_min, start_minute=max(dispatch_min, leaves), start_position=home, stops=stops, end_position=home,
                           base=truck.base if truck.base_position else "")
         set_etas(route, schedule(route, store, ambient))
         routes.append(route)
@@ -572,6 +585,7 @@ def _checks(parts: Sequence["_Part"], separate, products) -> list[str]:
                     if r not in seen and not r.startswith("they need different"):
                         seen.add(r)
                         out.append(f"Kept on different trucks where {r}.")
+    out.append("Goods are loaded only by trucks based at the depot that holds them; other trucks collect them there first.")
     if any(p.collect is not None for p in parts):
         out.append("Goods collected on the way are collected by the truck that delivers them, before it delivers them.")
     out.append("No truck carries more than it holds at any point of its route.")

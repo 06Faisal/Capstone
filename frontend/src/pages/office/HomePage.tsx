@@ -7,7 +7,7 @@ import { NoPlan } from "@/components/NoPlan";
 import { StaleNotice } from "@/components/StaleNotice";
 import { SignatureLink } from "@/components/SignaturePad";
 import { AsyncView, LinkButton, Notice } from "@/components/ui";
-import { drops, isCollect, itemsLine, riskText, rupees, stopTitle, temperature } from "@/lib/format";
+import { dayMinutes, drops, isCollect, itemsLine, riskText, rupees, stopTitle, temperature } from "@/lib/format";
 import { useAsync, useRefresh } from "@/lib/useAsync";
 import "./HomePage.css";
 
@@ -33,15 +33,15 @@ const stopped = (r: Route) => r.status === "Broken down" || r.status === "Coolin
 
 export function HomePage() {
   const state = useAsync(async () => {
-    const [plan, problems, orders, trucks] = await Promise.all([api.getPlan(), api.getProblems(), api.getOrders(), api.getTrucks()]);
-    return { plan, problems, orders, trucks };
+    const [plan, problems, orders, trucks, meta] = await Promise.all([api.getPlan(), api.getProblems(), api.getOrders(), api.getTrucks(), api.getMeta()]);
+    return { plan, problems, orders, trucks, meta };
   });
   useRefresh(state.reload, 30_000);
   const [view, setViewState] = useState<View>(savedView);
   const setView = (v: View) => { setViewState(v); try { localStorage.setItem(VIEW_KEY, v); } catch { /* storage blocked: the choice lasts until reload */ } };
 
   return (
-    <AsyncView state={state}>{({ plan, problems, orders, trucks }) => {
+    <AsyncView state={state}>{({ plan, problems, orders, trucks, meta }) => {
       if (plan.routes.length === 0) return <NoPlan title="Overview" plan={plan} orders={orders.length} trucks={trucks.length} onChanged={() => void state.reload()} />;
       const all = plan.routes.flatMap(drops);  // deliveries; collections are steps towards them
       const done = all.filter((s) => s.status === "done");
@@ -84,7 +84,7 @@ export function HomePage() {
             ))}
           </section>
 
-          {view === "status" ? <ByStatus plan={plan} problems={problems} /> : <ByTruck plan={plan} />}
+          {view === "status" ? <ByStatus plan={plan} problems={problems} dayStartsAt={meta.dayStartsAt} /> : <ByTruck plan={plan} />}
           <ConditionsLine plan={plan} />
         </>
       );
@@ -111,15 +111,15 @@ function Card({ title, sub, meta, tone, children }: { title: string; sub: string
   );
 }
 
-function ByStatus({ plan, problems }: { plan: Plan; problems: Problem[] }) {
+function ByStatus({ plan, problems, dayStartsAt }: { plan: Plan; problems: Problem[]; dayStartsAt: string }) {
   const open = problems.filter((p) => p.options.length > 0 && !p.chosenOptionId);
   const noted = problems.filter((p) => p.options.length === 0);
   const decided = problems.filter((p) => p.chosenOptionId);
   const pairs = plan.routes.flatMap((r) => r.stops.map((s) => ({ r, s })));
   const watch = pairs.filter(({ s }) => s.status !== "done" && s.status !== "waiting" && (s.risky || s.late));
-  const next = plan.routes.flatMap((r) => { const s = r.stops.find((x) => x.status === "next"); return s && !stopped(r) ? [{ r, s }] : []; }).sort((a, b) => a.s.eta.localeCompare(b.s.eta));
+  const next = plan.routes.flatMap((r) => { const s = r.stops.find((x) => x.status === "next"); return s && !stopped(r) ? [{ r, s }] : []; }).sort((a, b) => dayMinutes(a.s.eta, dayStartsAt) - dayMinutes(b.s.eta, dayStartsAt));
   const later = pairs.filter(({ s }) => s.status === "later").length;
-  const done = pairs.filter(({ s }) => s.status === "done" && !isCollect(s)).sort((a, b) => (b.s.deliveredAt ?? "").localeCompare(a.s.deliveredAt ?? ""));
+  const done = pairs.filter(({ s }) => s.status === "done" && !isCollect(s)).sort((a, b) => dayMinutes(b.s.deliveredAt ?? "00:00", dayStartsAt) - dayMinutes(a.s.deliveredAt ?? "00:00", dayStartsAt));
   const why = (s: Stop) => [s.late && "late", s.risky && `risk ${riskText(s.risk)}`].filter(Boolean).join(" · ");
   return (
     <div className="ov-board">

@@ -21,6 +21,16 @@ export const itemsLine = (items: StopItem[]) => {
 
 export const halfLifeText = (hours: number) => (hours < 48 && hours % 24 !== 0 ? `${hours} hours` : `${Math.round(hours / 24)} days`);
 
+/**
+ * Minutes into the operating day, which runs from `dayStartsAt` (e.g. 04:00) to the same time next morning:
+ * a night shift's 01:30 comes after its 23:00. Use it to compare or sort times; never compare "HH:MM" text.
+ */
+export function dayMinutes(hhmm: string, dayStartsAt = "04:00"): number {
+  const m = Number(hhmm.slice(0, 2)) * 60 + Number(hhmm.slice(3, 5));
+  const start = Number(dayStartsAt.slice(0, 2)) * 60 + Number(dayStartsAt.slice(3, 5));
+  return m < start ? m + 24 * 60 : m;
+}
+
 /** A stop where goods are collected for a shop (before they are dropped there), as opposed to a drop. */
 export const isCollect = (s: Stop) => s.kind === "collect";
 /** How a stop is named on every screen: the shop, or "Collect for <shop>". */

@@ -47,6 +47,10 @@ def test_planning_again_never_delivers_a_part_twice(client):
     plan = client.get("/plan").json()
     parts = [(r["truckId"], s) for r in plan["routes"] for s in r["stops"] if s["shop"] == "Sai Stores"]
     assert len(parts) == 2
+    if not any(s["status"] == "done" for _, s in parts):  # deliver one part (the trucks are loaded in the sample morning)
+        truck, stop = parts[0]
+        assert client.post(f"/driver/{truck}/deliveries", json=_record(stop, truck)).status_code == 204
+        parts = [(r["truckId"], s) for r in client.get("/plan").json()["routes"] for s in r["stops"] if s["shop"] == "Sai Stores"]
     delivered = [it["name"] for _, s in parts if s["status"] == "done" for it in s["items"]]
     open_part = [it["name"] for _, s in parts if s["status"] != "done" for it in s["items"]]
     assert delivered and open_part
@@ -435,3 +439,67 @@ def test_traffic_uses_the_depot_city_or_the_default(monkeypatch):
     monkeypatch.setattr(config, "CITY", "Chennai")
     assert geo.traffic_factor(11 * 60) > 1
     geo._factors.cache_clear()
+
+
+def test_depot_goods_are_loaded_only_by_trucks_based_there(empty):
+    empty.post("/trucks", json={"id": "Y-01", "type": "chilled", "capacity": 100, "driver": "D", "base": "Yelahanka"})
+    _order(empty, "Shop", "Hebbal", [_item(empty, "Curd (dahi)", 5)])  # at the main depot (Peenya)
+    route = empty.get("/driver/Y-01/route").json()
+    assert [(s["kind"], s["shop"]) for s in route["stops"]] == [("collect", "Shop"), ("drop", "Shop")]
+    assert route["stops"][0]["address"].lower().startswith("peenya")  # it goes to the main depot for them
+    # Goods at Yelahanka itself are loaded there, by the truck based there.
+    day = empty.get("/meta").json()["date"]
+    empty.post("/orders", json={"shop": "Near", "pickup": "Yelahanka", "drop": "Jakkur", "items": [_item(empty, "Butter", 5)], "deliverFrom": "09:00", "deliverUntil": "15:00", "packedOn": day})
+    kinds = {(s["kind"], s["shop"]) for s in empty.get("/driver/Y-01/route").json()["stops"]}
+    assert ("drop", "Near") in kinds and ("collect", "Near") not in kinds
+
+
+def test_collecting_waits_for_loading_at_the_depot(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "A", "Hebbal", [_item(empty, "Curd (dahi)", 5)])
+    _pickup_order(empty, "B", "Jayanagar", "KR Market", [_item(empty, "Butter", 5)])
+    collect = next(s for s in empty.get("/driver/C-01/route").json()["stops"] if s["kind"] == "collect")
+    r = empty.post("/driver/C-01/deliveries", json=_record(collect, "C-01"))
+    assert r.status_code == 409 and "Load the truck" in r.json()["detail"]
+    empty.post("/driver/C-01/loading", json={"doorSeconds": 60, "stopsLoaded": 1})
+    assert empty.post("/driver/C-01/deliveries", json=_record(collect, "C-01")).status_code == 204
+
+
+def test_a_change_being_made_is_not_made_again_meanwhile(client):
+    svc = _svc(client)
+    assert svc.store.once_reserve("k-0000-0001")
+    r = client.post("/driver/C-04/problems", json={"kind": "other"}, headers={"Idempotency-Key": "k-0000-0001"})
+    assert r.status_code == 409 and "already" in r.json()["detail"]
+    svc.store.once_release("k-0000-0001")
+    assert client.post("/driver/C-04/problems", json={"kind": "other"}, headers={"Idempotency-Key": "k-0000-0001"}).status_code == 201
+
+
+
+# ---------------- Night deliveries
+def test_night_deliveries_across_midnight_are_planned_in_one_operating_day(empty, monkeypatch):
+    monkeypatch.setattr(config, "FIXED_CLOCK", "14:00")
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Night hotel", "Indiranagar", [_item(empty, "Toned milk (packet)", 40)], start="23:00", end="02:00")
+    _order(empty, "Late cafe", "Koramangala", [_item(empty, "Curd (dahi)", 5)], start="22:00", end="23:30")
+    route = empty.get("/plan").json()["routes"][0]
+    etas = {s["shop"]: s["eta"] for s in route["stops"]}
+    assert [s["shop"] for s in route["stops"]] == ["Late cafe", "Night hotel"]
+    assert "22:00" <= etas["Late cafe"] <= "23:30" and (etas["Night hotel"] >= "23:00" or etas["Night hotel"] <= "02:00")
+    assert not any(s["late"] for s in route["stops"])
+    # It leaves in the evening, not at the morning dispatch time, so the driver's day stays within the limits.
+    sched_start = _svc(empty).stored_plan().routes[0].start_minute
+    assert sched_start >= 19 * 60
+
+
+def test_a_window_cannot_cross_the_start_of_the_next_day(empty):
+    day = empty.get("/meta").json()["date"]
+    r = empty.post("/orders", json={"shop": "S", "pickup": "Peenya depot", "drop": "Hebbal", "items": [_item(empty, "Curd (dahi)", 1)],
+                                    "deliverFrom": "03:00", "deliverUntil": "05:00", "packedOn": day})
+    assert r.status_code == 422 and "04:00" in r.text
+
+
+def test_after_midnight_still_belongs_to_the_night_shift(monkeypatch):
+    monkeypatch.setattr(config, "FIXED_CLOCK", "00:05")
+    from app.service import phone_time
+    assert live.now_minute() == 24 * 60 + 5 and phone_time("23:58") == 23 * 60 + 58  # a reading from before midnight keeps its time
+    assert geo.traffic_factor(live.now_minute()) < geo.traffic_factor(18 * 60)  # night roads are quicker

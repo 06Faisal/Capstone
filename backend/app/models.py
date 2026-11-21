@@ -130,7 +130,8 @@ class Meta(Model):
     truck_types: list[Option]
     depot_name: str
     date: str
-    dispatch_time: str  # when the trucks leave the depot, e.g. "06:00"
+    dispatch_time: str  # when the trucks may leave the depot, e.g. "06:00"
+    day_starts_at: str  # when the operating day changes, e.g. "04:00": a night shift up to then belongs to the day before
 
 
 # ---------------- Orders and trucks
@@ -152,6 +153,12 @@ class OrderItem(Model):
         return self
 
 
+def _day_minute(hhmm: str) -> int:
+    """Minutes into the operating day (as planner.minute_of): 23:00 comes before 01:30 on a night shift."""
+    minute = int(hhmm[:2]) * 60 + int(hhmm[3:5])
+    return minute + 24 * 60 if minute < config.DAY_START_MINUTE else minute
+
+
 class NewOrder(Model):
     shop: Name
     pickup: Address
@@ -164,8 +171,8 @@ class NewOrder(Model):
 
     @model_validator(mode="after")
     def _times(self):
-        if self.deliver_from >= self.deliver_until:
-            raise ValueError("Delivery must start before it ends")
+        if _day_minute(self.deliver_from) >= _day_minute(self.deliver_until):
+            raise ValueError(f"Delivery must start before it ends. A window may run past midnight (22:00 to 02:00), but not past {config.DAY_STARTS_AT}, when the next day starts.")
         if not dt.date(2000, 1, 1) <= self.packed_on <= dt.date(2100, 1, 1):
             raise ValueError("The packing date is not a real date")
         names = [it.product.lower() for it in self.items]

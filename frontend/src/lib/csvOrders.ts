@@ -1,3 +1,4 @@
+import { dayMinutes } from "./format";
 import type { NewOrder, Product, Unit } from "@/api/types";
 
 /**
@@ -7,7 +8,7 @@ import type { NewOrder, Product, Unit } from "@/api/types";
  * Products must already be in the product list (their storage details come from there).
  * unit and packed_on may be left empty (product's usual unit; today).
  */
-export function ordersFromCsv(text: string, products: Product[], pickup: string, today: string): { orders: NewOrder[]; problems: string[] } {
+export function ordersFromCsv(text: string, products: Product[], pickup: string, today: string, dayStartsAt = "04:00"): { orders: NewOrder[]; problems: string[] } {
   const rows = text.split(/\r?\n/).map((l) => l.trim()).filter(Boolean).map(splitLine);
   if (rows.length < 2) return { orders: [], problems: ["The file has no order rows."] };
   const head = rows[0].map((h) => h.toLowerCase().replace(/\s+/g, "_"));
@@ -25,7 +26,7 @@ export function ordersFromCsv(text: string, products: Product[], pickup: string,
     const [from, until] = [get("deliver_from"), get("deliver_until")];
     if (!p) return problems.push(`Row ${line}: “${get("product")}” is not in your product list. Add it once with the form, then upload again.`);
     if (!(quantity > 0)) return problems.push(`Row ${line}: the quantity must be a number above 0.`);
-    if (!/^\d{2}:\d{2}$/.test(from) || !/^\d{2}:\d{2}$/.test(until) || from >= until) return problems.push(`Row ${line}: delivery times must look like 08:00 and 11:00, start before end.`);
+    if (!/^\d{2}:\d{2}$/.test(from) || !/^\d{2}:\d{2}$/.test(until) || dayMinutes(from, dayStartsAt) >= dayMinutes(until, dayStartsAt)) return problems.push(`Row ${line}: delivery times must look like 08:00 and 11:00, start before end.`);
     const from_ = get("pickup") || pickup;  // an optional column: where to collect the goods, when not at the depot
     const key = [get("shop"), from_, get("drop"), from, until].join("|");
     const order = byDelivery.get(key) ?? { shop: get("shop"), pickup: from_, drop: get("drop"), items: [], deliverFrom: from, deliverUntil: until, packedOn: get("packed_on") || today };

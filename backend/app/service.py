@@ -86,12 +86,14 @@ class Service:
         return order
 
     def _pickup(self, pickup: str, old: Optional[Order] = None) -> dict:
-        """Where the goods are collected: None at a depot (the main one or a truck's own), otherwise found on the map."""
+        """Where the goods are: None at the main depot; another depot's place when they are at a truck's own depot;
+        otherwise the address found on the map. Trucks based where the goods are load them; others collect them (planner)."""
         text = pickup.strip().lower()
-        depots = {config.DEPOT_NAME.lower(), config.DEPOT_PLACE.lower(), f"{config.DEPOT_NAME}, {config.CITY}".lower()}
-        depots |= {t.base.strip().lower() for t in self.trucks() if t.base}
-        if text in depots:
+        if text in {config.DEPOT_NAME.lower(), config.DEPOT_PLACE.lower(), f"{config.DEPOT_NAME}, {config.CITY}".lower()}:
             return {"pickup_position": None, "pickup_found": True}
+        depot = next((t for t in self.trucks() if t.base and t.base_position and t.base.strip().lower() == text), None)
+        if depot:
+            return {"pickup_position": depot.base_position, "pickup_found": True}
         if old and old.pickup.strip().lower() == text and old.pickup_position:
             return {"pickup_position": old.pickup_position, "pickup_found": True}
         position = geo.locate(pickup, self.store)
@@ -537,6 +539,9 @@ class Service:
             raise NotFound(f"This stop is no longer on truck {route.truck_id}'s list. Open your stops again to see the current list.")
         collecting = stop.kind == "collect"
         key = f"{route.truck_id}:{stop.key}"
+        # The day starts with loading at the depot; collections come on the way, after it (as the driver app shows).
+        if collecting and planner.needs_loading(route) and not self.store.get("loading", route.truck_id, DoorEvent):
+            raise Conflict("Load the truck at the depot first, then collect on the way.")
         # A truck drops only what it carries: loaded at its depot, collected on the way, or taken over on the road (a spare truck).
         if not collecting and route.via is None:
             if stop.order_id in planner.collected_here(route):

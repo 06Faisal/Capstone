@@ -53,6 +53,10 @@ HISTORY_KEEP_DAYS = int(_float("HISTORY_KEEP_DAYS", 365))
 DEPOT_NAME = os.getenv("DEPOT_NAME", "Peenya depot")
 DEPOT_PLACE = os.getenv("DEPOT_PLACE", "Peenya")  # looked up in data/localities.json or on the map
 CITY = os.getenv("CITY", "Bengaluru")
+# The operating day runs from DAY_STARTS_AT to the same time the next morning, so a night shift (deliveries at 23:00 and
+# 01:30) is one day: times after midnight count on from 24:00 (01:30 is 25:30). Nothing may be planned across this hour.
+DAY_STARTS_AT = os.getenv("DAY_STARTS_AT", "04:00")
+DAY_START_MINUTE = int(DAY_STARTS_AT[:2]) * 60 + int(DAY_STARTS_AT[3:5])
 DISPATCH_TIME = os.getenv("DISPATCH_TIME", "06:00")
 SERVICE_MINUTES = _float("SERVICE_MINUTES", 15)
 TRANSFER_MINUTES = _float("TRANSFER_MINUTES", 30)  # moving cargo to a spare truck

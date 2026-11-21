@@ -139,6 +139,17 @@ class Store:
         yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400))
         return self.cache_get(f"once:{today}:{key}") or self.cache_get(f"once:{yesterday}:{key}")
 
+    def once_reserve(self, key: str) -> bool:
+        """Claims a change's key before making the change. False when another request already claimed it (made, or being made)."""
+        stamp = f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}"
+        if self.once_get(key) is not None:
+            return False
+        return self._run("INSERT INTO cache (key, body) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", (stamp, json.dumps("pending"))) > 0
+
+    def once_release(self, key: str) -> None:
+        """The change failed: its key may be used again."""
+        self._run("DELETE FROM cache WHERE key = ?", (f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}",))
+
     def once_put(self, key: str, value) -> None:
         self.cache_put(f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}", value)
         if random.random() < 0.01:

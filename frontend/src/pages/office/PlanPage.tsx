@@ -1,5 +1,6 @@
 import { useState } from "react";
 import { api } from "@/api";
+import type { Route } from "@/api/types";
 import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, RiskTag, StopNo, Tabs, Tag } from "@/components/ui";
 import { SignatureLink } from "@/components/SignaturePad";
 import { NoPlan } from "@/components/NoPlan";
@@ -7,6 +8,9 @@ import { StaleNotice } from "@/components/StaleNotice";
 import { count, drops, isCollect, riskText, rupees, stopTitle } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { ConditionsLine } from "./HomePage";
+
+/** Orders a truck collects on the way: their collection and drop stay together on that truck. */
+const collectedHere = (r: Route) => new Set(r.stops.filter(isCollect).map((s) => s.orderId));
 
 export function PlanPage() {
   const state = useAsync(() => api.getPlan());
@@ -84,10 +88,13 @@ export function PlanPage() {
                             <div className="plan-edit">
                               <Button variant="secondary" disabled={busy || s.number === 1} aria-label="Earlier" onClick={() => void move(route.truckId, s.stopId, route.truckId, s.number - 1)}>↑</Button>
                               <Button variant="secondary" disabled={busy || s.number === route.stops.length} aria-label="Later" onClick={() => void move(route.truckId, s.stopId, route.truckId, s.number + 1)}>↓</Button>
-                              <select className="input" disabled={busy} value="" aria-label="Move to truck" onChange={(e) => e.target.value && void move(route.truckId, s.stopId, e.target.value, 1000)}>
-                                <option value="">Move to…</option>
-                                {plan.routes.filter((r) => r.truckId !== route.truckId).map((r) => <option key={r.truckId} value={r.truckId}>{r.truckId} ({r.truckType})</option>)}
-                              </select>
+                              {/* Only moves that can be made: the same kind of truck, and not goods this truck collects on the way. */}
+                              {collectedHere(route).has(s.orderId)
+                                ? <span className="muted small">Collected on the way: stays on {route.truckId}</span>
+                                : <select className="input" disabled={busy || !plan.routes.some((r) => r.truckId !== route.truckId && r.truckType === route.truckType)} value="" aria-label="Move to truck" onChange={(e) => e.target.value && void move(route.truckId, s.stopId, e.target.value, 1000)}>
+                                    <option value="">Move to…</option>
+                                    {plan.routes.filter((r) => r.truckId !== route.truckId && r.truckType === route.truckType).map((r) => <option key={r.truckId} value={r.truckId}>{r.truckId}</option>)}
+                                  </select>}
                             </div>
                           )}
                         </td>
