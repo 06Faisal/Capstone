@@ -4,6 +4,7 @@ import logging
 import re
 import time
 import typing
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -43,9 +44,15 @@ def _plain(errors: list[dict]) -> str:
 def create_app(store: Store | None = None) -> FastAPI:
     observability.setup()
     svc = Service(store or Store())
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        svc.store.close()  # the server is stopping: give the database connection back
+
     docs = None if auth.required() else "/docs"  # the API description is only served on a developer's own computer
 
-    app = FastAPI(title="Cold-Chain Console API", version="2.1", docs_url=docs, redoc_url=None, openapi_url="/openapi.json" if docs else None,
+    app = FastAPI(lifespan=lifespan, title="Cold-Chain Console API", version="2.1", docs_url=docs, redoc_url=None, openapi_url="/openapi.json" if docs else None,
                   dependencies=[Depends(auth.guard(svc.store))],
                   description="Plans refrigerated deliveries with OR-Tools, tracks freshness with the Arrhenius model and compares recovery options after problems on the road.")
     if config.CORS_ORIGINS:

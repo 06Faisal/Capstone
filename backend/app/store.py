@@ -59,7 +59,18 @@ class Store:
     def kind(self) -> str:
         return "postgres" if self.url else "sqlite"
 
+    def close(self) -> None:
+        """Gives the connection back; a hosted Postgres allows only so many at once."""
+        with self.lock:
+            if self.conn is not None:
+                try:
+                    self.conn.close()
+                except Exception:  # already broken: nothing to give back
+                    pass
+                self.conn = None
+
     def _connect(self) -> None:
+        self.close()  # a reconnect must not leave the dropped connection open
         if self.url:
             import psycopg
             self.conn = psycopg.connect(self.url, autocommit=True)
@@ -72,6 +83,8 @@ class Store:
         if self.url:
             sql = sql.replace("?", "%s")
         with self.lock:
+            if self.conn is None:  # closed (the server stopped, or a test finished with it): open it again
+                self._connect()
             for attempt in (1, 2):
                 try:
                     cur = self.conn.execute(sql, args)
@@ -170,7 +183,8 @@ class Store:
     def once_put(self, key: str, value) -> None:
         self.cache_put(f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}", value)
         if random.random() < 0.01:
-            self._run("DELETE FROM cache WHERE key LIKE 'once:%' AND key < ?", (f"once:{time.strftime('%Y-%m-%d', time.gmtime(time.time() - 2 * 86400))}",))
+            # the pattern is a parameter: a literal % in the statement is read as a placeholder by the Postgres driver
+            self._run("DELETE FROM cache WHERE key LIKE ? AND key < ?", ("once:%", f"once:{time.strftime('%Y-%m-%d', time.gmtime(time.time() - 2 * 86400))}"))
 
     # ---- request limits, shared by every copy of the server because they live in the database
     def allow(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:

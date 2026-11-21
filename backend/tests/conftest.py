@@ -43,9 +43,12 @@ def _on_postgres(monkeypatch):
     with psycopg.connect(test_db, autocommit=True) as conn:
         for table in ("records", "cache", "rate_limits", "budgets", "schema_version"):
             conn.execute(f"DROP TABLE IF EXISTS {table}")
-    plain = Store.__init__
+    plain, opened = Store.__init__, []
 
     def on_postgres(self, path=None, url=None):
         plain(self, path, test_db)
+        opened.append(self)
     monkeypatch.setattr(Store, "__init__", on_postgres)
     yield
+    for store in opened:  # Postgres allows about 100 connections: each test gives its own back
+        store.close()

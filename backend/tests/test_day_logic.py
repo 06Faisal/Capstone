@@ -341,6 +341,17 @@ def test_a_change_sent_twice_is_made_once(client):
     assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04"), headers=d).status_code == 204  # not "already delivered"
 
 
+def test_old_repeat_keys_are_cleared_without_failing_the_request(client, monkeypatch):
+    """The clean-up runs on about 1 request in 100; forced here so it is checked on every database, every run."""
+    from app import store
+    old = "once:2000-01-01:a1b2c3d4-0000-4000-8000-00000000dead"
+    client.app.state.service.store.cache_put(old, "pending")
+    monkeypatch.setattr(store.random, "random", lambda: 0.0)
+    r = client.post("/driver/C-04/problems", json={"kind": "other", "note": "Mirror"}, headers={"Idempotency-Key": "a1b2c3d4-0000-4000-8000-000000000003"})
+    assert r.status_code == 201
+    assert client.app.state.service.store.cache_get(old) is None
+
+
 def test_records_sent_late_keep_the_time_they_happened(client):
     route = client.get("/driver/C-04/route").json()
     nxt = next(s for s in route["stops"] if s["status"] == "next")
