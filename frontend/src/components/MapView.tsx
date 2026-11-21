@@ -2,7 +2,7 @@ import { Fragment, useEffect } from "react";
 import L from "leaflet";
 import { MapContainer, Marker, Polyline, TileLayer, useMap } from "react-leaflet";
 import "leaflet/dist/leaflet.css";
-import type { LatLng, Route } from "@/api/types";
+import type { Depot, LatLng, Route } from "@/api/types";
 
 /**
  * The live map: free OpenStreetMap tiles drawn with Leaflet. Zoom, drag and pinch work out of the box.
@@ -32,7 +32,8 @@ function Follow({ center, zoom, height }: { center: LatLng; zoom: number; height
 
 interface Props {
   routes: Route[];
-  depot?: LatLng;
+  /** Depots to mark; the first is the main one. */
+  depots?: Depot[];
   /** The highlighted truck: its route is drawn thick and its stops are numbered. */
   selectedId?: string;
   onSelect?: (truckId: string) => void;
@@ -45,7 +46,7 @@ interface Props {
   flat?: boolean;
 }
 
-export function MapView({ routes, depot, selectedId, onSelect, center, zoom = 12, height = 560, driverView, flat }: Props) {
+export function MapView({ routes, depots = [], selectedId, onSelect, center, zoom = 12, height = 560, driverView, flat }: Props) {
   return (
     <div className="map" style={flat ? { height, border: 0, borderRadius: 0 } : { height }}>
       <MapContainer center={center} zoom={zoom} style={{ height: "100%", width: "100%" }} scrollWheelZoom>
@@ -61,7 +62,7 @@ export function MapView({ routes, depot, selectedId, onSelect, center, zoom = 12
               <Polyline positions={r.driven} pathOptions={{ color: r.color, weight, opacity: 0.4 }} eventHandlers={pick} />
               <Polyline positions={r.remaining} pathOptions={{ color: r.color, weight, opacity: selected || !selectedId ? 1 : 0.55 }} eventHandlers={pick} />
               {selected && r.stops.map((s) => (
-                <Marker key={s.number} position={s.position} icon={label(`map-stop${s.status === "done" ? " map-stop--done" : ""}`, String(s.number), { property: "borderColor", value: r.color })} title={`${s.number}. ${s.shop}, ${s.area}`} />
+                <Marker key={s.number} position={s.position} icon={label(`map-stop${s.kind === "collect" ? " map-stop--collect" : ""}${s.status === "done" ? " map-stop--done" : ""}`, String(s.number), { property: "borderColor", value: r.color })} title={`${s.number}. ${s.kind === "collect" ? `Collect for ${s.shop}` : s.shop}, ${s.area}`} />
               ))}
               {driverView
                 ? <Marker position={r.position} icon={label("map-you")} title="You are here" zIndexOffset={500} />
@@ -69,7 +70,7 @@ export function MapView({ routes, depot, selectedId, onSelect, center, zoom = 12
             </Fragment>
           );
         })}
-        {depot && <Marker position={depot} icon={label("map-depot", "Depot")} title="Depot" />}
+        {depots.map((d, i) => <Marker key={`${d.position}`} position={d.position} icon={label("map-depot", i === 0 ? "Depot" : d.name)} title={d.name} />)}
       </MapContainer>
     </div>
   );

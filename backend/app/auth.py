@@ -6,8 +6,10 @@ Request limits are counted in the database, so they hold across every copy of th
 """
 import hashlib
 import hmac
+import logging
 import secrets
 import time
+from functools import lru_cache
 from typing import Optional
 from urllib.parse import urlsplit
 
@@ -24,9 +26,21 @@ def required() -> bool:
     return bool(config.APP_PASSWORD) or config.IS_PRODUCTION
 
 
+log = logging.getLogger("coldchain.auth")
+
+
+@lru_cache(maxsize=4)
+def _derived_key(password: str) -> bytes:
+    """Slow on purpose (scrypt, about 50 ms once per server copy): testing guesses against a cookie costs as much as this each."""
+    if config.IS_PRODUCTION and len(password) < config.MIN_PASSWORD_LENGTH:
+        log.warning("APP_PASSWORD is shorter than %s characters; choose a longer one", config.MIN_PASSWORD_LENGTH)
+    return hashlib.scrypt(password.encode(), salt=b"coldchain-session-v2", n=2**14, r=8, p=1, dklen=32)
+
+
 def _key() -> bytes:
-    # Derived from the password, so changing the password signs everyone out.
-    return hmac.new(config.APP_PASSWORD.encode(), b"coldchain-session-v1", hashlib.sha256).digest()
+    if config.SESSION_SECRET:
+        return hashlib.sha256(b"coldchain-session-v2" + config.SESSION_SECRET.encode() + config.APP_PASSWORD.encode()).digest()
+    return _derived_key(config.APP_PASSWORD)
 
 
 def _sign(body: str) -> str:

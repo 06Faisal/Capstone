@@ -23,7 +23,7 @@ const NO_TRAITS: Traits = { strongOdour: false, absorbsOdour: false, ethylenePro
 const TRAIT_LABELS: [keyof Traits, string][] = [["strongOdour", "Gives off a strong smell"], ["absorbsOdour", "Picks up smells"], ["ethyleneProducer", "Gives off ripening gas"],
   ["ethyleneSensitive", "Spoiled by ripening gas"], ["rawMeatOrFish", "Raw meat or fish"], ["readyToEat", "Eaten without cooking"], ["medicine", "Medicine or vaccine"]];
 const emptyItem = (): ItemDraft => ({ product: "", category: "", quantity: "", unit: "kg", life: "", lifeUnit: "days", minC: "", maxC: "", edited: false, traits: null, traitsFrom: "" });
-const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()] });
+const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", collectFrom: "", collectUntil: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()] });
 
 /** An order already added, put back into the form so it can be changed. */
 function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm> {
@@ -32,7 +32,7 @@ function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm
     return { product: it.product, category: it.category, quantity: String(it.quantity), unit: it.unit, ...life, minC: String(it.storageMinC), maxC: String(it.storageMaxC), edited: it.source === "entered", traits: null, traitsFrom: "" };
   });
   const atDepot = o.pickup === depotName || depotName.toLowerCase().startsWith(o.pickup.trim().toLowerCase());
-  return { pickupChoice: atDepot ? DEPOT : "other", pickupAddress: atDepot ? "" : o.pickup, shop: o.shop, drop: o.drop, from: o.deliverFrom, until: o.deliverUntil,
+  return { pickupChoice: atDepot ? DEPOT : "other", pickupAddress: atDepot ? "" : o.pickup, collectFrom: o.collectFrom ?? "", collectUntil: o.collectUntil ?? "", shop: o.shop, drop: o.drop, from: o.deliverFrom, until: o.deliverUntil,
     packedOn: o.packedOn, deliverAnyway: o.deliverAnyway ?? false, items };
 }
 
@@ -177,6 +177,7 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
 }
 
 const ORDERS_PER_PAGE = 12;
+const BULK_SIZE = 10;  // the server's BULK_ORDERS
 
 /** Today's orders, a page at a time, newest first. */
 function OrderList({ orders, editingId, onEdit, onRemove }: { orders: OrderView[]; editingId?: string; onEdit: (o: OrderView) => void; onRemove: (o: OrderView) => void }) {
@@ -227,14 +228,18 @@ export function OrdersPage() {
   const [editing, setEditing] = useState<Order | null>(null);
   const set = <K extends keyof ReturnType<typeof emptyForm>>(key: K, value: ReturnType<typeof emptyForm>[K]) => { setForm((f) => ({ ...f, [key]: value })); setError(""); setSaved(""); };
 
-  async function upload(file: File, products: Product[], depotName: string) {
+  async function upload(file: File, products: Product[], depotName: string, dayStartsAt: string) {
     if (file.size > 1_000_000) return setError("That file is larger than 1 MB. Split it into smaller lists.");
-    const { orders, problems } = ordersFromCsv(await file.text(), products, depotName, localDate());
-    if (orders.length > 100) return setError("A list can hold at most 100 deliveries. Split it into smaller lists.");
+    const { orders, problems } = ordersFromCsv(await file.text(), products, depotName, localDate(), dayStartsAt);
+    if (orders.length > 300) return setError("A list can hold at most 300 deliveries, a full day. Split it into smaller lists.");
     setBusy(true);
     let added = 0;
-    for (const o of orders) {
-      try { await api.addOrder(o); added++; } catch (e) { problems.push(`${o.shop}: ${(e as Error).message}`); }
+    // Sent in groups: one request per group keeps within the request limits, and new addresses are looked up a few at a time.
+    for (let i = 0; i < orders.length; i += BULK_SIZE) {
+      const group = orders.slice(i, i + BULK_SIZE);
+      setSaved(`Adding orders ${i + 1}–${i + group.length} of ${orders.length}…`);
+      try { const r = await api.addOrders(group); added += r.added; problems.push(...r.problems); }
+      catch (e) { problems.push(`${group.map((o) => o.shop).join(", ")}: ${(e as Error).message}`); }
     }
     setBusy(false);
     setSaved(added ? `${added} order${added > 1 ? "s" : ""} added from ${file.name}.` : "");
@@ -250,7 +255,9 @@ export function OrdersPage() {
     const items: OrderItem[] = [];
     for (const it of form.items) { const r = toOrderItem(it, products); if (typeof r === "string") return setError(r); items.push(r); }
     if (new Set(items.map((it) => it.product.toLowerCase())).size !== items.length) return setError("The same product is listed twice. Add the quantities together in one line.");
-    const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn, deliverAnyway: form.deliverAnyway };
+    const elsewhere = form.pickupChoice === "other";
+    const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn, deliverAnyway: form.deliverAnyway,
+      collectFrom: elsewhere && form.collectFrom ? form.collectFrom : null, collectUntil: elsewhere && form.collectUntil ? form.collectUntil : null };
     const newOnes = items.filter((it) => !findProduct(it.product, products));
     setBusy(true);
     try {
@@ -299,7 +306,7 @@ export function OrdersPage() {
           <PageHeader title="Orders" subtitle="Today's deliveries. Delivered orders move to the History at the end of the day, or when the day is planned again."
             actions={<><label className="btn btn--secondary" title="Columns: shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on. Save an Excel sheet as CSV first.">
               Upload a list (CSV)
-              <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName); }} />
+              <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName, meta.dayStartsAt); }} />
             </label><LinkButton to="/trucks">Check trucks</LinkButton></>} />
           {saved && <Notice tone="ok">{saved}</Notice>}
           <div className="split split--even">
@@ -309,7 +316,13 @@ export function OrdersPage() {
                 <Field label="Pick-up location">{(id) => (
                   <Select id={id} value={form.pickupChoice} onChange={(e) => set("pickupChoice", e.target.value)}><option value={DEPOT}>{meta.depotName} (your depot)</option><option value="other">Another address</option></Select>
                 )}</Field>
-                {form.pickupChoice === "other" && <Field label="Pick-up address">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="KR Market, Bengaluru" value={form.pickupAddress} onChange={(e) => set("pickupAddress", e.target.value)} />}</Field>}
+                {form.pickupChoice === "other" && <>
+                  <Field label="Pick-up address">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="KR Market, Bengaluru" value={form.pickupAddress} onChange={(e) => set("pickupAddress", e.target.value)} />}</Field>
+                  <div className="grid-2">
+                    <Field label="Can be collected from" hint="Optional: the supplier's hours.">{(id) => <TextInput id={id} type="time" value={form.collectFrom} onChange={(e) => set("collectFrom", e.target.value)} />}</Field>
+                    <Field label="Collected by">{(id) => <TextInput id={id} type="time" value={form.collectUntil} onChange={(e) => set("collectUntil", e.target.value)} />}</Field>
+                  </div>
+                </>}
                 <Field label="Deliver to" hint="The shop, hospital or customer.">{(id) => <TextInput id={id} maxLength={LIMITS.name} placeholder="Fresh Mart" value={form.shop} onChange={(e) => set("shop", e.target.value)} />}</Field>
                 <Field label="Drop location" hint="An address or area.">{(id) => <TextInput id={id} maxLength={LIMITS.address} placeholder="Koramangala" value={form.drop} onChange={(e) => set("drop", e.target.value)} />}</Field>
 

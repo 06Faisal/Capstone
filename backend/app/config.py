@@ -16,11 +16,19 @@ def _float(name: str, default: float) -> float:
 IS_PRODUCTION = bool(os.getenv("VERCEL")) or os.getenv("ENV", "").lower() == "production"
 APP_PASSWORD = os.getenv("APP_PASSWORD", "")
 SESSION_HOURS = _float("SESSION_HOURS", 24 * 7)
+# Signs the sign-in cookie. Set a long random value in the server settings (e.g. `python -c "import secrets; print(secrets.token_hex(32))"`).
+# Without it, a key is derived from APP_PASSWORD with a deliberately slow function, so a stolen cookie cannot be used to
+# test password guesses quickly. Changing either signs everyone out.
+SESSION_SECRET = os.getenv("SESSION_SECRET", "")
+# Error reports to Sentry (free tier), when set: the address Sentry gives for a project. Nothing personal is sent.
+SENTRY_DSN = os.getenv("SENTRY_DSN", "")
+MIN_PASSWORD_LENGTH = 12
 
 # Requests allowed per address. (name: (how many, in how many seconds))
 RATE_LIMITS = {
-    "login": (5, 15 * 60),  # password attempts from one address
-    "login-all": (40, 15 * 60),  # password attempts from everyone together, against guessing from many addresses
+    # Password attempts from one address. There is deliberately no limit for everyone together: anyone could use it up
+    # with wrong guesses and lock the owner out. A long password (12+ characters) is what stops guessing from many addresses.
+    "login": (5, 15 * 60),
     "read": (240, 60),
     "write": (60, 60),
     "plan": (6, 60),  # planning the day again is the expensive request
@@ -32,15 +40,25 @@ MAX_QUANTITY = _float("MAX_QUANTITY", 100_000)
 MIN_TEMP_C, MAX_TEMP_C = -90.0, 40.0
 MIN_HALF_LIFE_HOURS, MAX_HALF_LIFE_HOURS = 1.0, 5 * 365 * 24.0
 MAX_ITEMS_PER_ORDER = 20
+# Orders sent together by an uploaded list. Small enough that looking up new addresses (one a second on the free map
+# service) stays within one request's time on the server.
+BULK_ORDERS = 10
 MAX_ORDERS = int(_float("MAX_ORDERS", 300))
 MAX_TRUCKS = int(_float("MAX_TRUCKS", 60))
 MAX_PRODUCTS = int(_float("MAX_PRODUCTS", 500))
 MAX_DOOR_SECONDS = 24 * 3600
+# Finished days, with receivers' names and signatures, are kept this long and then deleted (personal data is not kept
+# longer than needed). Set to 0 to keep them forever.
+HISTORY_KEEP_DAYS = int(_float("HISTORY_KEEP_DAYS", 365))
 
 # ---- Depot and the working day
 DEPOT_NAME = os.getenv("DEPOT_NAME", "Peenya depot")
 DEPOT_PLACE = os.getenv("DEPOT_PLACE", "Peenya")  # looked up in data/localities.json or on the map
 CITY = os.getenv("CITY", "Bengaluru")
+# The operating day runs from DAY_STARTS_AT to the same time the next morning, so a night shift (deliveries at 23:00 and
+# 01:30) is one day: times after midnight count on from 24:00 (01:30 is 25:30). Nothing may be planned across this hour.
+DAY_STARTS_AT = os.getenv("DAY_STARTS_AT", "04:00")
+DAY_START_MINUTE = int(DAY_STARTS_AT[:2]) * 60 + int(DAY_STARTS_AT[3:5])
 DISPATCH_TIME = os.getenv("DISPATCH_TIME", "06:00")
 SERVICE_MINUTES = _float("SERVICE_MINUTES", 15)
 TRANSFER_MINUTES = _float("TRANSFER_MINUTES", 30)  # moving cargo to a spare truck
@@ -82,6 +100,10 @@ RISK_LIMIT = _float("RISK_LIMIT", 0.02)
 # Set to 0 for the paper's pure cost objective.
 BALANCE_PER_MINUTE = _float("BALANCE_PER_MINUTE", 15)
 PLAN_SECONDS = _float("PLAN_SECONDS", 5)
+# A driver's day (Motor Transport Workers Act, 1961): at most 8 hours of work (driving and unloading) and at most
+# 12 hours from leaving the depot to coming back, waits included. Stops that do not fit are left out with the reason.
+MAX_WORK_HOURS = _float("MAX_WORK_HOURS", 8)
+MAX_SPREAD_HOURS = _float("MAX_SPREAD_HOURS", 12)
 RESEQUENCE_SECONDS = _float("RESEQUENCE_SECONDS", 1)
 EXPECTED_REPAIR_HOURS = _float("EXPECTED_REPAIR_HOURS", 4)
 TRAFFIC_SLOWDOWN = _float("TRAFFIC_SLOWDOWN", 2.5)  # assumed slowdown after a reported traffic jam
@@ -104,6 +126,7 @@ GEMINI_MODEL = os.getenv("GEMINI_MODEL", "gemini-2.5-flash")
 GEMINI_URL = "https://generativelanguage.googleapis.com/v1beta/models/{model}:generateContent"
 GEMINI_MONTHLY_CALLS = int(_float("GEMINI_MONTHLY_CALLS", 1000))  # each new product is asked about once, then remembered
 OUTBOUND_PER_MINUTE = int(_float("OUTBOUND_PER_MINUTE", 90))  # most requests this server sends to those services
+OSRM_MAX_POINTS = int(_float("OSRM_MAX_POINTS", 100))  # most places the route service takes in one request (the public server's limit)
 FALLBACK_SPEED_KMH = _float("FALLBACK_SPEED_KMH", 35)
 FALLBACK_ROAD_FACTOR = _float("FALLBACK_ROAD_FACTOR", 1.35)
 

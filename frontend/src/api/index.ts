@@ -6,13 +6,16 @@ const BASE = "/api";
 /** Screens listen for this to show the sign-in screen when the session has ended. */
 export const SIGNED_OUT = "coldchain:signed-out";
 
+/** The server could not be reached at all (no signal, or it is down), as opposed to an answer saying no. */
+export class OfflineError extends Error {}
+
 /** Calls the backend and turns its error message into one the screens can show. */
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
   try {
     res = await fetch(BASE + path, { headers: init?.body ? { "Content-Type": "application/json" } : undefined, credentials: "same-origin", ...init });
   } catch {
-    throw new Error("The server cannot be reached. Check your internet connection and try again.");
+    throw new OfflineError("The server cannot be reached. Check your internet connection and try again.");
   }
   if (!res.ok) {
     const body = await res.json().catch(() => null);
@@ -36,10 +39,12 @@ export const api: Api = {
   check: (items) => call("/check", post(items)),
   getOrders: () => call("/orders"),
   addOrder: (order) => call("/orders", post(order)),
+  addOrders: (orders) => call("/orders/bulk", post(orders)),
   updateOrder: (orderId, order) => call(`/orders/${id(orderId)}`, { method: "PUT", body: JSON.stringify(order) }),
   removeOrder: (orderId) => call(`/orders/${id(orderId)}`, { method: "DELETE" }),
   getTrucks: () => call("/trucks"),
   addTruck: (truck) => call("/trucks", post(truck)),
+  updateTruck: (truckId, truck) => call(`/trucks/${id(truckId)}`, { method: "PUT", body: JSON.stringify(truck) }),
   removeTruck: (truckId) => call(`/trucks/${id(truckId)}`, { method: "DELETE" }),
   setTruckAvailable: (truckId, available) => call(`/trucks/${id(truckId)}/available`, post({ available })),
   getPlan: () => call("/plan"),
@@ -54,10 +59,6 @@ export const api: Api = {
   getHistorySignature: (historyId, truckId, orderId) => call(`/history/${id(historyId)}/signatures/${id(truckId)}/${id(orderId)}`),
   getDriverRoute: (truckId) => call(`/driver/${id(truckId)}/route`),
   getDoorEvents: (truckId) => call(`/driver/${id(truckId)}/doors`),
-  recordLoading: (truckId, doorSeconds, stopsLoaded) => call(`/driver/${id(truckId)}/loading`, post({ doorSeconds, stopsLoaded })),
-  recordDelivery: (record) => call(`/driver/${id(record.truckId)}/deliveries`, post(record)),
-  reportProblem: (truckId, kind, note) => call(`/driver/${id(truckId)}/problems`, post({ kind, note })),
   sendPosition: (truckId, lat, lng, accuracyM) => call(`/driver/${id(truckId)}/position`, post({ lat, lng, accuracyM })),
-  recordTemperature: (truckId, tempC) => call(`/driver/${id(truckId)}/temperature`, post({ tempC })),
 };
 export type * from "./types";

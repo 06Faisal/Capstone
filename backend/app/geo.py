@@ -132,18 +132,40 @@ def _road_table(points: Sequence[LatLng], store: Store) -> tuple[Matrix, Matrix]
     hit = store.cache_get(key)
     if hit:
         return hit[0], hit[1]
-    coords = ";".join(f"{lon},{lat}" for lat, lon in points)
-    data = _get(f"{config.OSRM_URL}/table/v1/driving/{coords}", {"annotations": "duration,distance"}, timeout=30)
-    try:
-        if isinstance(data, dict) and data.get("code") == "Ok":
-            minutes = [[float(v or 0) / 60.0 for v in row] for row in data["durations"]]
-            km = [[float(v or 0) / 1000.0 for v in row] for row in data["distances"]]
-            n = len(points)
-            if len(minutes) == len(km) == n and all(len(r) == n for r in minutes + km):
-                store.cache_put(key, [minutes, km])
-                return minutes, km
-    except (TypeError, KeyError, ValueError):
-        pass  # an answer in an unexpected shape is treated like no answer
+    n = len(points)
+    minutes = [[0.0] * n for _ in range(n)]
+    km = [[0.0] * n for _ in range(n)]
+    # The route service answers for at most OSRM_MAX_POINTS places at once, so a big day is asked for in blocks:
+    # from one group of places to another, each request holding both groups.
+    if n == 0:
+        return [], []
+    size = max(1, config.OSRM_MAX_POINTS // 2) if n > config.OSRM_MAX_POINTS else n
+    groups = [list(range(i, min(n, i + size))) for i in range(0, n, size)]
+    complete = True
+    for src in groups:
+        for dst in groups:
+            idx = src if src is dst else src + dst
+            coords = ";".join(f"{points[i][1]},{points[i][0]}" for i in idx)
+            params = {"annotations": "duration,distance"}
+            if src is not dst:
+                params |= {"sources": ";".join(map(str, range(len(src)))), "destinations": ";".join(map(str, range(len(src), len(idx))))}
+            data = _get(f"{config.OSRM_URL}/table/v1/driving/{coords}", params, timeout=30)
+            try:
+                if not (isinstance(data, dict) and data.get("code") == "Ok"):
+                    raise ValueError
+                cols = src if src is dst else dst
+                for r, i in enumerate(src):
+                    for c, j in enumerate(cols):
+                        minutes[i][j] = float(data["durations"][r][c] or 0) / 60.0
+                        km[i][j] = float(data["distances"][r][c] or 0) / 1000.0
+            except (TypeError, KeyError, IndexError, ValueError):  # no answer, or not in the shape we expect
+                complete = False
+                break
+        if not complete:
+            break
+    if complete:
+        store.cache_put(key, [minutes, km])
+        return minutes, km
     km = [[haversine_km(a, b) * config.FALLBACK_ROAD_FACTOR for b in points] for a in points]
     minutes = [[d / config.FALLBACK_SPEED_KMH * 60.0 for d in row] for row in km]
     return minutes, km
@@ -151,14 +173,19 @@ def _road_table(points: Sequence[LatLng], store: Store) -> tuple[Matrix, Matrix]
 
 @lru_cache
 def _factors() -> dict[int, float]:
-    raw = json.loads((config.DATA_DIR / "traffic_factors.json").read_text(encoding="utf-8"))["hours"]
-    return {int(h): f for h, f in raw.items()}
+    """The slowdowns for the depot's city (CITY), or the default ones for a city not measured yet."""
+    raw = json.loads((config.DATA_DIR / "traffic_factors.json").read_text(encoding="utf-8"))
+    hours = raw["cities"].get(config.CITY, raw["default"])["hours"]
+    return {int(h): f for h, f in hours.items()}
 
 
 def traffic_factor(minute_of_day: float) -> float:
-    """How much slower than free-flow traffic is at this time (from the paper's Google traffic-aware matrices)."""
-    h = minute_of_day / 60.0
+    """How much slower than free-flow traffic is at this time (from the paper's Google traffic-aware matrices).
+    Night (22:00 to 05:00) has its own, much lighter value."""
+    h = (minute_of_day / 60.0) % 24
     f = _factors()
+    if (h >= 22 or h < 5) and 0 in f:
+        return f[0]
     return f[6] if h < 8.5 else f[11] if h < 14.5 else f[18]
 
 

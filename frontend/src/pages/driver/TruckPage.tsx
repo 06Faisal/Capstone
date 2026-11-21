@@ -7,7 +7,9 @@ import { setMyTruck, useMyTruck } from "@/lib/myTruck";
 import { signOut } from "@/lib/session";
 import { isWarm, onBoard, temperature } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
-import { cargoChip, routeOf } from "./shared";
+import { useOutbox } from "@/lib/outbox";
+import { readTemperature } from "@/lib/driverActions";
+import { cargoChip, withPending, routeOf } from "./shared";
 
 /** The driver reads the temperature off the truck's display and enters it here. */
 function TemperatureEntry({ truck, setTemp, onSaved }: { truck: string; setTemp: number; onSaved: () => void }) {
@@ -21,8 +23,10 @@ function TemperatureEntry({ truck, setTemp, onSaved }: { truck: string; setTemp:
     if (Math.abs(tempC - setTemp) >= 10 && !window.confirm(`You entered ${tempC} °C, but this truck is set to ${setTemp} °C. Is ${tempC} °C right?`)) return;
     setBusy(true); setMessage(undefined);
     try {
-      const result = await api.recordTemperature(truck, tempC);
+      const outcome = await readTemperature(truck, tempC);
       setValue("");
+      if (!outcome.sent) { setMessage({ tone: "warn", text: "No signal. The reading is saved on this phone and will be sent by itself. If the truck is too warm, call the office." }); setBusy(false); return; }
+      const result = outcome.data;
       setMessage(result.tooWarm
         ? { tone: "warn", text: result.problem ? "Too warm. The office has been told and will call you. Keep the doors shut." : "Still too warm. The office already knows." }
         : { tone: "ok", text: "Saved. Temperature is normal." });
@@ -59,7 +63,9 @@ function TruckChooser({ truck }: { truck: string }) {
 
 export function TruckPage() {
   const truck = useMyTruck();
-  const state = useAsync(async () => { const route = await routeOf(truck); return { route, doors: await api.getDoorEvents(truck) }; }, [truck]);
+  const loaded = useAsync(async () => { const route = await routeOf(truck); return { route, doors: await api.getDoorEvents(truck).catch(() => []) }; }, [truck]);
+  const { jobs } = useOutbox();
+  const state = { ...loaded, data: loaded.data && { ...loaded.data, route: withPending(loaded.data.route, jobs) } };
   const route = state.data?.route;
   return (
     <DriverScreen title={truck ? `Truck ${truck}` : "Your truck"} subtitle={route ? `${route.truckType} truck, ${onBoard(route)} on board` : undefined} cargo={route && cargoChip(route)}

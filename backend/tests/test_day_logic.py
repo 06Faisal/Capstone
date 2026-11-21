@@ -1,5 +1,8 @@
 """What must stay true once real trucks are out: re-planning, deliveries, problems and saving from several servers at once."""
+import os
 import time
+
+import pytest
 
 from fastapi.testclient import TestClient
 
@@ -17,7 +20,7 @@ def _svc(client) -> Service:
 
 
 def _record(stop: dict, truck: str, take=None) -> dict:
-    return {"truckId": truck, "orderId": stop["orderId"], "doorSeconds": 120, "receivedBy": "R", "signature": SIGNATURE,
+    return {"truckId": truck, "stopId": stop["stopId"], "doorSeconds": 120, "receivedBy": "R", "signature": SIGNATURE,
             "delivered": [{"name": i["name"], "delivered": i["quantity"] if take is None else take, "expected": i["quantity"], "unit": i["unit"]} for i in stop["items"]]}
 
 
@@ -44,6 +47,10 @@ def test_planning_again_never_delivers_a_part_twice(client):
     plan = client.get("/plan").json()
     parts = [(r["truckId"], s) for r in plan["routes"] for s in r["stops"] if s["shop"] == "Sai Stores"]
     assert len(parts) == 2
+    if not any(s["status"] == "done" for _, s in parts):  # deliver one part (the trucks are loaded in the sample morning)
+        truck, stop = parts[0]
+        assert client.post(f"/driver/{truck}/deliveries", json=_record(stop, truck)).status_code == 204
+        parts = [(r["truckId"], s) for r in client.get("/plan").json()["routes"] for s in r["stops"] if s["shop"] == "Sai Stores"]
     delivered = [it["name"] for _, s in parts if s["status"] == "done" for it in s["items"]]
     open_part = [it["name"] for _, s in parts if s["status"] != "done" for it in s["items"]]
     assert delivered and open_part
@@ -79,7 +86,7 @@ def test_a_delivery_is_recorded_for_the_order_even_if_the_stops_were_reordered(c
     later = [s for s in route["stops"] if s["status"] == "later"]
     assert later
     # The office moves the last stop in front while the driver is unloading at `nxt`.
-    _svc(client).move_stop(StopMove(from_truck="C-04", order_id=later[-1]["orderId"], to_truck="C-04", to_position=nxt["number"]))
+    _svc(client).move_stop(StopMove(from_truck="C-04", stop_id=later[-1]["stopId"], to_truck="C-04", to_position=nxt["number"]))
     assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04")).status_code == 204
     after = {s["orderId"]: s for s in client.get("/driver/C-04/route").json()["stops"]}
     assert after[nxt["orderId"]]["status"] == "done" and after[later[-1]["orderId"]]["status"] != "done"
@@ -92,7 +99,7 @@ def test_a_delivery_is_checked_against_what_the_truck_carries(client):
     assert client.post("/driver/C-04/deliveries", json=too_much).status_code == 409
     wrong = {**_record(nxt, "C-04"), "delivered": [{"name": "Gold bars", "delivered": 1, "expected": 1, "unit": "boxes"}]}
     assert client.post("/driver/C-04/deliveries", json=wrong).status_code == 409
-    gone = {**_record(nxt, "C-04"), "orderId": "nope"}
+    gone = {**_record(nxt, "C-04"), "stopId": "nope"}
     assert client.post("/driver/C-04/deliveries", json=gone).status_code == 404
 
 
@@ -211,6 +218,7 @@ def test_monthly_allowances_survive_quiet_days(tmp_path):
     assert store.spent("google-elements:2026-11") == 4000 and not store.spend("google-elements:2026-11", 600, 4500)
 
 
+@pytest.mark.skipif(bool(os.getenv("TEST_DATABASE_URL")), reason="checks the SQLite case")
 def test_production_needs_a_real_database(tmp_path, monkeypatch):
     monkeypatch.setattr(config, "IS_PRODUCTION", True)
     monkeypatch.setattr(config, "APP_PASSWORD", "x")
@@ -276,3 +284,277 @@ def test_medicines_get_no_margin(empty):
     _order(empty, "Clinic", "Hebbal", [_item(empty, "Insulin", 50)])  # 2 to 8 °C
     assert empty.get("/driver/C-01/route").json()["maxTemp"] == 8
     assert empty.post("/driver/C-01/temperature", json={"tempC": 8.4}).json()["tooWarm"]
+
+
+def test_big_days_ask_the_route_service_in_blocks(tmp_path, monkeypatch):
+    """250 places are asked for in blocks of at most 100, and the answers fill one full table."""
+    asked = []
+
+    def fake(url, params=None, timeout=8.0):
+        coords = url.rsplit("/", 1)[1].split(";")
+        assert len(coords) <= 100
+        src = [int(x) for x in params["sources"].split(";")] if "sources" in params else list(range(len(coords)))
+        dst = [int(x) for x in params["destinations"].split(";")] if "destinations" in params else list(range(len(coords)))
+        asked.append(len(coords))
+        lat = lambda k: float(coords[k].split(",")[1])  # noqa: E731
+        return {"code": "Ok", "durations": [[abs(lat(a) - lat(b)) * 6000 for b in dst] for a in src],
+                "distances": [[abs(lat(a) - lat(b)) * 100000 for b in dst] for a in src]}
+    monkeypatch.setattr(geo, "_get", fake)
+    points = [(12.0 + i / 1000, 77.5) for i in range(250)]
+    minutes, km = geo._road_table(points, Store(str(tmp_path / "g.db"), url=""))
+    assert len(asked) == 25 and max(asked) <= 100
+    assert abs(km[3][240] - 23.7) < 1e-6 and abs(minutes[240][3] - 23.7) < 1e-6 and km[7][7] == 0
+
+
+def test_no_driver_works_longer_than_the_law_allows(client):
+    store = _svc(client).store
+    ambient = _svc(client).ambient(_svc(client).stored_plan())
+    for r in _svc(client).stored_plan().routes:
+        if r.via is None and r.hold_position is None:
+            sched = planner.schedule(r, store, ambient)
+            work = sum(1 for _ in r.stops) * config.SERVICE_MINUTES
+            assert sched.waypoints[-1].arrive - r.start_minute <= config.MAX_SPREAD_HOURS * 60 + 60  # morning plan, before any problem
+            assert work <= config.MAX_WORK_HOURS * 60
+
+
+def test_stops_beyond_a_working_day_are_left_out_with_the_reason(empty, monkeypatch):
+    monkeypatch.setattr(config, "MAX_WORK_HOURS", 0.5)
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 300, "driver": "D"})
+    for shop, place in (("A", "Hebbal"), ("B", "Whitefield"), ("C", "Kengeri"), ("D", "Electronic City")):
+        _order(empty, shop, place, [_item(empty, "Curd (dahi)", 5)], start="06:00", end="20:00")
+    plan = empty.get("/plan").json()
+    assert any("working day" in u for u in plan["unplanned"])
+    assert any("works more than 0.5 hours" in c for c in plan["checks"])
+
+
+# ---------------- Driver app without signal
+def test_a_change_sent_twice_is_made_once(client):
+    route = client.get("/driver/C-04/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    headers = {"Idempotency-Key": "a1b2c3d4-0000-4000-8000-000000000001"}
+    first = client.post("/driver/C-04/problems", json={"kind": "other", "note": "Mirror"}, headers=headers)
+    again = client.post("/driver/C-04/problems", json={"kind": "other", "note": "Mirror"}, headers=headers)
+    assert first.status_code == again.status_code == 201 and first.json()["id"] == again.json()["id"]
+    assert sum(p["summary"].endswith("Mirror") for p in client.get("/problems").json()) == 1
+    d = {"Idempotency-Key": "a1b2c3d4-0000-4000-8000-000000000002"}
+    assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04"), headers=d).status_code == 204
+    assert client.post("/driver/C-04/deliveries", json=_record(nxt, "C-04"), headers=d).status_code == 204  # not "already delivered"
+
+
+def test_old_repeat_keys_are_cleared_without_failing_the_request(client, monkeypatch):
+    """The clean-up runs on about 1 request in 100; forced here so it is checked on every database, every run."""
+    from app import store
+    old = "once:2000-01-01:a1b2c3d4-0000-4000-8000-00000000dead"
+    client.app.state.service.store.cache_put(old, "pending")
+    monkeypatch.setattr(store.random, "random", lambda: 0.0)
+    r = client.post("/driver/C-04/problems", json={"kind": "other", "note": "Mirror"}, headers={"Idempotency-Key": "a1b2c3d4-0000-4000-8000-000000000003"})
+    assert r.status_code == 201
+    assert client.app.state.service.store.cache_get(old) is None
+
+
+def test_records_sent_late_keep_the_time_they_happened(client):
+    route = client.get("/driver/C-04/route").json()
+    nxt = next(s for s in route["stops"] if s["status"] == "next")
+    assert client.post("/driver/C-04/deliveries", json={**_record(nxt, "C-04"), "at": "08:20"}).status_code == 204
+    done = next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["orderId"] == nxt["orderId"])
+    assert done["deliveredAt"] == "08:20"
+    later = next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["status"] == "next")
+    assert client.post("/driver/C-04/deliveries", json={**_record(later, "C-04"), "at": "23:00"}).status_code == 204  # in the future: server time
+    assert next(s for s in client.get("/driver/C-04/route").json()["stops"] if s["orderId"] == later["orderId"])["deliveredAt"] == "08:42"
+
+
+# ---------------- Collecting goods elsewhere, and depots
+def _pickup_order(c, shop, drop, pickup, items, start="09:00", end="13:00"):
+    day = c.get("/meta").json()["date"]
+    r = c.post("/orders", json={"shop": shop, "pickup": pickup, "drop": drop, "items": items, "deliverFrom": start, "deliverUntil": end, "packedOn": day})
+    assert r.status_code == 201, r.text
+    return r.json()
+
+
+def test_goods_from_another_address_are_collected_first_by_the_same_truck(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    order = _pickup_order(empty, "Hotel", "Koramangala", "KR Market", [_item(empty, "Curd (dahi)", 20)])
+    assert order["pickupPosition"] is not None and order["pickupFound"]
+    route = empty.get("/driver/C-01/route").json()
+    kinds = [(s["kind"], s["orderId"]) for s in route["stops"]]
+    assert kinds == [("collect", order["id"]), ("drop", order["id"])]
+    assert not route["needsLoading"]  # nothing is loaded at the depot
+    collect, drop = route["stops"]
+    r = empty.post("/driver/C-01/deliveries", json=_record(drop, "C-01"))
+    assert r.status_code == 409 and "Collect" in r.json()["detail"]
+    assert empty.post("/driver/C-01/deliveries", json=_record(collect, "C-01")).status_code == 204
+    assert empty.post("/driver/C-01/deliveries", json=_record(drop, "C-01")).status_code == 204
+    assert [d["shop"] for d in empty.get("/history/today").json()["delivered"]] == ["Hotel"]  # one delivery, not two
+    assert empty.get("/summary").json()["delivered"] == "1 of 1"
+
+
+def test_room_freed_by_drops_is_used_for_collections(empty):
+    """A 30-crate truck drops 25 crates loaded at the depot, then collects 20 elsewhere: never more than 25 on board."""
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 30, "driver": "D"})
+    _order(empty, "Depot shop", "Peenya", [_item(empty, "Shimla apples", 25)], start="06:00", end="09:00")
+    _pickup_order(empty, "Late shop", "Hebbal", "Yelahanka", [_item(empty, "Toned milk (packet)", 400)], start="09:00", end="14:00")  # 20 crates
+    plan = empty.get("/plan").json()
+    assert plan["unplanned"] == [] and len(plan["routes"]) == 1
+    order = [(s["kind"], s["shop"]) for s in plan["routes"][0]["stops"]]
+    assert order.index(("drop", "Depot shop")) < order.index(("collect", "Late shop")) < order.index(("drop", "Late shop"))
+
+
+def test_a_pick_up_address_that_cannot_be_found_is_explained(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    order = _pickup_order(empty, "Hotel", "Koramangala", "Nowhere-at-all 99999", [_item(empty, "Curd (dahi)", 5)])
+    assert not order["pickupFound"]
+    assert any("pick-up address" in u for u in empty.get("/plan").json()["unplanned"])
+
+
+def test_a_supplier_that_cannot_hand_over_moves_with_its_drop(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Depot shop", "Hebbal", [_item(empty, "Curd (dahi)", 5)], start="06:00", end="16:00")
+    _pickup_order(empty, "Hotel", "Koramangala", "KR Market", [_item(empty, "Toned milk (packet)", 40)], start="06:00", end="16:00")
+    assert empty.post("/driver/C-01/loading", json={"doorSeconds": 60, "stopsLoaded": 1}).status_code == 204
+    stops = empty.get("/driver/C-01/route").json()["stops"]
+    if stops[0]["kind"] != "collect":  # make the collection the next stop
+        _svc(empty).move_stop(StopMove(from_truck="C-01", stop_id=stops[0]["stopId"], to_truck="C-01", to_position=3))
+    p = empty.post("/driver/C-01/problems", json={"kind": "cannot-deliver", "note": "Supplier closed"}).json()
+    assert "collect the goods for Hotel" in p["summary"]
+    after = [(s["kind"], s["shop"]) for s in empty.get("/driver/C-01/route").json()["stops"]]
+    assert after[-2:] == [("collect", "Hotel"), ("drop", "Hotel")]
+    assert empty.post(f"/problems/{p['id']}/choose", json={"optionId": "return"}).status_code == 200
+    assert [s["shop"] for s in empty.get("/driver/C-01/route").json()["stops"]] == ["Depot shop"]
+
+
+def test_trucks_start_and_end_at_their_own_depot(empty):
+    assert empty.post("/trucks", json={"id": "M-01", "type": "chilled", "capacity": 100, "driver": "D", "base": "Yelahanka"}).status_code == 201
+    assert empty.post("/trucks", json={"id": "X-01", "type": "chilled", "capacity": 100, "driver": "D", "base": "Nowhere-at-all 99999"}).status_code == 409
+    _order(empty, "Shop", "Hebbal", [_item(empty, "Curd (dahi)", 5)])
+    plan = empty.get("/plan").json()
+    yelahanka = geo._known_area("yelahanka")
+    route = plan["routes"][0]
+    assert route["base"] == "Yelahanka" and tuple(route["driven"][0] if route["driven"] else route["remaining"][0]) == yelahanka
+    assert [b["name"] for b in plan["bases"]][1:] == ["Yelahanka"]
+
+
+def test_old_days_and_their_signatures_are_deleted_after_the_keeping_time(client, monkeypatch):
+    svc = _svc(client)
+    from app.models import HistoryDay, Signature
+    old = HistoryDay(id="2020-01-01-aaaaaa", date="2020-01-01", label="Old", delivered=[], not_delivered=[], problems=[], km=0, cost=0)
+    svc.store.put("history", old.id, old)
+    svc.store.put("history-signatures", f"{old.id}:C-01:d01", Signature(shop="S", received_by="R", time="08:00", image=SIGNATURE))
+    _choose_open_problems(client)
+    client.post("/plan/rebuild")  # files today, and tidies up
+    assert svc.store.get_raw("history", old.id) is None and svc.store.get_raw("history-signatures", f"{old.id}:C-01:d01") is None
+    assert client.get("/history").json()  # today's filing is kept
+
+
+def test_traffic_uses_the_depot_city_or_the_default(monkeypatch):
+    geo._factors.cache_clear()
+    monkeypatch.setattr(config, "CITY", "Chennai")
+    assert geo.traffic_factor(11 * 60) > 1
+    geo._factors.cache_clear()
+
+
+def test_depot_goods_are_loaded_only_by_trucks_based_there(empty):
+    empty.post("/trucks", json={"id": "Y-01", "type": "chilled", "capacity": 100, "driver": "D", "base": "Yelahanka"})
+    _order(empty, "Shop", "Hebbal", [_item(empty, "Curd (dahi)", 5)])  # at the main depot (Peenya)
+    route = empty.get("/driver/Y-01/route").json()
+    assert [(s["kind"], s["shop"]) for s in route["stops"]] == [("collect", "Shop"), ("drop", "Shop")]
+    assert route["stops"][0]["address"].lower().startswith("peenya")  # it goes to the main depot for them
+    # Goods at Yelahanka itself are loaded there, by the truck based there.
+    day = empty.get("/meta").json()["date"]
+    empty.post("/orders", json={"shop": "Near", "pickup": "Yelahanka", "drop": "Jakkur", "items": [_item(empty, "Butter", 5)], "deliverFrom": "09:00", "deliverUntil": "15:00", "packedOn": day})
+    kinds = {(s["kind"], s["shop"]) for s in empty.get("/driver/Y-01/route").json()["stops"]}
+    assert ("drop", "Near") in kinds and ("collect", "Near") not in kinds
+
+
+def test_collecting_waits_for_loading_at_the_depot(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "A", "Hebbal", [_item(empty, "Curd (dahi)", 5)])
+    _pickup_order(empty, "B", "Jayanagar", "KR Market", [_item(empty, "Butter", 5)])
+    collect = next(s for s in empty.get("/driver/C-01/route").json()["stops"] if s["kind"] == "collect")
+    r = empty.post("/driver/C-01/deliveries", json=_record(collect, "C-01"))
+    assert r.status_code == 409 and "Load the truck" in r.json()["detail"]
+    empty.post("/driver/C-01/loading", json={"doorSeconds": 60, "stopsLoaded": 1})
+    assert empty.post("/driver/C-01/deliveries", json=_record(collect, "C-01")).status_code == 204
+
+
+def test_a_change_being_made_is_not_made_again_meanwhile(client):
+    svc = _svc(client)
+    assert svc.store.once_reserve("k-0000-0001")
+    r = client.post("/driver/C-04/problems", json={"kind": "other"}, headers={"Idempotency-Key": "k-0000-0001"})
+    assert r.status_code == 409 and "already" in r.json()["detail"]
+    svc.store.once_release("k-0000-0001")
+    assert client.post("/driver/C-04/problems", json={"kind": "other"}, headers={"Idempotency-Key": "k-0000-0001"}).status_code == 201
+
+
+
+# ---------------- Night deliveries
+def test_night_deliveries_across_midnight_are_planned_in_one_operating_day(empty, monkeypatch):
+    monkeypatch.setattr(config, "FIXED_CLOCK", "14:00")
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    _order(empty, "Night hotel", "Indiranagar", [_item(empty, "Toned milk (packet)", 40)], start="23:00", end="02:00")
+    _order(empty, "Late cafe", "Koramangala", [_item(empty, "Curd (dahi)", 5)], start="22:00", end="23:30")
+    route = empty.get("/plan").json()["routes"][0]
+    etas = {s["shop"]: s["eta"] for s in route["stops"]}
+    assert [s["shop"] for s in route["stops"]] == ["Late cafe", "Night hotel"]
+    assert "22:00" <= etas["Late cafe"] <= "23:30" and (etas["Night hotel"] >= "23:00" or etas["Night hotel"] <= "02:00")
+    assert not any(s["late"] for s in route["stops"])
+    # It leaves in the evening, not at the morning dispatch time, so the driver's day stays within the limits.
+    sched_start = _svc(empty).stored_plan().routes[0].start_minute
+    assert sched_start >= 19 * 60
+
+
+def test_a_window_cannot_cross_the_start_of_the_next_day(empty):
+    day = empty.get("/meta").json()["date"]
+    r = empty.post("/orders", json={"shop": "S", "pickup": "Peenya depot", "drop": "Hebbal", "items": [_item(empty, "Curd (dahi)", 1)],
+                                    "deliverFrom": "03:00", "deliverUntil": "05:00", "packedOn": day})
+    assert r.status_code == 422 and "04:00" in r.text
+
+
+def test_after_midnight_still_belongs_to_the_night_shift(monkeypatch):
+    monkeypatch.setattr(config, "FIXED_CLOCK", "00:05")
+    from app.service import phone_time
+    assert live.now_minute() == 24 * 60 + 5 and phone_time("23:58") == 23 * 60 + 58  # a reading from before midnight keeps its time
+    assert geo.traffic_factor(live.now_minute()) < geo.traffic_factor(18 * 60)  # night roads are quicker
+
+
+def test_goods_are_collected_within_the_suppliers_hours(empty):
+    empty.post("/trucks", json={"id": "C-01", "type": "chilled", "capacity": 100, "driver": "D"})
+    day = empty.get("/meta").json()["date"]
+    r = empty.post("/orders", json={"shop": "Hotel", "pickup": "KR Market", "drop": "Koramangala", "items": [_item(empty, "Curd (dahi)", 5)],
+                                    "deliverFrom": "09:00", "deliverUntil": "17:00", "packedOn": day, "collectFrom": "12:00", "collectUntil": "13:00"})
+    assert r.status_code == 201
+    collect, drop = empty.get("/driver/C-01/route").json()["stops"]
+    assert collect["kind"] == "collect" and "12:00" <= collect["eta"] <= "13:00" and (collect["windowFrom"], collect["windowUntil"]) == ("12:00", "13:00")
+    assert drop["eta"] > collect["eta"]
+    bad = empty.post("/orders", json={"shop": "H2", "pickup": "KR Market", "drop": "Koramangala", "items": [_item(empty, "Curd (dahi)", 5)],
+                                      "deliverFrom": "09:00", "deliverUntil": "11:00", "packedOn": day, "collectFrom": "12:00"})
+    assert bad.status_code == 422 and "only be collected after" in bad.text
+
+
+def test_a_truck_can_be_changed_but_not_while_it_carries_goods(client):
+    t = next(t for t in client.get("/trucks").json() if t["id"] == "C-05")
+    changed = client.put("/trucks/C-05", json={"id": "C-05", "type": t["type"], "capacity": t["capacity"] + 10, "driver": "New driver", "spare": t["spare"]})
+    assert changed.status_code == 200 and changed.json()["capacity"] == t["capacity"] + 10 and changed.json()["availableToday"] == t["availableToday"]
+    out = next(t for t in client.get("/trucks").json() if t["id"] == "C-04")
+    body = {"id": "C-04", "type": out["type"], "capacity": out["capacity"], "driver": out["driver"], "spare": out["spare"]}
+    assert client.put("/trucks/C-04", json={**body, "capacity": out["capacity"] + 50}).status_code == 409
+    assert client.put("/trucks/C-04", json={**body, "driver": "Relief driver"}).status_code == 200
+    assert client.put("/trucks/C-04", json={**body, "id": "C-99"}).status_code == 409
+
+
+def test_each_filed_day_keeps_its_temperature_log(client):
+    client.post("/driver/C-04/temperature", json={"tempC": 3.0})
+    _choose_open_problems(client)
+    client.post("/plan/rebuild")
+    filed = client.get("/history").json()[0]
+    log = next(t for t in filed["temperatures"] if t["truckId"] == "C-04")
+    assert log["readings"][-1]["tempC"] == 3.0 and log["maxTemp"] >= log["setTemp"]
+
+
+def test_the_database_shape_is_versioned_and_updated_once(tmp_path):
+    from app import store as store_module
+    s = Store(str(tmp_path / "m.db"), url="")
+    versions = [r[0] for r in s._run("SELECT version FROM schema_version ORDER BY version", (), "all")]
+    assert versions == [v for v, _, _ in store_module.MIGRATIONS]
+    assert s.migrate() == versions[-1] and len(s._run("SELECT version FROM schema_version", (), "all")) == len(versions)  # running again changes nothing
+    Store(str(tmp_path / "m.db"), url="")  # a second copy of the server starting on the same database
+    assert len(s._run("SELECT version FROM schema_version", (), "all")) == len(versions)

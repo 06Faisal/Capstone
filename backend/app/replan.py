@@ -27,7 +27,7 @@ def shape(r: PlanRoute) -> str:
     Two equal shapes mean nothing was moved or reported on this truck in between."""
     r = PlanRoute.model_validate(r.model_dump())  # the same types as when read back from the database (511 and 511.0 are one time)
     keys = ("truck_id", "start_minute", "start_position", "via", "hold_position", "hold_from", "hold_until", "hold_after", "slowdown_from", "slowdown", "cooling_failed_minute")
-    body = json.dumps([[s.order_id for s in r.stops], *[getattr(r, k) for k in keys]])
+    body = json.dumps([[s.key for s in r.stops], *[getattr(r, k) for k in keys]])
     return hashlib.sha1(body.encode()).hexdigest()
 
 
@@ -56,13 +56,14 @@ def _copy(r: PlanRoute, **changes) -> PlanRoute:
 
 
 def _spare_route(sit: Situation, spare: Truck, depot, color: str, store: Store, best_order: bool, cooling: bool) -> PlanRoute:
+    depot = spare.base_position or depot  # it leaves from, and returns to, its own depot
     to_truck, _ = travel(depot, sit.position, sit.minute, store)
     takeover_done = sit.minute + to_truck + config.TRANSFER_MINUTES
     stops = [s.model_copy(deep=True) for s in sit.left]
     if best_order:
         stops = resequence(stops, takeover_done, sit.position, store, route_set_point(sit.route))
     return PlanRoute(truck_id=spare.id, truck_type=spare.type, driver=spare.driver, color=color, capacity=spare.capacity, loaded_minute=sit.route.loaded_minute,
-                     start_minute=sit.minute, start_position=depot, via=sit.position, stops=stops, end_position=depot,
+                     start_minute=sit.minute, start_position=depot, via=sit.position, stops=stops, end_position=depot, base=spare.base if spare.base_position else "",
                      cooling_failed_minute=sit.minute if cooling else None, cooling_restored_minute=takeover_done if cooling else None)
 
 
@@ -96,11 +97,14 @@ def candidates(kind: ProblemKind, sit: Situation, spares: Sequence[Truck], depot
         out.append(("reorder", "Change the stop order", f"{r.truck_id} visits the shops in a new order chosen for the traffic right now.",
                     [_copy(r, stops=sit.done + reordered, slowdown_from=sit.minute, slowdown=config.TRAFFIC_SLOWDOWN)]))
     if kind == "cannot-deliver" and sit.left:
-        stuck, rest = sit.left[0], sit.left[1:]
-        out.append(("later", "Try again at the end", f"{r.truck_id} delivers to the other shops first and comes back to {stuck.shop} last.",
-                    [_copy(r, stops=sit.done + rest + [stuck])]))
-        out.append(("return", "Bring the goods back", f"{stuck.shop}'s goods ride back to the depot and stay on the order list, to be planned again once the truck is back. "
-                    "Their value counts as not delivered today.", [_copy(r, stops=sit.done + rest)]))
+        stuck, rest = stuck_and_rest(sit)
+        where = f"the collection for {stuck[0].shop}" if stuck[0].kind == "collect" else stuck[0].shop
+        out.append(("later", "Try again at the end", f"{r.truck_id} goes to the other stops first and comes back to {where} last.",
+                    [_copy(r, stops=sit.done + rest + stuck)]))
+        back = ("Nothing is collected for it today; the order stays on the list, to be planned again." if stuck[0].kind == "collect" else
+                f"{stuck[0].shop}'s goods ride back to the depot and stay on the order list, to be planned again once the truck is back.")
+        out.append(("return", "Leave it for today" if stuck[0].kind == "collect" else "Bring the goods back", f"{back} Their value counts as not delivered today.",
+                    [_copy(r, stops=sit.done + rest)]))
     if kind in ("breakdown", "cooling") and spare:
         out.append(("spare", "Send the spare truck", f"Spare truck {spare.id} leaves the depot now, takes over the cargo (about {config.TRANSFER_MINUTES:g} minutes) and visits the shops in the planned order.",
                     [_left_behind(sit, kind == "cooling"), _spare_route(sit, spare, depot, color, store, False, kind == "cooling")]))
@@ -109,13 +113,20 @@ def candidates(kind: ProblemKind, sit: Situation, spares: Sequence[Truck], depot
     return out
 
 
+def stuck_and_rest(sit: Situation) -> tuple[list[PlanStop], list[PlanStop]]:
+    """The next stop, which could not be done, with its drop if it was a collection (they move together), and the other stops left."""
+    first = sit.left[0]
+    stuck = [s for s in sit.left if s is first or (first.kind == "collect" and s.kind == "drop" and s.order_id == first.order_id)]
+    return stuck, [s for s in sit.left if all(s is not x for x in stuck)]
+
+
 def from_here(r: PlanRoute, sit: Situation) -> PlanRoute:
     """The part of a route still to come: only the stops not delivered yet, starting where the truck is now.
     Delivered stops are history, so they are never simulated again when the options are compared."""
-    left_ids = {s.order_id for s in sit.left}
+    left_ids = {s.key for s in sit.left}
     if r.via is not None:  # a spare truck: starts at the depot and carries only what is left already
         return r
-    stops = [s for s in r.stops if s.order_id in left_ids]
+    stops = [s for s in r.stops if s.key in left_ids]
     gone = len(r.stops) - len(stops)
     return r.model_copy(update={"stops": stops, "start_position": sit.position, "start_minute": sit.minute,
                                 "hold_after": max(0, r.hold_after - gone), "hold_from": sit.minute if r.hold_position is not None else r.hold_from})
@@ -126,21 +137,21 @@ def evaluate(plan: StoredPlan, sit: Situation, options, store: Store, ambient) -
     its remaining stops are simulated, from where it is now."""
     others = sum(expected_cost(r, store, ambient) for r in plan.routes if r.truck_id != sit.route.truck_id)
     base_km = schedule(from_here(sit.route, sit), store, ambient).km
-    left_ids = {s.order_id for s in sit.left}
+    left_ids = {s.key for s in sit.left}
     results = []
     for oid, name, desc, routes in options:
         scheds = [schedule(from_here(r, sit), store, ambient) for r in routes]
         cost = others + sum(s.cost for s in scheds)
         effects, late_min, on_time = [], 0.0, 0
-        planned = {s.order_id for r in routes for s in r.stops}
+        planned = {s.key for r in routes for s in r.stops}
         for s in sit.left:  # goods an option does not deliver today (brought back): their value is lost for today
-            if s.order_id not in planned:
+            if s.kind == "drop" and s.key not in planned:
                 cost += sum(item_value(it) for it in s.items)
                 effects.append(Effect(place=f"{s.shop}, {s.area}", product=", ".join(it.product for it in s.items), closes=hhmm(s.window_until), eta="Not today",
                                       late=True, freshness="Watch"))
         for r, sc in zip(routes, scheds):
             for s, eta, qs in zip(from_here(r, sit).stops, sc.etas, sc.qualities):
-                if s.order_id not in left_ids or eta is None:
+                if s.key not in left_ids or eta is None or s.kind == "collect":
                     continue
                 late = is_late(eta, s.window_until)
                 late_min += max(0.0, round(eta) - s.window_until)

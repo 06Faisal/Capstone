@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { clock, itemsLine, quantityLabel, rupees, halfLifeText, spokenTime, temperature } from "./format";
+import { clock, itemsLine, quantityLabel, rupees, halfLifeText, spokenTime, temperature , dayMinutes } from "./format";
 
 describe("format helpers", () => {
   it("shows a door clock as mm:ss", () => { expect(clock(0)).toBe("00:00"); expect(clock(372)).toBe("06:12"); });
@@ -13,4 +13,12 @@ describe("format helpers", () => {
   });
   it("never adds different units together", () => expect(quantityLabel([{ name: "A", quantity: 5, unit: "kg", whereInTruck: "" }, { name: "B", quantity: 9, unit: "vials", whereInTruck: "" }])).toBe("2 items"));
   it("states the half-life in hours or days", () => { expect(halfLifeText(36)).toBe("36 hours"); expect(halfLifeText(120)).toBe("5 days"); });
+});
+
+describe("dayMinutes", () => {
+  it("puts a night shift's after-midnight times after its evening ones", () => {
+    expect(dayMinutes("23:00")).toBeLessThan(dayMinutes("01:30"));
+    expect(dayMinutes("05:00")).toBeLessThan(dayMinutes("23:00"));
+    expect(dayMinutes("02:00", "03:00")).toBe(26 * 60);
+  });
 });

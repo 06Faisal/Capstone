@@ -19,12 +19,17 @@ from . import config
 M = TypeVar("M", bound=BaseModel)
 log = logging.getLogger("coldchain.store")
 
-SCHEMA = [
-    "CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))",
-    "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)",
-    "CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start BIGINT, hits INTEGER)",
+# The database's shape, as numbered steps. Each runs once per database, in order, and is recorded in schema_version.
+# Add a new step at the end for any change; never edit or remove a step that has run. Steps must be safe to run twice
+# (IF NOT EXISTS, ON CONFLICT ...), because two copies of the server may start at the same moment.
+MIGRATIONS: list[tuple[int, str, list[str]]] = [
+    (1, "records, cache and request limits", [
+        "CREATE TABLE IF NOT EXISTS records (collection TEXT, id TEXT, body TEXT, seq INTEGER, PRIMARY KEY (collection, id))",
+        "CREATE TABLE IF NOT EXISTS cache (key TEXT PRIMARY KEY, body TEXT)",
+        "CREATE TABLE IF NOT EXISTS rate_limits (key TEXT PRIMARY KEY, window_start BIGINT, hits INTEGER)",
+    ]),
     # Monthly allowances for paid services. Kept apart from rate_limits, whose old rows are cleared, so a quiet day never resets them.
-    "CREATE TABLE IF NOT EXISTS budgets (key TEXT PRIMARY KEY, used INTEGER)",
+    (2, "monthly allowances", ["CREATE TABLE IF NOT EXISTS budgets (key TEXT PRIMARY KEY, used INTEGER)"]),
 ]
 
 
@@ -35,14 +40,37 @@ class Store:
         self.lock = threading.RLock()  # one connection is shared by the server threads
         self.conn: Any = None
         self._connect()
-        for sql in SCHEMA:
-            self._run(sql)
+        self.migrate()
+
+    def migrate(self) -> int:
+        """Brings the database up to the latest shape. Returns its version."""
+        self._run("CREATE TABLE IF NOT EXISTS schema_version (version INTEGER PRIMARY KEY, name TEXT, applied_at BIGINT)")
+        done = {row[0] for row in self._run("SELECT version FROM schema_version", (), "all")}
+        for version, name, steps in MIGRATIONS:
+            if version in done:
+                continue
+            for sql in steps:
+                self._run(sql)
+            self._run("INSERT INTO schema_version (version, name, applied_at) VALUES (?, ?, ?) ON CONFLICT (version) DO NOTHING", (version, name, int(time.time())))
+            log.info("Database updated to version %s (%s)", version, name)
+        return max(v for v, _, _ in MIGRATIONS)
 
     @property
     def kind(self) -> str:
         return "postgres" if self.url else "sqlite"
 
+    def close(self) -> None:
+        """Gives the connection back; a hosted Postgres allows only so many at once."""
+        with self.lock:
+            if self.conn is not None:
+                try:
+                    self.conn.close()
+                except Exception:  # already broken: nothing to give back
+                    pass
+                self.conn = None
+
     def _connect(self) -> None:
+        self.close()  # a reconnect must not leave the dropped connection open
         if self.url:
             import psycopg
             self.conn = psycopg.connect(self.url, autocommit=True)
@@ -55,6 +83,8 @@ class Store:
         if self.url:
             sql = sql.replace("?", "%s")
         with self.lock:
+            if self.conn is None:  # closed (the server stopped, or a test finished with it): open it again
+                self._connect()
             for attempt in (1, 2):
                 try:
                     cur = self.conn.execute(sql, args)
@@ -114,6 +144,10 @@ class Store:
     def delete(self, collection: str, key: str) -> bool:
         return self._run("DELETE FROM records WHERE collection=? AND id=?", (collection, key)) > 0
 
+    def delete_before(self, collection: str, key: str) -> int:
+        """Deletes the records whose key sorts before `key` (keys that start with a date: everything before that day)."""
+        return self._run("DELETE FROM records WHERE collection=? AND id < ?", (collection, key))
+
     def clear(self, collections: Iterable[str]) -> None:
         for c in collections:
             self._run("DELETE FROM records WHERE collection=?", (c,))
@@ -128,6 +162,29 @@ class Store:
         with self.lock:
             if self._run("UPDATE cache SET body=? WHERE key=?", (body, key)) == 0:
                 self._run("INSERT INTO cache (key, body) VALUES (?, ?)", (key, body))
+
+    # ---- changes already made, by the key the sender gave them (kept two days)
+    def once_get(self, key: str):
+        today = time.strftime("%Y-%m-%d", time.gmtime())
+        yesterday = time.strftime("%Y-%m-%d", time.gmtime(time.time() - 86400))
+        return self.cache_get(f"once:{today}:{key}") or self.cache_get(f"once:{yesterday}:{key}")
+
+    def once_reserve(self, key: str) -> bool:
+        """Claims a change's key before making the change. False when another request already claimed it (made, or being made)."""
+        stamp = f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}"
+        if self.once_get(key) is not None:
+            return False
+        return self._run("INSERT INTO cache (key, body) VALUES (?, ?) ON CONFLICT (key) DO NOTHING", (stamp, json.dumps("pending"))) > 0
+
+    def once_release(self, key: str) -> None:
+        """The change failed: its key may be used again."""
+        self._run("DELETE FROM cache WHERE key = ?", (f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}",))
+
+    def once_put(self, key: str, value) -> None:
+        self.cache_put(f"once:{time.strftime('%Y-%m-%d', time.gmtime())}:{key}", value)
+        if random.random() < 0.01:
+            # the pattern is a parameter: a literal % in the statement is read as a placeholder by the Postgres driver
+            self._run("DELETE FROM cache WHERE key LIKE ? AND key < ?", ("once:%", f"once:{time.strftime('%Y-%m-%d', time.gmtime(time.time() - 2 * 86400))}"))
 
     # ---- request limits, shared by every copy of the server because they live in the database
     def allow(self, key: str, limit: int, window_seconds: int) -> tuple[bool, int]:

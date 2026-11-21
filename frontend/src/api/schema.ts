@@ -165,6 +165,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/orders/bulk": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Add Orders
+         * @description Several orders at once, from an uploaded list (sent in groups of BULK_ORDERS).
+         */
+        post: operations["add_orders_orders_bulk_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/orders/{order_id}": {
         parameters: {
             query?: never;
@@ -212,7 +232,11 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        put?: never;
+        /**
+         * Update Truck
+         * @description Changes a truck's type, size, driver, depot or spare role. Its name stays.
+         */
+        put: operations["update_truck_trucks__truck_id__put"];
         post?: never;
         /** Remove Truck */
         delete: operations["remove_truck_trucks__truck_id__delete"];
@@ -557,6 +581,13 @@ export interface components {
             /** Available */
             available: boolean;
         };
+        /** BulkResult */
+        BulkResult: {
+            /** Added */
+            added: number;
+            /** Problems */
+            problems: string[];
+        };
         /**
          * CheckItem
          * @description A line of the order form while it is being typed, so the two temperatures may still be the wrong way round.
@@ -651,8 +682,10 @@ export interface components {
         DeliveryRecord: {
             /** Truckid */
             truckId: string;
-            /** Orderid */
-            orderId: string;
+            /** At */
+            at?: string | null;
+            /** Stopid */
+            stopId: string;
             /** Doorseconds */
             doorSeconds: number;
             /** Delivered */
@@ -666,6 +699,16 @@ export interface components {
             damaged?: boolean;
             /** Signature */
             signature: string;
+        };
+        /** Depot */
+        Depot: {
+            /** Name */
+            name: string;
+            /** Position */
+            position: [
+                number,
+                number
+            ];
         };
         /** DoorEvent */
         DoorEvent: {
@@ -761,6 +804,11 @@ export interface components {
             km: number;
             /** Cost */
             cost: number;
+            /**
+             * Temperatures
+             * @default []
+             */
+            temperatures: components["schemas"]["TruckLog"][];
         };
         /** HistoryDelivery */
         HistoryDelivery: {
@@ -811,6 +859,8 @@ export interface components {
             doorSeconds: number;
             /** Stopsloaded */
             stopsLoaded: number;
+            /** At */
+            at?: string | null;
         };
         /** Login */
         Login: {
@@ -831,6 +881,8 @@ export interface components {
             date: string;
             /** Dispatchtime */
             dispatchTime: string;
+            /** Daystartsat */
+            dayStartsAt: string;
         };
         /**
          * MissedDelivery
@@ -876,6 +928,10 @@ export interface components {
              * @default false
              */
             deliverAnyway?: boolean;
+            /** Collectfrom */
+            collectFrom?: string | null;
+            /** Collectuntil */
+            collectUntil?: string | null;
         };
         /** NewTruck */
         NewTruck: {
@@ -895,6 +951,8 @@ export interface components {
              * @default false
              */
             spare?: boolean;
+            /** Base */
+            base?: string | null;
         };
         /** Option */
         Option: {
@@ -927,6 +985,10 @@ export interface components {
              * @default false
              */
             deliverAnyway: boolean;
+            /** Collectfrom */
+            collectFrom: string | null;
+            /** Collectuntil */
+            collectUntil: string | null;
             /** Id */
             id: string;
             /** Position */
@@ -934,6 +996,16 @@ export interface components {
                 number,
                 number
             ] | null;
+            /** Pickupposition */
+            pickupPosition: [
+                number,
+                number
+            ] | null;
+            /**
+             * Pickupfound
+             * @default true
+             */
+            pickupFound: boolean;
         };
         /** OrderItem */
         "OrderItem-Input": {
@@ -1020,6 +1092,10 @@ export interface components {
              * @default false
              */
             deliverAnyway: boolean;
+            /** Collectfrom */
+            collectFrom: string | null;
+            /** Collectuntil */
+            collectUntil: string | null;
             /** Id */
             id: string;
             /** Position */
@@ -1027,6 +1103,16 @@ export interface components {
                 number,
                 number
             ] | null;
+            /** Pickupposition */
+            pickupPosition: [
+                number,
+                number
+            ] | null;
+            /**
+             * Pickupfound
+             * @default true
+             */
+            pickupFound: boolean;
             /** Deliveredat */
             deliveredAt: string | null;
             /**
@@ -1047,6 +1133,8 @@ export interface components {
                 number,
                 number
             ];
+            /** Bases */
+            bases: components["schemas"]["Depot"][];
             /** Estimatedcost */
             estimatedCost: number;
             /** Totalkm */
@@ -1122,6 +1210,8 @@ export interface components {
              * @default
              */
             note?: string;
+            /** At */
+            at?: string | null;
         };
         /** Product */
         "Product-Input": {
@@ -1306,6 +1396,8 @@ export interface components {
              * @default true
              */
             needsLoading: boolean;
+            /** Base */
+            base: string;
             /** Position */
             position: [
                 number,
@@ -1355,6 +1447,13 @@ export interface components {
         Stop: {
             /** Number */
             number: number;
+            /** Stopid */
+            stopId: string;
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "drop" | "collect";
             /** Orderid */
             orderId: string;
             /** Shop */
@@ -1425,8 +1524,8 @@ export interface components {
         StopMove: {
             /** Fromtruck */
             fromTruck: string;
-            /** Orderid */
-            orderId: string;
+            /** Stopid */
+            stopId: string;
             /** Totruck */
             toTruck: string;
             /** Toposition */
@@ -1445,6 +1544,8 @@ export interface components {
         TemperatureRecord: {
             /** Tempc */
             tempC: number;
+            /** At */
+            at?: string | null;
         };
         /** TemperatureResult */
         TemperatureResult: {
@@ -1564,6 +1665,8 @@ export interface components {
              * @default false
              */
             spare: boolean;
+            /** Base */
+            base: string | null;
             /** Role */
             role: string;
             /**
@@ -1571,6 +1674,11 @@ export interface components {
              * @default true
              */
             availableToday: boolean;
+            /** Baseposition */
+            basePosition: [
+                number,
+                number
+            ] | null;
         };
         /** TruckLine */
         TruckLine: {
@@ -1578,6 +1686,22 @@ export interface components {
             id: string;
             /** Text */
             text: string;
+        };
+        /**
+         * TruckLog
+         * @description A truck's temperature readings for the day, with what it was set to and the most its goods accepted (for audits).
+         */
+        TruckLog: {
+            /** Truckid */
+            truckId: string;
+            /** Driver */
+            driver: string;
+            /** Settemp */
+            setTemp: number;
+            /** Maxtemp */
+            maxTemp: number;
+            /** Readings */
+            readings: components["schemas"]["Reading"][];
         };
         /** ValidationError */
         ValidationError: {
@@ -1884,6 +2008,39 @@ export interface operations {
             };
         };
     };
+    add_orders_orders_bulk_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewOrder"][];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["BulkResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     update_order_orders__order_id__put: {
         parameters: {
             query?: never;
@@ -1983,6 +2140,41 @@ export interface operations {
         responses: {
             /** @description Successful Response */
             201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Truck"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    update_truck_trucks__truck_id__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewTruck"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
                 headers: {
                     [name: string]: unknown;
                 };

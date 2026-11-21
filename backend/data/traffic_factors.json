@@ -1,9 +1,23 @@
 {
- "source": "Median of Google Routes traffic-aware time / OSRM free-flow time over the Bengaluru case-study pairs (Mon 9 Nov 2026)",
- "hours": {
-  "6": 1.655,
-  "11": 2.532,
-  "18": 2.888
+ "note": "How much slower than free-flow traffic is at three times of day. `cities` holds measured values per city (the name in CITY); a city without its own uses `default`. Departures before 08:30 use the 06:00 factor, 08:30-14:30 the 11:00 factor, later the 18:00 factor (paper, experiment E4). The night value (key 0, used 22:00-05:00) is an assumption of near free-flow traffic until measured.",
+ "default": {
+  "source": "Bengaluru values, used until a city has its own",
+  "hours": {
+   "6": 1.655,
+   "11": 2.532,
+   "18": 2.888,
+   "0": 1.1
+  }
  },
- "note": "Departures before 08:30 use the 06:00 factor, 08:30-14:30 the 11:00 factor, later the 18:00 factor (as in the paper's experiment E4)."
+ "cities": {
+  "Bengaluru": {
+   "source": "Median of Google Routes traffic-aware time / OSRM free-flow time over the Bengaluru case-study pairs (Mon 9 Nov 2026)",
+   "hours": {
+    "6": 1.655,
+    "11": 2.532,
+    "18": 2.888,
+    "0": 1.1
+   }
+  }
+ }
 }

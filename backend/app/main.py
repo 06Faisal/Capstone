@@ -1,6 +1,10 @@
 """HTTP API for the Cold-Chain Console. Run: uvicorn app.main:app --reload  (docs at /docs while developing)."""
+import json
 import logging
+import re
+import time
 import typing
+from contextlib import asynccontextmanager
 from typing import Annotated
 
 from fastapi import Depends, FastAPI, HTTPException, Request, Response
@@ -9,13 +13,14 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
 from pydantic import Field
 
-from . import ai, auth, catalogue, config, live
-from .models import (Availability, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
+from . import ai, auth, catalogue, config, live, observability
+from .models import (Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, Meta, NewOrder, NewTruck,
                      Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, Unit)
-from .service import Conflict, NotFound, Service
+from .service import Conflict, NotFound, Service, phone_time
 from .store import Store
 
 log = logging.getLogger("coldchain.api")
+ONCE_KEY = re.compile(r"[A-Za-z0-9-]{8,64}")
 
 FIELD_NAMES = {"capacity": "How many crates it holds", "id": "Truck name", "driver": "Driver's name", "shop": "Deliver to", "drop": "Drop location",
                "pickup": "Pick-up location", "quantity": "Quantity", "halfLifeHours": "Freshness halves after", "storageMinC": "Keep at least",
@@ -37,14 +42,22 @@ def _plain(errors: list[dict]) -> str:
 
 
 def create_app(store: Store | None = None) -> FastAPI:
+    observability.setup()
     svc = Service(store or Store())
+
+    @asynccontextmanager
+    async def lifespan(_: FastAPI):
+        yield
+        svc.store.close()  # the server is stopping: give the database connection back
+
     docs = None if auth.required() else "/docs"  # the API description is only served on a developer's own computer
 
-    app = FastAPI(title="Cold-Chain Console API", version="2.1", docs_url=docs, redoc_url=None, openapi_url="/openapi.json" if docs else None,
+    app = FastAPI(lifespan=lifespan, title="Cold-Chain Console API", version="2.1", docs_url=docs, redoc_url=None, openapi_url="/openapi.json" if docs else None,
                   dependencies=[Depends(auth.guard(svc.store))],
                   description="Plans refrigerated deliveries with OR-Tools, tracks freshness with the Arrhenius model and compares recovery options after problems on the road.")
     if config.CORS_ORIGINS:
-        app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE"], allow_headers=["Content-Type"])
+        app.add_middleware(CORSMiddleware, allow_origins=config.CORS_ORIGINS, allow_credentials=True, allow_methods=["GET", "POST", "PUT", "DELETE"],
+                           allow_headers=["Content-Type", "Idempotency-Key", "X-Request-ID"], expose_headers=["X-Request-ID"])
     app.state.service = svc
 
     @app.middleware("http")
@@ -53,6 +66,47 @@ def create_app(store: Store | None = None) -> FastAPI:
         response.headers["Cache-Control"] = "no-store"  # answers hold the day's data; nothing in between may keep a copy
         response.headers["X-Content-Type-Options"] = "nosniff"
         return response
+
+    @app.middleware("http")
+    async def _once(request: Request, call_next):
+        """A change sent again with the same Idempotency-Key (the driver app resending after losing signal) is not made twice:
+        the first answer is given again. Only for a caller who may make the change at all."""
+        key = request.headers.get("idempotency-key", "")
+        if request.method != "POST" or not ONCE_KEY.fullmatch(key) or (auth.required() and not auth.signed_in(request)):
+            return await call_next(request)
+        if not svc.store.once_reserve(key):
+            seen = svc.store.once_get(key)
+            if isinstance(seen, dict):  # made before: the same answer again
+                return Response(content=seen["body"], status_code=seen["status"], media_type="application/json")
+            return Response(content=json.dumps({"detail": "This change is already being made."}), status_code=409, media_type="application/json")
+        response = await call_next(request)
+        if not 200 <= response.status_code < 300:
+            svc.store.once_release(key)  # not made: sending it again may succeed
+            return response
+        body = b"".join([chunk async for chunk in response.body_iterator])  # type: ignore[attr-defined]
+        svc.store.once_put(key, {"status": response.status_code, "body": body.decode()})
+        return Response(content=body, status_code=response.status_code, headers=dict(response.headers), media_type=response.media_type)
+
+    # Added last, so it runs first: every request (also ones answered by the steps above) gets an id and a log line,
+    # and an unexpected error is answered here, with that id as its reference.
+    @app.middleware("http")
+    async def _trace(request: Request, call_next):
+        rid = observability.new_request_id(request.headers.get("x-request-id"))
+        token = observability.request_id.set(rid)
+        started = time.perf_counter()
+        status = 500
+        try:
+            try:
+                response = await call_next(request)
+            except Exception:
+                log.exception("Unhandled error on %s %s", request.method, request.scope.get("path"))
+                response = JSONResponse(status_code=500, content={"detail": f"Something went wrong on the server. Nothing was changed; please try again. (Reference {rid})"})
+            status = response.status_code
+            response.headers["X-Request-ID"] = rid
+            return response
+        finally:
+            observability.log_request(request.method, request.scope.get("path", ""), status, started)
+            observability.request_id.reset(token)
 
     @app.exception_handler(NotFound)
     async def _not_found(_: Request, e: NotFound):
@@ -66,12 +120,6 @@ def create_app(store: Store | None = None) -> FastAPI:
     async def _invalid(_: Request, e: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": _plain(e.errors())})
 
-    @app.exception_handler(Exception)
-    async def _failed(request: Request, e: Exception):
-        # The details go to the server log only; the caller learns nothing about the inside of the server.
-        log.exception("Unhandled error on %s %s", request.method, request.scope.get("path"))
-        return JSONResponse(status_code=500, content={"detail": "Something went wrong on the server. Nothing was changed; please try again."})
-
     # ---- signing in
     @app.get("/auth/session", tags=["access"])
     def session(request: Request) -> Session:
@@ -80,7 +128,6 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/auth/login", tags=["access"], status_code=204)
     def login(body: Login, request: Request, response: Response) -> None:
         auth.limit(svc.store, request, "login")
-        auth.limit(svc.store, request, "login-all", per_address=False)
         if not auth.password_matches(body.password):
             raise HTTPException(401, "That password is not right.")
         auth.set_cookie(response)
@@ -91,15 +138,22 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     # ---- reference data
     @app.get("/health", tags=["reference"])
-    def health() -> dict:
-        return {"status": "ok"}
+    def health(response: Response) -> dict:
+        """For uptime monitors: ok only when the database answers too."""
+        try:
+            svc.store._run("SELECT 1", (), "one")
+            return {"status": "ok", "database": "ok"}
+        except Exception:
+            log.exception("Health check: the database did not answer")
+            response.status_code = 503
+            return {"status": "failing", "database": "not answering"}
 
     @app.get("/meta", tags=["reference"])
     def meta() -> Meta:
         return Meta(units=list(typing.get_args(Unit)), categories=list(typing.get_args(Category)),
                     truck_types=[Option(id=k, label=v) for k, v in catalogue.TRUCK_LABEL.items()],
                     depot_name=f"{config.DEPOT_NAME}, {config.CITY}", date=live.today().isoformat(),
-                    dispatch_time=config.DISPATCH_TIME)
+                    dispatch_time=config.DISPATCH_TIME, day_starts_at=config.DAY_STARTS_AT)
 
     @app.get("/products", tags=["reference"])
     def products() -> list[Product]:
@@ -131,6 +185,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     def add_order(o: NewOrder) -> Order:
         return svc.add_order(o)
 
+    @app.post("/orders/bulk", tags=["office"])
+    def add_orders(orders: Annotated[list[NewOrder], Field(min_length=1, max_length=config.BULK_ORDERS)]) -> BulkResult:
+        """Several orders at once, from an uploaded list (sent in groups of BULK_ORDERS)."""
+        return svc.add_orders(orders)
+
     @app.put("/orders/{order_id}", tags=["office"])
     def update_order(order_id: Key, o: NewOrder) -> Order:
         """Change an order. Before the trucks leave the plan follows by itself; after that, the Plan screen offers a new plan."""
@@ -147,6 +206,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/trucks", tags=["office"], status_code=201)
     def add_truck(t: NewTruck) -> Truck:
         return svc.add_truck(t)
+
+    @app.put("/trucks/{truck_id}", tags=["office"])
+    def update_truck(truck_id: TruckId, body: NewTruck) -> Truck:
+        """Changes a truck's type, size, driver, depot or spare role. Its name stays."""
+        return svc.update_truck(truck_id, body)
 
     @app.delete("/trucks/{truck_id}", tags=["office"], status_code=204)
     def remove_truck(truck_id: TruckId) -> None:
@@ -213,11 +277,11 @@ def create_app(store: Store | None = None) -> FastAPI:
 
     @app.post("/driver/{truck_id}/loading", tags=["driver"], status_code=204)
     def loading(truck_id: TruckId, body: LoadingRecord) -> None:
-        svc.record_loading(truck_id, body)
+        svc.record_loading(truck_id, body, at=phone_time(body.at))
 
     @app.post("/driver/{truck_id}/deliveries", tags=["driver"], status_code=204)
     def delivery(truck_id: TruckId, body: DeliveryRecord) -> None:
-        svc.record_delivery(truck_id, body)
+        svc.record_delivery(truck_id, body, at=phone_time(body.at))
 
     @app.post("/driver/{truck_id}/position", tags=["driver"], status_code=204)
     def position(truck_id: TruckId, body: GpsFix) -> None:
@@ -227,11 +291,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.post("/driver/{truck_id}/temperature", tags=["driver"])
     def temperature(truck_id: TruckId, body: TemperatureRecord) -> TemperatureResult:
         """A temperature read off the truck's display. Too warm: a cooling problem is raised for the dispatcher."""
-        return svc.record_temperature(truck_id, body.temp_c)
+        return svc.record_temperature(truck_id, body.temp_c, at=phone_time(body.at))
 
     @app.post("/driver/{truck_id}/problems", tags=["driver"], status_code=201)
     def report(truck_id: TruckId, body: ProblemReport) -> Problem:
-        return svc.report_problem(truck_id, body.kind, body.note)
+        return svc.report_problem(truck_id, body.kind, body.note, at=phone_time(body.at))
 
     return app
 

@@ -2,7 +2,8 @@ import { useState, type ReactNode } from "react";
 import { api } from "@/api";
 import type { HistoryDay, HistoryDelivery, MissedDelivery } from "@/api/types";
 import { SignatureLink } from "@/components/SignaturePad";
-import { AsyncView, Notice, PageHeader, Pager, Panel, Tag, TextInput } from "@/components/ui";
+import { AsyncView, Button, Notice, PageHeader, Pager, Panel, Tag, TextInput } from "@/components/ui";
+import { download, toCsv } from "@/lib/csv";
 import { count, rupees } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { usePage } from "@/lib/usePage";
@@ -87,12 +88,31 @@ function MissedTable({ rows: all }: { rows: MissedDelivery[] }) {
   );
 }
 
+/** One row per product handed over: what an auditor or the accounts team needs, in a spreadsheet. */
+function deliveriesCsv(day: HistoryDay) {
+  const rows = day.delivered.flatMap((d) => d.lines.map((l) => [day.date, d.time, d.shop, d.address, d.truckId, d.driver, l.name, l.delivered, l.expected, l.unit,
+    d.window, d.late ? "late" : "on time", d.damaged ? "yes" : "no", d.receivedBy, d.signed ? "yes" : "no"]));
+  const missed = missedOf(day).flatMap((m) => m.products.map((p) => [day.date, "", m.shop, m.address, m.truckId, m.driver, p, 0, "", "", m.window, "not delivered", "", "", ""]));
+  download(`deliveries-${day.date}.csv`, toCsv(["date", "time", "shop", "address", "truck", "driver", "product", "delivered", "ordered", "unit", "window", "status", "damaged", "received by", "signed"], [...rows, ...missed]));
+}
+
+/** Every temperature the drivers read, per truck, with the truck's setting and the limit for its goods (a cold-chain record). */
+function temperaturesCsv(day: HistoryDay) {
+  const rows = day.temperatures.flatMap((t) => t.readings.map((r) => [day.date, r.time, t.truckId, t.driver, r.tempC, t.setTemp, t.maxTemp, r.tooWarm ? "too warm" : "ok"]));
+  download(`temperatures-${day.date}.csv`, toCsv(["date", "time", "truck", "driver", "reading °C", "set to °C", "limit °C", "status"], rows));
+}
+
 function DayPanel({ day, query, first }: { day: HistoryDay; query: string; first: boolean }) {
   const delivered = day.delivered.filter(matchDelivered(query));
   const missed = missedOf(day).filter(matchMissed(query));
   const searching = Boolean(query);
   return (
-    <Panel flush title={
+    <Panel flush actions={
+      <span className="row-tight">
+        <Button variant="secondary" small onClick={() => deliveriesCsv(day)}>Deliveries CSV</Button>
+        {day.temperatures.length > 0 && <Button variant="secondary" small onClick={() => temperaturesCsv(day)}>Temperatures CSV</Button>}
+      </span>
+    } title={
       <span className="row-tight"><span>{day.label}</span>
         <span className="muted small" style={{ fontWeight: 400 }}>
           {count(day.delivered.length, "delivery", "deliveries")}{missedOf(day).length > 0 && ` · ${missedOf(day).length} not delivered`} · {day.km} km · {rupees(day.cost)}
