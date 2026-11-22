@@ -53,3 +53,15 @@ export const count = (n: number, one: string, many = `${one}s`) => `${n} ${n ===
 
 /** Today's date on this device as YYYY-MM-DD (not the UTC date, which is still yesterday before 05:30 in India). */
 export const localDate = (d = new Date()) => `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+
+/** A day as the screens show it, e.g. "Tue 24 Nov", from "2026-11-24". */
+export const dayText = (iso: string) => {
+  const d = new Date(`${iso}T12:00:00`);
+  return Number.isNaN(d.getTime()) ? iso : d.toLocaleDateString("en-GB", { weekday: "short", day: "numeric", month: "short" });
+};
+/** "2026-11-24" plus `days`. */
+export const addDays = (iso: string, days: number) => {
+  const d = new Date(`${iso}T12:00:00`);
+  d.setDate(d.getDate() + days);
+  return localDate(d);
+};

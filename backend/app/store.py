@@ -30,6 +30,8 @@ MIGRATIONS: list[tuple[int, str, list[str]]] = [
     ]),
     # Monthly allowances for paid services. Kept apart from rate_limits, whose old rows are cleared, so a quiet day never resets them.
     (2, "monthly allowances", ["CREATE TABLE IF NOT EXISTS budgets (key TEXT PRIMARY KEY, used INTEGER)"]),
+    # Records are read and numbered in order of `seq` within a collection; with a long activity log this keeps that quick.
+    (3, "records in order", ["CREATE INDEX IF NOT EXISTS records_by_seq ON records (collection, seq)"]),
 ]
 
 
@@ -136,6 +138,11 @@ class Store:
     def all(self, collection: str, model: Type[M], newest_first: bool = False) -> list[M]:
         order = "DESC" if newest_first else "ASC"  # one of two fixed words, never user input
         rows = self._run(f"SELECT id, body FROM records WHERE collection=? ORDER BY seq {order}", (collection,), "all")
+        return [m for m in (self._load(collection, r[0], r[1], model) for r in rows) if m is not None]
+
+    def latest(self, collection: str, model: Type[M], limit: int) -> list[M]:
+        """The newest `limit` records of a collection, newest first, without reading the rest."""
+        rows = self._run("SELECT id, body FROM records WHERE collection=? ORDER BY seq DESC LIMIT ?", (collection, int(limit)), "all")
         return [m for m in (self._load(collection, r[0], r[1], model) for r in rows) if m is not None]
 
     def keys(self, collection: str) -> list[str]:

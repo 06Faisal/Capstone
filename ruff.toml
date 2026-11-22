@@ -1,0 +1,13 @@
+# Python lint rules for the backend, the API entry point, the browser test and the experiments (run in CI: `ruff check .`).
+line-length = 260
+target-version = "py310"
+extend-exclude = ["frontend"]
+
+[lint]
+select = ["E", "F", "W", "B"]  # pycodestyle, pyflakes (unused names, undefined names), bugbear (likely bugs)
+ignore = [
+  "E731",  # small lambdas are named on purpose in a few places
+  "E741",  # `l` for a line is clear where it is used
+  "B008",  # FastAPI's Depends() in defaults
+  "B905",  # zip() over lists of equal length by construction
+]

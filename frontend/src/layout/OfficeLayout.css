@@ -2,8 +2,8 @@
 .office__bar { position: sticky; top: 0; z-index: 1100; margin: 0 -28px; padding: 12px 28px 10px; background: var(--bg); }
 .office__top { display: flex; flex-wrap: wrap; align-items: center; gap: var(--s3); background: var(--surface); border-radius: 999px; padding: 8px 8px 8px 22px; box-shadow: var(--shadow); }
 .office__brand { font-family: var(--display); font-weight: 800; font-size: 22px; letter-spacing: -0.02em; text-decoration: none; color: var(--text); }
-.office__nav { flex: 1 1 420px; display: flex; flex-wrap: wrap; justify-content: center; gap: 2px; }
-.office__link { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl-h); padding: 0 calc(var(--ctl-pad) * 0.8); border-radius: 999px; color: var(--text-muted); text-decoration: none; font-weight: 500; white-space: nowrap; transition: background-color 120ms, color 120ms; }
+.office__nav { flex: 1 1 420px; display: flex; flex-wrap: wrap; justify-content: center; gap: 0; }
+.office__link { display: inline-flex; align-items: center; gap: 6px; min-height: var(--ctl-h); padding: 0 calc(var(--ctl-pad) * 0.7); border-radius: 999px; color: var(--text-muted); text-decoration: none; font-weight: 500; white-space: nowrap; transition: background-color 120ms, color 120ms; }
 .office__link:hover { background: var(--sunken); color: var(--text); }
 .office__link.active { background: var(--strong); color: var(--on-strong); font-weight: 600; }
 .office__count { min-width: 20px; height: 20px; padding: 0 6px; border-radius: 999px; background: var(--sunken); color: var(--text-muted); font-size: 11.5px; font-weight: 600; display: inline-flex; align-items: center; justify-content: center; font-variant-numeric: tabular-nums; }
@@ -19,4 +19,11 @@
   .office__top { border-radius: var(--radius-lg); padding: 10px 12px; }
   .office__nav { order: 3; flex-basis: 100%; justify-content: flex-start; overflow-x: auto; flex-wrap: nowrap; }
   .office__tools { margin-left: auto; }
+}
+.office__tools .btn.active { background: var(--sunken); color: var(--text); }
+.office__user { max-width: 14ch; overflow: hidden; text-overflow: ellipsis; }
+@media (max-width: 1440px) and (min-width: 821px) {
+  .office__brand { font-size: 20px; }
+  .office__link { padding: 0 calc(var(--ctl-pad) * 0.55); }
+  .office__tools .btn--small { padding: 0 8px; }
 }

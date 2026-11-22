@@ -1,4 +1,5 @@
 """The day's plan: when it is made again, how it is saved safely, and changes made by hand. Part of Service (see __init__.py)."""
+import datetime as dt
 from typing import Optional
 
 from pydantic import ValidationError
@@ -14,7 +15,7 @@ from .core import DAY_COLLECTIONS, DEPOT_LABEL, Conflict, NotFound, TruckGps, lo
 class PlanningMixin:
     # ---------------- The plan
     def _plan_key(self) -> str:
-        return planner.plan_key(list(reversed(self.orders())), self.trucks(), live.today(), self.store.all("products", Product))
+        return planner.plan_key(list(reversed(self.due_orders())), self.trucks(), live.today(), self.store.all("products", Product))
 
     def _day_started(self) -> bool:
         return any(self.store.all(c, Delivered if c == "deliveries" else DoorEvent if c == "loading" else Problem) for c in ("deliveries", "loading", "problems"))
@@ -70,7 +71,7 @@ class PlanningMixin:
         delivered = self.delivered() if started else []
         gone = self._delivered_items(old, delivered) if started and old is not None else {}
         orders, finished, changed = [], [], []
-        for o in reversed(self.orders()):
+        for o in reversed(self.due_orders()):  # orders for a later day wait for their day
             items = [it for it in o.items if it.product.lower() not in gone.get(o.id, set())]
             if not items:
                 finished.append(o.id)
@@ -224,6 +225,23 @@ class PlanningMixin:
         what = "moved to" if not same else "moved within"
         self.add_event(hhmm(live.now_minute()), f"{stop.shop} {what} {dst.truck_id}", f"Changed by the office (stop {at + 1} of {len(dst.stops)}).")
         return self.plan()
+
+    def preview(self, day: dt.date) -> Plan:
+        """A draft plan for a later day, from the orders entered for it so far, so the office can see in advance whether
+        they fit the fleet. Nothing is saved and drivers see nothing: the real plan is made on the day itself, with that
+        day's trucks, orders and traffic. Every truck counts as available (today's switches are for today only)."""
+        today = live.today()
+        if day <= today:
+            raise Conflict("For today, see the plan itself.")
+        if day > today + dt.timedelta(days=config.MAX_DAYS_AHEAD):
+            raise Conflict(f"Orders can be entered up to {config.MAX_DAYS_AHEAD} days ahead.")
+        orders = [o for o in reversed(self.orders()) if o.deliver_on == day]
+        trucks = [t.model_copy(update={"available_today": True}) for t in self.trucks()]
+        draft = planner.build(orders, trucks, day, self.store, self.products(), live_traffic=False)
+        ambient = geo.hourly_temperature(draft.depot, day, self.store)
+        view = live.view_plan(draft, self.store, ambient, [], float(config.DAY_START_MINUTE), DEPOT_LABEL())
+        view.conditions = view.conditions.model_copy(update={"traffic": "typical"})
+        return view
 
     def ambient(self, plan: StoredPlan) -> list[float]:
         return geo.hourly_temperature(plan.depot, live.today(), self.store)

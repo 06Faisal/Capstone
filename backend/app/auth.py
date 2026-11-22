@@ -1,7 +1,9 @@
 """Who may use the app, and how often.
 
 Two kinds of sign-in:
-- the office, with the password (APP_PASSWORD): everything;
+- office staff, each with their own username and password (made by an admin on the Users screen), or the site's own
+  account `owner` with APP_PASSWORD. What an account may do depends on its access: admin (everything, including accounts
+  and the activity log), dispatcher (the day's work) or viewer (may only look);
 - a driver, with their truck's number and the code the office made for them: only that truck's route, and only the
   changes a driver makes to it (loading, deliveries, readings, problems). Every other screen is refused.
 Signing in sets a signed cookie that names who signed in. The browser sends it with every request; it cannot be read
@@ -16,7 +18,7 @@ import logging
 import re
 import secrets
 import time
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import lru_cache
 from typing import Optional
 from urllib.parse import urlsplit
@@ -24,7 +26,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, Request, Response
 
 from . import config
-from .models import DriverAccess
+from .models import DriverAccess, OwnerAccess, UserRecord
 from .store import Store
 
 COOKIE = "__Host-coldchain" if config.IS_PRODUCTION else "coldchain"  # __Host-: only this exact site, only over HTTPS
@@ -61,21 +63,31 @@ class Who:
     """Who a request comes from."""
     role: str  # "office" or "driver"
     truck: str = ""  # a driver's truck: the only one they may see
-    version: str = ""  # which of that truck's codes they signed in with
+    version: str = ""  # which of that truck's codes, or of the account's passwords, they signed in with
+    user: str = ""  # an office account's username
+    name: str = ""  # how the activity log names them
+    access: str = ""  # an office account's access: admin, dispatcher or viewer
 
     @property
     def scope(self) -> str:
         """Kept apart per sign-in, e.g. a repeated change's saved answer."""
-        return "office" if self.role == "office" else f"driver:{self.truck}"
+        return f"office:{self.user}" if self.role == "office" else f"driver:{self.truck}"
+
+    @property
+    def actor(self) -> str:
+        """Who did something, for the activity log."""
+        return self.user if self.role == "office" else f"driver:{self.truck}"
 
 
-OFFICE = Who("office")
+OFFICE = Who("office", user=config.OWNER_USERNAME, name="Owner", access="admin")
 
 
 def new_token(who: Who = OFFICE) -> str:
-    claims = {"exp": int(time.time() + config.SESSION_HOURS * 3600), "n": secrets.token_hex(8), "r": who.role}
+    claims = {"exp": int(time.time() + config.SESSION_HOURS * 3600), "n": secrets.token_hex(8), "r": who.role, "v": who.version}
     if who.role == "driver":
-        claims |= {"t": who.truck, "v": who.version}
+        claims |= {"t": who.truck}
+    else:
+        claims |= {"u": who.user or config.OWNER_USERNAME}
     body = base64.urlsafe_b64encode(json.dumps(claims, separators=(",", ":")).encode()).decode().rstrip("=")
     return f"{body}.{_sign(body)}"
 
@@ -93,10 +105,14 @@ def read_token(token: Optional[str]) -> Optional[Who]:
         return None
     if not isinstance(claims, dict) or not isinstance(claims.get("exp"), int) or claims["exp"] <= time.time():
         return None
+    version = claims.get("v", "")
+    if not isinstance(version, str):
+        return None
     if claims.get("r") == "office":
-        return OFFICE
-    if claims.get("r") == "driver" and isinstance(claims.get("t"), str) and isinstance(claims.get("v"), str):
-        return Who("driver", claims["t"], claims["v"])
+        user = claims.get("u") or config.OWNER_USERNAME  # cookies from before accounts existed belong to the owner
+        return Who("office", version=version, user=user) if isinstance(user, str) else None
+    if claims.get("r") == "driver" and isinstance(claims.get("t"), str):
+        return Who("driver", claims["t"], version)
     return None
 
 
@@ -111,17 +127,33 @@ def password_matches(given: str) -> bool:
     return hmac.compare_digest(hashlib.sha256(given.encode()).digest(), hashlib.sha256(config.APP_PASSWORD.encode()).digest())
 
 
+def owner_version(store: Store) -> str:
+    saved = store.get("settings", "owner", OwnerAccess)
+    return saved.version if saved else ""
+
+
 def who(request: Request, store: Store) -> Optional[Who]:
-    """Who is signed in on this request: None when nobody is, or a driver's code has been replaced since.
-    On a developer's own computer with no password, everyone is the office."""
+    """Who is signed in on this request: None when nobody is, a driver's code has been replaced since, or an account was
+    switched off, removed or signed out everywhere since. On a developer's own computer with no password, everyone is the owner."""
     if not required():
         return OFFICE
-    found = read_token(request.cookies.get(COOKIE))
-    if found and found.role == "driver":
+    return current(read_token(request.cookies.get(COOKIE)), store)
+
+
+def current(found: Optional[Who], store: Store) -> Optional[Who]:
+    """`found` (read from a cookie) as it stands now, with the account's current access; None if it no longer holds."""
+    if found is None:
+        return None
+    if found.role == "driver":
         access = store.get("driver_access", found.truck, DriverAccess)
-        if not access or not hmac.compare_digest(access.version, found.version):
-            return None
-    return found
+        return found if access and hmac.compare_digest(access.version, found.version) else None
+    if found.user == config.OWNER_USERNAME:
+        ok = hmac.compare_digest(owner_version(store), found.version) and (config.APP_PASSWORD or not required())
+        return replace(OFFICE, version=found.version) if ok else None
+    rec = store.get("users", found.user, UserRecord)
+    if not rec or rec.disabled or not hmac.compare_digest(rec.version, found.version):
+        return None
+    return Who("office", version=rec.version, user=rec.username, name=rec.name, access=rec.access)
 
 
 def signed_in(request: Request, store: Store) -> bool:
@@ -155,6 +187,25 @@ def plain_code(code: str) -> str:
 def hash_code(code: str, salt: str) -> str:
     """Slow on purpose (scrypt), so a copy of the database does not give the codes away."""
     return hashlib.scrypt(plain_code(code).encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1, dklen=32).hex()
+
+
+def hash_password(password: str, salt: str) -> str:
+    """An account's password, as kept: salted and slow on purpose (scrypt), exactly as typed."""
+    return hashlib.scrypt(password.encode(), salt=bytes.fromhex(salt), n=2**14, r=8, p=1, dklen=32).hex()
+
+
+# What only an admin may reach, and what anyone signed in to the office may change about their own sign-in.
+ADMIN_PATHS = ("/users", "/audit")
+OWN_ACCOUNT = ("/auth/password", "/auth/logout-everywhere")
+
+
+def office_may(signed: Who, method: str, path: str) -> bool:
+    """admin: everything; dispatcher: everything but accounts and the activity log; viewer: only to look."""
+    if signed.access == "admin":
+        return True
+    if any(path == p or path.startswith(p + "/") for p in ADMIN_PATHS):
+        return False
+    return signed.access == "dispatcher" or method in ("GET", "HEAD") or path in OWN_ACCOUNT
 
 
 def driver_may(signed: Who, method: str, path: str) -> bool:
@@ -216,10 +267,15 @@ def guard(store: Store):
                 raise HTTPException(401, "Please sign in.")  # refused before any database work, so floods cost nothing
         signed = who(request, store)
         if signed is None:
-            raise HTTPException(401, "Please sign in. This phone was signed out because the office made a new code for the truck.")
+            found = read_token(request.cookies.get(COOKIE))
+            raise HTTPException(401, "Please sign in. This phone was signed out because the office made a new code for the truck." if found and found.role == "driver"
+                                else "Please sign in again. This account was signed out, changed or switched off.")
         if signed.role == "driver" and not driver_may(signed, request.method, path):
             raise HTTPException(403, f"A driver's phone shows only truck {signed.truck}. Ask the office for anything else.")
+        if signed.role == "office" and not office_may(signed, request.method, path):
+            raise HTTPException(403, "Only an admin can do this." if signed.access == "dispatcher" or request.method in ("GET", "HEAD")
+                                else "Your account can only view. Ask an admin to change your access.")
         request.state.who = signed
-        limit(store, request, "plan" if path == "/plan/rebuild" else "write" if changes else "read")
+        limit(store, request, "plan" if path in ("/plan/rebuild", "/plan/preview") else "write" if changes else "read")
 
     return check

@@ -1,13 +1,15 @@
 import { useEffect, useState } from "react";
 import { api } from "@/api";
 import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, Order, OrderItem, OrderView, Product, Traits, Unit } from "@/api/types";
-import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Pager, Panel, Select, Tag, TextInput } from "@/components/ui";
+import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Pager, Panel, Select, Tabs, Tag, TextInput } from "@/components/ui";
 import { ordersFromCsv } from "@/lib/csvOrders";
-import { localDate, halfLifeText } from "@/lib/format";
+import { addDays, dayText, localDate, halfLifeText } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { usePage } from "@/lib/usePage";
 
 const DEPOT = "depot";
+/** Where the app found an address, in Google Maps, so a wrong match is seen before the trucks leave. */
+const mapLink = ([lat, lng]: [number, number]) => `https://www.google.com/maps/search/?api=1&query=${lat},${lng}`;
 const findProduct = (name: string, products: Product[]) => products.find((p) => p.name.toLowerCase() === name.trim().toLowerCase());
 
 /** One product line in the form. Numbers are kept as typed text until the order is added. */
@@ -23,7 +25,11 @@ const NO_TRAITS: Traits = { strongOdour: false, absorbsOdour: false, ethylenePro
 const TRAIT_LABELS: [keyof Traits, string][] = [["strongOdour", "Gives off a strong smell"], ["absorbsOdour", "Picks up smells"], ["ethyleneProducer", "Gives off ripening gas"],
   ["ethyleneSensitive", "Spoiled by ripening gas"], ["rawMeatOrFish", "Raw meat or fish"], ["readyToEat", "Eaten without cooking"], ["medicine", "Medicine or vaccine"]];
 const emptyItem = (): ItemDraft => ({ product: "", category: "", quantity: "", unit: "kg", life: "", lifeUnit: "days", minC: "", maxC: "", edited: false, traits: null, traitsFrom: "" });
-const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", collectFrom: "", collectUntil: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()] });
+const emptyForm = () => ({ pickupChoice: DEPOT as string, pickupAddress: "", collectFrom: "", collectUntil: "", shop: "", drop: "", from: "08:00", until: "11:00", packedOn: localDate(), deliverAnyway: false, items: [emptyItem()],
+  /** The day to deliver on; "" for today. */
+  deliverOn: "" });
+/** How far ahead orders may be entered: the server's MAX_DAYS_AHEAD. */
+const DAYS_AHEAD = 30;
 
 /** An order already added, put back into the form so it can be changed. */
 function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm> {
@@ -33,13 +39,13 @@ function formFromOrder(o: Order, depotName: string): ReturnType<typeof emptyForm
   });
   const atDepot = o.pickup === depotName || depotName.toLowerCase().startsWith(o.pickup.trim().toLowerCase());
   return { pickupChoice: atDepot ? DEPOT : "other", pickupAddress: atDepot ? "" : o.pickup, collectFrom: o.collectFrom ?? "", collectUntil: o.collectUntil ?? "", shop: o.shop, drop: o.drop, from: o.deliverFrom, until: o.deliverUntil,
-    packedOn: o.packedOn, deliverAnyway: o.deliverAnyway ?? false, items };
+    packedOn: o.packedOn, deliverAnyway: o.deliverAnyway ?? false, items, deliverOn: o.deliverOn ?? "" };
 }
 
-/** Share of freshness left when the trucks leave (the depot's dispatch time today), from the packing date and half-life: the same model the planner uses. */
-function freshnessAtDispatch(packedOn: string, halfLifeHours: number, dispatchTime: string): number {
+/** Share of freshness left when the trucks leave (the depot's dispatch time on the delivery day), from the packing date and half-life: the same model the planner uses. */
+function freshnessAtDispatch(packedOn: string, halfLifeHours: number, dispatchTime: string, day: string): number {
   const packed = new Date(`${packedOn}T00:00:00`);
-  const dispatch = new Date(`${localDate()}T${dispatchTime}:00`);
+  const dispatch = new Date(`${day}T${dispatchTime}:00`);
   const hours = Math.max(0, (dispatch.getTime() - packed.getTime()) / 3_600_000);
   return Math.pow(0.5, hours / halfLifeHours);
 }
@@ -179,12 +185,16 @@ function ProductLine({ it, index, count, products, meta, check, onChange, onRemo
 const ORDERS_PER_PAGE = 12;
 const BULK_SIZE = 10;  // the server's BULK_ORDERS
 
-/** Today's orders, a page at a time, newest first. */
-function OrderList({ orders, editingId, onEdit, onRemove }: { orders: OrderView[]; editingId?: string; onEdit: (o: OrderView) => void; onRemove: (o: OrderView) => void }) {
+/** Today's orders, or those for later days, a page at a time. */
+function OrderList({ orders: all, today, editingId, onEdit, onRemove }: { orders: OrderView[]; today: string; editingId?: string; onEdit: (o: OrderView) => void; onRemove: (o: OrderView) => void }) {
+  const [which, setWhich] = useState<"today" | "later">("today");
+  const later = all.filter((o) => !o.due);
+  const orders = which === "today" ? all.filter((o) => o.due) : later;
   const { rows, pager } = usePage(orders, ORDERS_PER_PAGE);
   return (
-    <Panel title="Orders for today" actions={<span className="muted small">{orders.length} {orders.length === 1 ? "order" : "orders"}</span>} flush>
-      {orders.length === 0 ? <p className="empty">No orders yet. Add the first one with the form, or upload a list.</p> : (
+    <Panel title="Orders" actions={<Tabs label="Which orders" value={which} onChange={setWhich}
+      options={[{ value: "today", label: `Today (${all.length - later.length})` }, { value: "later", label: `Later days (${later.length})` }]} />} flush>
+      {orders.length === 0 ? <p className="empty">{which === "today" ? "No orders for today yet. Add the first one with the form, or upload a list." : "No orders for later days. Choose a later day under Deliver on in the form."}</p> : (
         <>
           <div className="table-wrap">
             <table className="table">
@@ -194,7 +204,9 @@ function OrderList({ orders, editingId, onEdit, onRemove }: { orders: OrderView[
                   <tr key={o.id} aria-selected={editingId === o.id}>
                     <td>
                       <div className="strong">{o.shop}</div><div className="muted small">{o.drop}</div>
-                      <div className="small num">{o.deliverFrom} to {o.deliverUntil}</div>
+                      {o.position && <a className="sig-link small" href={mapLink(o.position)} target="_blank" rel="noopener noreferrer" title="Where the app found this address. If it is wrong, add the area or town to the address.">Check on map</a>}
+                      <div className="small num">{o.due ? "" : `${dayText(o.deliverOn ?? today)}, `}{o.deliverFrom} to {o.deliverUntil}</div>
+                      {o.carriedOver && <Tag tone="warn">Carried over from {dayText(o.deliverOn ?? today)}</Tag>}
                       {o.position === null && <div className="text-danger small">This place was not found on the map.</div>}
                       {o.deliverAnyway && <Tag tone="warn">Deliver anyway</Tag>}
                       {!o.deliveredAt && o.truckIds.length > 0 && <div className="muted small">On {o.truckIds.join(" and ")}</div>}
@@ -256,7 +268,9 @@ export function OrdersPage() {
     for (const it of form.items) { const r = toOrderItem(it, products); if (typeof r === "string") return setError(r); items.push(r); }
     if (new Set(items.map((it) => it.product.toLowerCase())).size !== items.length) return setError("The same product is listed twice. Add the quantities together in one line.");
     const elsewhere = form.pickupChoice === "other";
+    if (form.deliverOn && form.packedOn > form.deliverOn) return setError("The goods must be packed on or before the day they are delivered.");
     const order: NewOrder = { shop: form.shop.trim(), pickup, drop: form.drop.trim(), items, deliverFrom: form.from, deliverUntil: form.until, packedOn: form.packedOn, deliverAnyway: form.deliverAnyway,
+      deliverOn: form.deliverOn || null,
       collectFrom: elsewhere && form.collectFrom ? form.collectFrom : null, collectUntil: elsewhere && form.collectUntil ? form.collectUntil : null };
     const newOnes = items.filter((it) => !findProduct(it.product, products));
     setBusy(true);
@@ -275,7 +289,7 @@ export function OrdersPage() {
     }
     setBusy(false);
     setForm(emptyForm());
-    setSaved(`Order for ${order.shop} ${editing ? "changed" : "added"}.${newOnes.length ? ` ${newOnes.map((n) => n.product).join(", ")} saved to your product list.` : ""}`);
+    setSaved(`Order for ${order.shop} ${editing ? "changed" : "added"}${order.deliverOn ? `, for ${dayText(order.deliverOn)}` : ""}.${newOnes.length ? ` ${newOnes.map((n) => n.product).join(", ")} saved to your product list.` : ""}`);
     setEditing(null);
     await state.reload();
   }
@@ -298,13 +312,13 @@ export function OrdersPage() {
       const stale = form.items.flatMap((it) => {
         const lifeHours = num(it.life) * (it.lifeUnit === "days" ? 24 : 1);
         if (!it.product.trim() || !(lifeHours >= 1) || !form.packedOn) return [];
-        const q = freshnessAtDispatch(form.packedOn, lifeHours, meta.dispatchTime);
+        const q = freshnessAtDispatch(form.packedOn, lifeHours, meta.dispatchTime, form.deliverOn || meta.date);
         return q < 0.7 ? [`${it.product.trim()} (about ${Math.round(q * 100)}% left)`] : [];
       });
       return (
         <>
-          <PageHeader title="Orders" subtitle="Today's deliveries. Delivered orders move to the History at the end of the day, or when the day is planned again."
-            actions={<><label className="btn btn--secondary" title="Columns: shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on. Save an Excel sheet as CSV first.">
+          <PageHeader title="Orders" subtitle="Today's deliveries and those entered for later days. Delivered orders move to the History at the end of the day, or when the day is planned again."
+            actions={<><label className="btn btn--secondary" title="Columns: shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on, and optionally deliver_on (2026-11-24). Save an Excel sheet as CSV first.">
               Upload a list (CSV)
               <input type="file" accept=".csv,text/csv" hidden disabled={busy} onChange={(e) => { const f = e.target.files?.[0]; e.target.value = ""; if (f) void upload(f, products, meta.depotName, meta.dayStartsAt); }} />
             </label><LinkButton to="/trucks">Check trucks</LinkButton></>} />
@@ -335,9 +349,13 @@ export function OrdersPage() {
                 ))}
                 {clashes.length > 0 && <Notice tone="warn">These should not travel together: {clashes.join(" ")} Pack them in separate sealed boxes or split the delivery.</Notice>}
                 {form.items.length < LIMITS.items && <Button variant="secondary" onClick={() => set("items", [...form.items, emptyItem()])}>Add another product</Button>}
-                <Field label="Packed, harvested or made on" hint="Older stock is delivered first.">{(id) => <TextInput id={id} type="date" max={localDate()} value={form.packedOn} onChange={(e) => set("packedOn", e.target.value)} />}</Field>
+                <Field label="Packed, harvested or made on" hint="Older stock is delivered first.">{(id) => <TextInput id={id} type="date" max={form.deliverOn || meta.date} value={form.packedOn} onChange={(e) => set("packedOn", e.target.value)} />}</Field>
 
                 <div className="form-section">When</div>
+                <Field label="Deliver on" hint={`Today, or up to ${DAYS_AHEAD} days ahead. Orders for a later day wait and are planned on that day.`}>{(id) => (
+                  <TextInput id={id} type="date" min={editing?.deliverOn && editing.deliverOn < meta.date ? editing.deliverOn : meta.date} max={addDays(meta.date, DAYS_AHEAD)} value={form.deliverOn || meta.date}
+                    onChange={(e) => set("deliverOn", e.target.value === meta.date ? "" : e.target.value)} />
+                )}</Field>
                 <div className="grid-2">
                   <Field label="Deliver from">{(id) => <TextInput id={id} type="time" value={form.from} onChange={(e) => set("from", e.target.value)} />}</Field>
                   <Field label="Deliver until">{(id) => <TextInput id={id} type="time" value={form.until} onChange={(e) => set("until", e.target.value)} />}</Field>
@@ -354,7 +372,7 @@ export function OrdersPage() {
                 <Button type="submit" disabled={busy}>{busy ? "Saving…" : editing ? "Save changes" : "Add order"}</Button>
               </form>
             </Panel>
-            <OrderList orders={orders} editingId={editing?.id} onEdit={(o) => startEdit(o, meta.depotName)} onRemove={(o) => void remove(o.id, o.shop)} />
+            <OrderList orders={orders} today={meta.date} editingId={editing?.id} onEdit={(o) => startEdit(o, meta.depotName)} onRemove={(o) => void remove(o.id, o.shop)} />
           </div>
         </>
       );

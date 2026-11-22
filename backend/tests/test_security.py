@@ -91,7 +91,7 @@ def locked(tmp_path, monkeypatch):
 
 def test_nothing_is_readable_or_changeable_without_signing_in(locked):
     assert locked.get("/health").status_code == 200
-    assert locked.get("/auth/session").json() == {"signedIn": False, "required": True, "role": None, "truckId": None}
+    assert locked.get("/auth/session").json() == {"signedIn": False, "required": True, "role": None, "truckId": None, "username": None, "name": None, "access": None}
     for path in (*SCREENS, "/products", "/meta", "/driver/KA-01/route", "/openapi.json"):
         assert locked.get(path).status_code in (401, 404), path
     assert locked.post("/trucks", json=TRUCK).status_code == 401
@@ -147,7 +147,8 @@ def test_a_driver_sees_and_changes_only_their_own_truck(fleet):
     assert made["truckId"] == "KA-01" and len(made["code"]) == 9
     phone, status = _driver(app, "ka-01", made["code"].lower().replace("-", " "))  # as typed on a phone
     assert status == 204
-    assert phone.get("/auth/session").json() == {"signedIn": True, "required": True, "role": "driver", "truckId": "KA-01"}
+    assert phone.get("/auth/session").json() == {"signedIn": True, "required": True, "role": "driver", "truckId": "KA-01",
+                                                  "username": None, "name": None, "access": None}
 
     route = phone.get("/driver/KA-01/route")
     assert route.status_code == 200 and route.json()["truckId"] == "KA-01"

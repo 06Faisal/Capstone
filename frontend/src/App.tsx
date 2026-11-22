@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect } from "react";
-import { BrowserRouter, Navigate, Route, Routes } from "react-router-dom";
+import { BrowserRouter, Navigate, Route, Routes, useLocation } from "react-router-dom";
+import { ErrorBoundary } from "@/components/ErrorBoundary";
 import { OfficeLayout } from "@/layout/OfficeLayout";
-import { SessionGate } from "@/lib/session";
+import { isAdmin, SessionGate, useWho } from "@/lib/session";
 import { DRIVER_APP_URL, IS_DRIVER_APP } from "@/lib/sites";
 
 const HomePage = lazy(() => import("@/pages/office/HomePage").then((m) => ({ default: m.HomePage })));
@@ -11,6 +12,8 @@ const PlanPage = lazy(() => import("@/pages/office/PlanPage").then((m) => ({ def
 const LivePage = lazy(() => import("@/pages/office/LivePage").then((m) => ({ default: m.LivePage })));
 const ProblemsPage = lazy(() => import("@/pages/office/ProblemsPage").then((m) => ({ default: m.ProblemsPage })));
 const HistoryPage = lazy(() => import("@/pages/office/HistoryPage").then((m) => ({ default: m.HistoryPage })));
+const UsersPage = lazy(() => import("@/pages/office/UsersPage").then((m) => ({ default: m.UsersPage })));
+const AccountPage = lazy(() => import("@/pages/office/AccountPage").then((m) => ({ default: m.AccountPage })));
 const SummaryPage = lazy(() => import("@/pages/office/SummaryPage").then((m) => ({ default: m.SummaryPage })));
 const StopsPage = lazy(() => import("@/pages/driver/StopsPage").then((m) => ({ default: m.StopsPage })));
 const MapPage = lazy(() => import("@/pages/driver/MapPage").then((m) => ({ default: m.MapPage })));
@@ -27,7 +30,9 @@ function ToDriverSite() {
 }
 
 function DriverRoutes() {
+  const { pathname } = useLocation();
   return (
+    <ErrorBoundary resetKey={pathname}>
     <Routes>
       <Route path="/driver" element={<StopsPage />} />
       <Route path="/driver/map" element={<MapPage />} />
@@ -38,10 +43,12 @@ function DriverRoutes() {
       <Route path="/driver/help" element={<HelpPage />} />
       <Route path="*" element={<Navigate to="/driver" replace />} />
     </Routes>
+    </ErrorBoundary>
   );
 }
 
 function OfficeRoutes() {
+  const admin = isAdmin(useWho());
   return (
     <Routes>
       <Route element={<OfficeLayout />}>
@@ -53,6 +60,8 @@ function OfficeRoutes() {
         <Route path="/problems" element={<ProblemsPage />} />
         <Route path="/summary" element={<SummaryPage />} />
         <Route path="/history" element={<HistoryPage />} />
+        <Route path="/account" element={<AccountPage />} />
+        {admin && <Route path="/users" element={<UsersPage />} />}
       </Route>
       <Route path="/driver/*" element={<ToDriverSite />} />
       <Route path="*" element={<Navigate to="/" replace />} />
@@ -64,7 +73,7 @@ export function App() {
   return (
     <SessionGate>
       <BrowserRouter>
-        <Suspense fallback={null}>{IS_DRIVER_APP ? <DriverRoutes /> : <OfficeRoutes />}</Suspense>
+        <Suspense fallback={<p className="muted" style={{ padding: 16 }}>Loading…</p>}>{IS_DRIVER_APP ? <DriverRoutes /> : <OfficeRoutes />}</Suspense>
       </BrowserRouter>
     </SessionGate>
   );

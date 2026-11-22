@@ -171,6 +171,9 @@ class NewOrder(Model):
     # When the goods may be collected at the pick-up address (its opening hours), when they are not at a depot. Either may be left out.
     collect_from: Optional[ClockTime] = None
     collect_until: Optional[ClockTime] = None
+    # The operating day it is delivered on. Left out: today. A later day waits and is planned on that day; one from an
+    # earlier day that was not delivered then is carried over and planned today.
+    deliver_on: Optional[dt.date] = None
 
     @model_validator(mode="after")
     def _times(self):
@@ -182,6 +185,10 @@ class NewOrder(Model):
             raise ValueError("The goods can only be collected after the delivery has to be made; check the collection time")
         if not dt.date(2000, 1, 1) <= self.packed_on <= dt.date(2100, 1, 1):
             raise ValueError("The packing date is not a real date")
+        if self.deliver_on and not dt.date(2000, 1, 1) <= self.deliver_on <= dt.date(2100, 1, 1):
+            raise ValueError("The delivery date is not a real date")
+        if self.deliver_on and self.packed_on > self.deliver_on:
+            raise ValueError("The goods must be packed on or before the day they are delivered")
         names = [it.product.lower() for it in self.items]
         if len(names) != len(set(names)):
             raise ValueError("The same product is listed twice in this delivery; add the quantities together")
@@ -471,6 +478,8 @@ class OrderView(Order):
     """An order as the Orders screen shows it: with where it is today."""
     delivered_at: Optional[str] = None  # every part of it was delivered (time of the last part)
     truck_ids: list[str] = []
+    due: bool = True  # to be delivered today (its day, or carried over from an earlier day); False: waits for a later day
+    carried_over: bool = False  # its day has passed without it being delivered, so it is planned today
 
 
 class DeliveredLine(Model):
@@ -525,8 +534,81 @@ class LoadingRecord(Model):
 
 
 # ---------------- Signing in
+# A person's sign-in name: lower case letters, digits, dots, dashes and underscores (stored and compared in lower case).
+Username = Annotated[str, StringConstraints(strip_whitespace=True, to_lower=True, pattern=r"^[A-Za-z0-9][A-Za-z0-9._-]{2,31}$")]
+# A new password: long enough that guessing from many addresses is hopeless (the limit per address stops the rest).
+NewPassword = Annotated[str, StringConstraints(min_length=config.MIN_PASSWORD_LENGTH, max_length=200)]
+# admin: everything, including people's accounts and the activity log; dispatcher: the day's work; viewer: may only look.
+Access = Literal["admin", "dispatcher", "viewer"]
+
+
 class Login(Model):
+    # Empty, or "owner": the site's own password (APP_PASSWORD), which is always an admin. Otherwise a person's account.
+    username: str = Field(default="", max_length=40)
     password: str = Field(min_length=1, max_length=200)
+
+
+class NewUser(Model):
+    username: Username
+    name: Name
+    access: Access
+    password: NewPassword  # a first password; the person changes it under Account after signing in
+
+
+class UserChange(Model):
+    name: Name
+    access: Access
+    disabled: bool = False  # can no longer sign in; signed out at once
+
+
+class PasswordReset(Model):
+    password: NewPassword
+
+
+class PasswordChange(Model):
+    current: str = Field(min_length=1, max_length=200)
+    new: NewPassword
+
+
+class UserRecord(Model):
+    """Stored per person. Only a salted scrypt hash of the password is kept. A new version signs every device out."""
+    username: str
+    name: str
+    access: Access
+    disabled: bool = False
+    salt: str
+    hash: str
+    version: str
+    created_at: str
+    created_by: str
+    last_sign_in: Optional[str] = None
+
+
+class User(Model):
+    """A person's account as the Users screen shows it (never the password hash)."""
+    username: str
+    name: str
+    access: Access
+    disabled: bool
+    created_at: str
+    created_by: str
+    last_sign_in: Optional[str]
+    owner: bool = False  # the site's own account (APP_PASSWORD): always there, cannot be changed here
+
+
+class OwnerAccess(Model):
+    """The owner's sign-in version, so "sign out everywhere" works for the site's own password too."""
+    version: str
+
+
+class AuditEntry(Model):
+    """One change, sign-in or refused sign-in: who, when and what. Kept for AUDIT_KEEP_DAYS."""
+    time: str  # ISO date and time, India
+    actor: str  # username, "driver:<truck>" or the name typed at a refused sign-in
+    actor_name: str
+    action: str
+    detail: str
+    address: str = ""  # where the request came from
 
 
 class DriverLogin(Model):
@@ -552,5 +634,8 @@ class DriverAccess(Model):
 class Session(Model):
     signed_in: bool
     required: bool  # False only on a developer's own computer with no password set
-    role: Optional[Literal["office", "driver"]] = None  # office: everything; driver: only their own truck
+    role: Optional[Literal["office", "driver"]] = None  # office: an office account; driver: only their own truck
     truck_id: Optional[str] = None  # a driver's truck
+    username: Optional[str] = None  # an office account's sign-in name ("owner" for the site's own password)
+    name: Optional[str] = None
+    access: Optional[Access] = None  # what an office account may do

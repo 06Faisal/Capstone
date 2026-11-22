@@ -30,7 +30,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Login */
+        /**
+         * Login
+         * @description Office staff sign in with their username and password; the owner with `owner` (or no username) and APP_PASSWORD.
+         */
         post: operations["login_auth_login_post"];
         delete?: never;
         options?: never;
@@ -69,6 +72,128 @@ export interface paths {
         put?: never;
         /** Logout */
         post: operations["logout_auth_logout_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/logout-everywhere": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Logout Everywhere
+         * @description Signs this account out on every device, this one too (for a lost laptop or phone).
+         */
+        post: operations["logout_everywhere_auth_logout_everywhere_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Change Password
+         * @description Changes the signed-in person's own password. Their other devices are signed out; this one stays signed in.
+         */
+        post: operations["change_password_auth_password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Users */
+        get: operations["users_users_get"];
+        put?: never;
+        /**
+         * Add User
+         * @description A new account for someone in the office, with a first password they change after signing in.
+         */
+        post: operations["add_user_users_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{username}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Change User
+         * @description Changes someone's name or access, or switches their account off (they are signed out at once).
+         */
+        put: operations["change_user_users__username__put"];
+        post?: never;
+        /** Remove User */
+        delete: operations["remove_user_users__username__delete"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/users/{username}/password": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Reset Password
+         * @description Sets a new password for someone who forgot theirs. Every device of theirs is signed out.
+         */
+        post: operations["reset_password_users__username__password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Audit Log
+         * @description The activity log, newest first: every office change, sign-in and refused sign-in.
+         */
+        get: operations["audit_log_audit_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -318,6 +443,26 @@ export interface paths {
         };
         /** Plan */
         get: operations["plan_plan_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/plan/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Plan Preview
+         * @description A draft plan for a later day from the orders entered for it so far. Not saved and not sent to drivers.
+         */
+        get: operations["plan_preview_plan_preview_get"];
         put?: never;
         post?: never;
         delete?: never;
@@ -623,6 +768,27 @@ export interface paths {
 export type webhooks = Record<string, never>;
 export interface components {
     schemas: {
+        /**
+         * AuditEntry
+         * @description One change, sign-in or refused sign-in: who, when and what. Kept for AUDIT_KEEP_DAYS.
+         */
+        AuditEntry: {
+            /** Time */
+            time: string;
+            /** Actor */
+            actor: string;
+            /** Actorname */
+            actorName: string;
+            /** Action */
+            action: string;
+            /** Detail */
+            detail: string;
+            /**
+             * Address
+             * @default
+             */
+            address: string;
+        };
         /** Availability */
         Availability: {
             /** Available */
@@ -931,6 +1097,11 @@ export interface components {
         };
         /** Login */
         Login: {
+            /**
+             * Username
+             * @default
+             */
+            username?: string;
             /** Password */
             password: string;
         };
@@ -999,6 +1170,8 @@ export interface components {
             collectFrom?: string | null;
             /** Collectuntil */
             collectUntil?: string | null;
+            /** Deliveron */
+            deliverOn?: string | null;
         };
         /** NewTruck */
         NewTruck: {
@@ -1020,6 +1193,20 @@ export interface components {
             spare?: boolean;
             /** Base */
             base?: string | null;
+        };
+        /** NewUser */
+        NewUser: {
+            /** Username */
+            username: string;
+            /** Name */
+            name: string;
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "admin" | "dispatcher" | "viewer";
+            /** Password */
+            password: string;
         };
         /** Option */
         Option: {
@@ -1056,6 +1243,8 @@ export interface components {
             collectFrom: string | null;
             /** Collectuntil */
             collectUntil: string | null;
+            /** Deliveron */
+            deliverOn: string | null;
             /** Id */
             id: string;
             /** Position */
@@ -1163,6 +1352,8 @@ export interface components {
             collectFrom: string | null;
             /** Collectuntil */
             collectUntil: string | null;
+            /** Deliveron */
+            deliverOn: string | null;
             /** Id */
             id: string;
             /** Position */
@@ -1187,6 +1378,28 @@ export interface components {
              * @default []
              */
             truckIds: string[];
+            /**
+             * Due
+             * @default true
+             */
+            due: boolean;
+            /**
+             * Carriedover
+             * @default false
+             */
+            carriedOver: boolean;
+        };
+        /** PasswordChange */
+        PasswordChange: {
+            /** Current */
+            current: string;
+            /** New */
+            new: string;
+        };
+        /** PasswordReset */
+        PasswordReset: {
+            /** Password */
+            password: string;
         };
         /** Plan */
         Plan: {
@@ -1486,6 +1699,12 @@ export interface components {
             role: ("office" | "driver") | null;
             /** Truckid */
             truckId: string | null;
+            /** Username */
+            username: string | null;
+            /** Name */
+            name: string | null;
+            /** Access */
+            access: ("admin" | "dispatcher" | "viewer") | null;
         };
         /** Signature */
         Signature: {
@@ -1815,6 +2034,49 @@ export interface components {
              */
             driverSignIn: boolean;
         };
+        /**
+         * User
+         * @description A person's account as the Users screen shows it (never the password hash).
+         */
+        User: {
+            /** Username */
+            username: string;
+            /** Name */
+            name: string;
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "admin" | "dispatcher" | "viewer";
+            /** Disabled */
+            disabled: boolean;
+            /** Createdat */
+            createdAt: string;
+            /** Createdby */
+            createdBy: string;
+            /** Lastsignin */
+            lastSignIn: string | null;
+            /**
+             * Owner
+             * @default false
+             */
+            owner: boolean;
+        };
+        /** UserChange */
+        UserChange: {
+            /** Name */
+            name: string;
+            /**
+             * Access
+             * @enum {string}
+             */
+            access: "admin" | "dispatcher" | "viewer";
+            /**
+             * Disabled
+             * @default false
+             */
+            disabled?: boolean;
+        };
         /** ValidationError */
         ValidationError: {
             /** Location */
@@ -1934,6 +2196,225 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    logout_everywhere_auth_logout_everywhere_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+        };
+    };
+    change_password_auth_password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    users_users_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"][];
+                };
+            };
+        };
+    };
+    add_user_users_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["NewUser"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    change_user_users__username__put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["UserChange"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["User"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    remove_user_users__username__delete: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    reset_password_users__username__password_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                username: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PasswordReset"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    audit_log_audit_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AuditEntry"][];
+                };
             };
         };
     };
@@ -2474,6 +2955,37 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Plan"];
+                };
+            };
+        };
+    };
+    plan_preview_plan_preview_get: {
+        parameters: {
+            query: {
+                day: string;
+            };
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Plan"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };

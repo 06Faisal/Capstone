@@ -478,10 +478,10 @@ def test_collecting_waits_for_loading_at_the_depot(empty):
 
 def test_a_change_being_made_is_not_made_again_meanwhile(client):
     svc = _svc(client)
-    assert svc.store.once_reserve("office:k-0000-0001")  # keys are kept per sign-in; here the office (no password locally)
+    assert svc.store.once_reserve("office:owner:k-0000-0001")  # keys are kept per sign-in; here the owner (no password locally)
     r = client.post("/driver/C-04/problems", json={"kind": "other"}, headers={"Idempotency-Key": "k-0000-0001"})
     assert r.status_code == 409 and "already" in r.json()["detail"]
-    svc.store.once_release("office:k-0000-0001")
+    svc.store.once_release("office:owner:k-0000-0001")
     assert client.post("/driver/C-04/problems", json={"kind": "other"}, headers={"Idempotency-Key": "k-0000-0001"}).status_code == 201
 
 

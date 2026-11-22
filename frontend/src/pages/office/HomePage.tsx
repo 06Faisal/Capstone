@@ -42,7 +42,7 @@ export function HomePage() {
 
   return (
     <AsyncView state={state}>{({ plan, problems, orders, trucks, meta }) => {
-      if (plan.routes.length === 0) return <NoPlan title="Overview" plan={plan} orders={orders.length} trucks={trucks.length} onChanged={() => void state.reload()} />;
+      if (plan.routes.length === 0) return <NoPlan title="Overview" plan={plan} orders={orders.filter((o) => o.due).length} trucks={trucks.length} onChanged={() => void state.reload()} />;
       const all = plan.routes.flatMap(drops);  // deliveries; collections are steps towards them
       const done = all.filter((s) => s.status === "done");
       const onTime = done.filter((s) => !s.late).length;

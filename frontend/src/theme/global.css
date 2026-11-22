@@ -57,3 +57,4 @@ button, input, select, textarea { font: inherit; color: inherit; }
   .office__top, .no-print { display: none !important; }
   body { background: #fff; }
 }
+.pre-wrap { white-space: pre-wrap; }

@@ -1,5 +1,6 @@
-# Checks every pull request and every change to main: the backend tests on SQLite and on Postgres (as in production),
-# the frontend's types, tests and build for both sites, and a driver's whole day in a real browser.
+# Checks every pull request and every change to main: Python lint and known vulnerabilities in every dependency,
+# the backend tests on SQLite and on Postgres (as in production), the frontend's types, tests and build for both sites,
+# and a driver's whole day in a real browser.
 name: CI
 
 on:
@@ -10,7 +11,32 @@ on:
 permissions:
   contents: read
 
+concurrency:  # a newer push to the same branch replaces a run still going
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
 jobs:
+  checks:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+      - run: pip install ruff pip-audit
+      - name: Python lint
+        run: ruff check .
+      - name: Known vulnerabilities in the Python packages
+        run: pip-audit -r requirements.txt
+      - name: Known vulnerabilities in the JavaScript packages
+        working-directory: frontend
+        run: npm audit --audit-level=high
+
   backend:
     runs-on: ubuntu-latest
     strategy:

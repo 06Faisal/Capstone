@@ -105,11 +105,13 @@ class DriverMixin:
         plan = self.stored_plan()
         route = self._route(plan, truck_id)
         minute = at if at is not None else live.now_minute()
-        route.readings = [r for r in route.readings if r[0] <= minute][-(config.MAX_READINGS - 1):] + [(minute, temp_c)]
+        # Kept in time order. A reading sent late (the phone had no signal) goes in its place; it never removes later ones.
+        route.readings = sorted([*route.readings, (minute, temp_c)], key=lambda r: r[0])[-config.MAX_READINGS:]
         done = {d.order_id: d for d in self.delivered() if d.truck_id == route.truck_id}
         limit = planner.alarm_limit(route.truck_type, [it for s in live.on_board(route, done) for it in s.items])
         failing = route.cooling_failed_minute is not None and route.cooling_restored_minute is None
-        recovered = temp_c <= limit and failing and minute >= route.cooling_failed_minute  # type: ignore[operator]
+        newest = minute >= route.readings[-1][0]  # a late reading from before newer ones says nothing about the truck now
+        recovered = temp_c <= limit and failing and newest and minute >= route.cooling_failed_minute  # type: ignore[operator]
         if recovered:
             route.cooling_restored_minute = minute
         self._save_plan(plan)
@@ -118,7 +120,7 @@ class DriverMixin:
                            f"Truck reads {temp_c:g} °C, within its limit of {limit:g} °C. Freshness is worked out with the cooling on from now.")
         if temp_c <= limit:
             return TemperatureResult(too_warm=False)
-        if failing:
+        if failing or not newest:
             return TemperatureResult(too_warm=True)
         note = f"Truck reads {temp_c:g} °C; it should stay at or below {limit:g} °C."
         return TemperatureResult(too_warm=True, problem=self.report_problem(route.truck_id, "cooling", note, at=minute))

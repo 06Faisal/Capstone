@@ -25,4 +25,12 @@ describe("ordersFromCsv", () => {
     expect(problems).toHaveLength(3);
     expect(ordersFromCsv("shop,product\nA,B", products, "D", "x").problems[0]).toContain("Missing");
   });
+
+  it("reads an optional delivery day, and keeps the same shop on two days as two deliveries", () => {
+    const csv = `shop,drop,product,quantity,deliver_from,deliver_until,deliver_on\nA,Hebbal,Grapes,2,08:00,09:00,2026-11-24\nA,Hebbal,Grapes,2,08:00,09:00,\nB,Hebbal,Grapes,1,08:00,09:00,24/11/2026`;
+    const { orders, problems } = ordersFromCsv(csv, products, "Depot", "2026-11-16");
+    expect(orders.map((o) => o.deliverOn)).toEqual(["2026-11-24", null]);
+    expect(problems).toHaveLength(1);
+    expect(problems[0]).toContain("deliver_on");
+  });
 });

@@ -1,4 +1,4 @@
-import type { BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode } from "./types";
+import type { AuditEntry, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`.
  * The driver's own records (loading, deliveries, temperatures, reports) go through lib/driverActions, which keeps them
@@ -6,11 +6,24 @@ import type { BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResul
 export interface Api {
   /** Whether this browser is signed in, as the office or as one truck's driver, and whether the site asks at all. */
   getSession(): Promise<Session>;
-  /** The office, with the password: everything. */
-  signIn(password: string): Promise<void>;
+  /** Office staff with their username and password; the site's owner with "owner" and the site password. */
+  signIn(username: string, password: string): Promise<void>;
   /** A driver, with their truck's number and the code from the office: only that truck. */
   signInDriver(truckId: string, code: string): Promise<void>;
   signOut(): Promise<void>;
+  /** Signs this account out on every device, this one too. */
+  signOutEverywhere(): Promise<void>;
+  /** Changes the signed-in person's own password; their other devices are signed out. */
+  changePassword(current: string, next: string): Promise<void>;
+  /** Office accounts (admins only). */
+  getUsers(): Promise<User[]>;
+  addUser(user: NewUser): Promise<User>;
+  changeUser(username: string, change: UserChange): Promise<User>;
+  /** Sets a new password for someone who forgot theirs; every device of theirs is signed out. */
+  resetPassword(username: string, password: string): Promise<void>;
+  removeUser(username: string): Promise<void>;
+  /** The activity log, newest first: who changed what and when, and every sign-in (admins only). */
+  getAudit(): Promise<AuditEntry[]>;
   /** Units, kinds of product, truck types and the depot. */
   getMeta(): Promise<Meta>;
   getProducts(): Promise<Product[]>;
@@ -44,6 +57,8 @@ export interface Api {
   setTruckAvailable(id: string, available: boolean): Promise<void>;
   removeTruck(id: string): Promise<void>;
   getPlan(): Promise<Plan>;
+  /** A draft plan for a later day from the orders entered for it so far. Not saved; drivers see nothing. */
+  previewPlan(day: string): Promise<Plan>;
   /** Plans the day again with the current orders and trucks. What happened so far is filed in the History first. */
   rebuildPlan(): Promise<Plan>;
   /** Move one delivery to another truck or place; refused with the reason if a rule would break. */

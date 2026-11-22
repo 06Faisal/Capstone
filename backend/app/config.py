@@ -23,6 +23,11 @@ SESSION_SECRET = os.getenv("SESSION_SECRET", "")
 # Error reports to Sentry (free tier), when set: the address Sentry gives for a project. Nothing personal is sent.
 SENTRY_DSN = os.getenv("SENTRY_DSN", "")
 MIN_PASSWORD_LENGTH = 12
+# The site's own account, signed in with APP_PASSWORD. Always an admin; it creates everyone else's account on the Users screen.
+OWNER_USERNAME = "owner"
+MAX_USERS = int(_float("MAX_USERS", 200))
+# Every office change and sign-in is kept in the activity log this long (0: forever).
+AUDIT_KEEP_DAYS = int(_float("AUDIT_KEEP_DAYS", 365))
 
 # Requests allowed per address. (name: (how many, in how many seconds))
 RATE_LIMITS = {
@@ -43,7 +48,9 @@ MAX_ITEMS_PER_ORDER = 20
 # Orders sent together by an uploaded list. Small enough that looking up new addresses (one a second on the free map
 # service) stays within one request's time on the server.
 BULK_ORDERS = 10
-MAX_ORDERS = int(_float("MAX_ORDERS", 300))
+MAX_ORDERS = int(_float("MAX_ORDERS", 300))  # per operating day
+# Orders may be entered for a later day, up to this many days ahead. They wait, and are planned on their day.
+MAX_DAYS_AHEAD = int(_float("MAX_DAYS_AHEAD", 30))
 MAX_TRUCKS = int(_float("MAX_TRUCKS", 60))
 MAX_PRODUCTS = int(_float("MAX_PRODUCTS", 500))
 MAX_DOOR_SECONDS = 24 * 3600
