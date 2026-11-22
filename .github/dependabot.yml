@@ -14,6 +14,10 @@ updates:
     directory: "/frontend"
     patterns: ["*"]
     multi-ecosystem-group: all-dependencies
+    ignore:
+      # openapi-typescript (which writes src/api/schema.ts) only works with TypeScript 5 so far. Remove this once it supports 7.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
     patterns: ["*"]
