@@ -54,6 +54,7 @@ export type NewUser = S["NewUser"];
 export type UserChange = S["UserChange"];
 export type Access = S["User"]["access"];
 export type AuditEntry = S["AuditEntry"];
+export type SignInAlert = S["SignInAlert"];
 export type CheckItem = S["CheckItem"];
 export type CheckResult = S["CheckResult"];
 export type CheckLine = S["CheckLine"];

@@ -1,4 +1,4 @@
-import { useState, type ReactNode } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { api } from "@/api";
 import type { HistoryDay, HistoryDelivery, MissedDelivery } from "@/api/types";
 import { SignatureLink } from "@/components/SignaturePad";
@@ -134,28 +134,72 @@ function DayPanel({ day, query, first }: { day: HistoryDay; query: string; first
   );
 }
 
-/** Finished days: every delivery with who received and signed it, what was not delivered, and the problems of the day. */
+const DAYS_PER_PAGE = 10;
+
+/** Waits until typing stops, so the server is asked once per search, not once per letter. */
+function useSettled(value: string, ms = 400) {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => { const t = window.setTimeout(() => setSettled(value), ms); return () => window.clearTimeout(t); }, [value, ms]);
+  return settled;
+}
+
+/** Finished days: every delivery with who received and signed it, what was not delivered, and the problems of the day.
+ * The server sends a few days at a time (newest first), so the screen stays quick however long the history grows. */
 export function HistoryPage() {
-  // Today first (what has been delivered so far), then the filed days.
-  const state = useAsync(async () => { const [today, past] = await Promise.all([api.getToday(), api.getHistory()]); return [today, ...past]; });
   const [query, setQuery] = useState("");
+  const [until, setUntil] = useState("");
+  const search = useSettled(query.trim());
+  // Today first (what has been delivered so far), then the filed days.
+  const state = useAsync(async () => {
+    const [today, past] = await Promise.all([api.getToday(), api.getHistory({ search, until, limit: DAYS_PER_PAGE })]);
+    return { today, past };
+  }, [search, until]);
+  const [older, setOlder] = useState<{ key: string; days: HistoryDay[]; done: boolean }>({ key: "", days: [], done: false });
+  const [loadingMore, setLoadingMore] = useState(false);
+  const [moreError, setMoreError] = useState("");
+  const key = `${search}|${until}`;
+
+  async function loadMore(last: HistoryDay) {
+    setLoadingMore(true); setMoreError("");
+    try {
+      const page = await api.getHistory({ search, until, before: last.id, limit: DAYS_PER_PAGE });
+      setOlder((o) => ({ key, days: [...(o.key === key ? o.days : []), ...page], done: page.length < DAYS_PER_PAGE }));
+    } catch (e) {
+      setMoreError((e as Error).message);
+    } finally {
+      setLoadingMore(false);
+    }
+  }
+
   return (
-    <AsyncView state={state}>{(days) => {
-      const q = query.trim().toLowerCase();
+    <AsyncView state={state}>{({ today, past }) => {
+      const q = search.toLowerCase();
+      const extra = older.key === key ? older.days : [];
+      const filed = [...past, ...extra];
+      const days = until ? filed : [today, ...filed];
       const shown = days.filter((day) => q
         ? day.delivered.some(matchDelivered(q)) || missedOf(day).some(matchMissed(q))
         : day.id !== "today" || day.delivered.length > 0 || day.problems.length > 0);
+      const more = past.length === DAYS_PER_PAGE && !(older.key === key && older.done);
       return (
         <>
           <PageHeader title="History" subtitle="Every delivery with what was handed over and who signed for it. Today is shown as it happens; each finished day is filed below." />
-          {days.length > 0 && (
-            <label className="history-search"><span className="visually-hidden">Search the history</span>
+          <div className="row-tight history-search">
+            <label className="grow"><span className="visually-hidden">Search the history</span>
               <TextInput type="search" placeholder="Search by shop, product, truck, driver or receiver" value={query} onChange={(e) => setQuery(e.target.value)} />
             </label>
-          )}
-          {days.length === 1 && days[0].delivered.length === 0 && <Notice>Nothing has been delivered yet. Deliveries appear here as soon as the receiver signs.</Notice>}
-          {days.length > 0 && q && shown.length === 0 && <Notice>Nothing matches “{query}”.</Notice>}
+            <label className="row-tight"><span className="muted small nowrap">Up to</span>
+              <TextInput type="date" aria-label="Show days up to this date" max={today.date} value={until} onChange={(e) => setUntil(e.target.value)} />
+            </label>
+            {until && <Button variant="ghost" small onClick={() => setUntil("")}>Latest</Button>}
+          </div>
+          {!q && !until && filed.length === 0 && today.delivered.length === 0 && <Notice>Nothing has been delivered yet. Deliveries appear here as soon as the receiver signs.</Notice>}
+          {(q || until) && shown.length === 0 && <Notice>{q ? `Nothing matches “${query.trim()}”` : "No days were filed"}{until ? ` up to ${until}` : ""}.</Notice>}
           {shown.map((day, i) => <DayPanel key={day.id} day={day} query={q} first={i === 0} />)}
+          {moreError && <Notice tone="error">{moreError}</Notice>}
+          {more && filed.length > 0 && (
+            <div><Button variant="secondary" disabled={loadingMore} onClick={() => void loadMore(filed[filed.length - 1])}>{loadingMore ? "Loading…" : "Show older days"}</Button></div>
+          )}
         </>
       );
     }}</AsyncView>

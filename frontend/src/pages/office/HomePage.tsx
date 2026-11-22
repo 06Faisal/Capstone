@@ -12,11 +12,12 @@ import { useAsync, useRefresh } from "@/lib/useAsync";
 import "./HomePage.css";
 
 /** One line saying what today's travel times and temperatures are based on. */
-export function ConditionsLine({ plan }: { plan: Plan }) {
+/** What the plan's figures rest on. `draft`: a plan for a later day, whose first figure is at dispatch time, not now. */
+export function ConditionsLine({ plan, draft }: { plan: Plan; draft?: boolean }) {
   const c = plan.conditions;
   return (
     <p className="muted small">
-      Outside now {temperature(c.outsideNowC)}, high {temperature(c.outsideHighC)} ({c.weather === "forecast" ? "today's forecast" : "typical for this month; the forecast could not be reached"}).
+      {draft ? "Outside at dispatch" : "Outside now"} {temperature(c.outsideNowC)}, high {temperature(c.outsideHighC)} ({c.weather === "forecast" ? (draft ? "the forecast for that day" : "today's forecast") : "typical for this month; the forecast could not be reached"}).
       {" "}Travel times use {c.traffic === "live" ? "Google traffic measured today" : "the usual traffic for the time of day"}.
     </p>
   );

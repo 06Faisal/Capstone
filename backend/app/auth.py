@@ -26,7 +26,7 @@ from urllib.parse import urlsplit
 from fastapi import HTTPException, Request, Response
 
 from . import config
-from .models import DriverAccess, OwnerAccess, UserRecord
+from .models import DriverAccess, OwnerAccess, Revoked, UserRecord
 from .store import Store
 
 COOKIE = "__Host-coldchain" if config.IS_PRODUCTION else "coldchain"  # __Host-: only this exact site, only over HTTPS
@@ -67,6 +67,8 @@ class Who:
     user: str = ""  # an office account's username
     name: str = ""  # how the activity log names them
     access: str = ""  # an office account's access: admin, dispatcher or viewer
+    nonce: str = ""  # this sign-in's own id, so signing out can end it on the server
+    expires: int = 0  # when this sign-in runs out (seconds since 1970)
 
     @property
     def scope(self) -> str:
@@ -82,8 +84,13 @@ class Who:
 OFFICE = Who("office", user=config.OWNER_USERNAME, name="Owner", access="admin")
 
 
+def session_hours(who: Who) -> float:
+    """A driver's phone stays signed in a week (it must work without signal); an office sign-in lasts one working day."""
+    return config.SESSION_HOURS if who.role == "driver" else config.OFFICE_SESSION_HOURS
+
+
 def new_token(who: Who = OFFICE) -> str:
-    claims = {"exp": int(time.time() + config.SESSION_HOURS * 3600), "n": secrets.token_hex(8), "r": who.role, "v": who.version}
+    claims = {"exp": int(time.time() + session_hours(who) * 3600), "n": secrets.token_hex(8), "r": who.role, "v": who.version}
     if who.role == "driver":
         claims |= {"t": who.truck}
     else:
@@ -105,15 +112,28 @@ def read_token(token: Optional[str]) -> Optional[Who]:
         return None
     if not isinstance(claims, dict) or not isinstance(claims.get("exp"), int) or claims["exp"] <= time.time():
         return None
-    version = claims.get("v", "")
-    if not isinstance(version, str):
+    version, nonce = claims.get("v", ""), claims.get("n", "")
+    if not isinstance(version, str) or not isinstance(nonce, str):
         return None
     if claims.get("r") == "office":
         user = claims.get("u") or config.OWNER_USERNAME  # cookies from before accounts existed belong to the owner
-        return Who("office", version=version, user=user) if isinstance(user, str) else None
+        return Who("office", version=version, user=user, nonce=nonce, expires=claims["exp"]) if isinstance(user, str) else None
     if claims.get("r") == "driver" and isinstance(claims.get("t"), str):
-        return Who("driver", claims["t"], version)
+        return Who("driver", claims["t"], version, nonce=nonce, expires=claims["exp"])
     return None
+
+
+def _revoked_key(found: Who) -> str:
+    """Starts with the day the sign-in runs out, so ended sign-ins can be cleared once they would have run out anyway."""
+    return f"{time.strftime('%Y-%m-%d', time.gmtime(found.expires))}:{found.nonce}"
+
+
+def revoke(found: Optional[Who], store: Store) -> None:
+    """Ends a sign-in on the server: its cookie is refused from now on, even a copy of it."""
+    if found is None or not found.nonce:
+        return
+    store.put("revoked", _revoked_key(found), Revoked(at=time.strftime("%Y-%m-%dT%H:%M:%SZ", time.gmtime())))
+    store.delete_before("revoked", time.strftime("%Y-%m-%d", time.gmtime()))  # those that have run out by now
 
 
 def valid_token(token: Optional[str]) -> bool:
@@ -144,16 +164,18 @@ def current(found: Optional[Who], store: Store) -> Optional[Who]:
     """`found` (read from a cookie) as it stands now, with the account's current access; None if it no longer holds."""
     if found is None:
         return None
+    if found.nonce and store.get_raw("revoked", _revoked_key(found)) is not None:  # signed out on the server
+        return None
     if found.role == "driver":
         access = store.get("driver_access", found.truck, DriverAccess)
         return found if access and hmac.compare_digest(access.version, found.version) else None
     if found.user == config.OWNER_USERNAME:
         ok = hmac.compare_digest(owner_version(store), found.version) and (config.APP_PASSWORD or not required())
-        return replace(OFFICE, version=found.version) if ok else None
+        return replace(OFFICE, version=found.version, nonce=found.nonce, expires=found.expires) if ok else None
     rec = store.get("users", found.user, UserRecord)
     if not rec or rec.disabled or not hmac.compare_digest(rec.version, found.version):
         return None
-    return Who("office", version=rec.version, user=rec.username, name=rec.name, access=rec.access)
+    return Who("office", version=rec.version, user=rec.username, name=rec.name, access=rec.access, nonce=found.nonce, expires=found.expires)
 
 
 def signed_in(request: Request, store: Store) -> bool:
@@ -161,7 +183,7 @@ def signed_in(request: Request, store: Store) -> bool:
 
 
 def set_cookie(response: Response, signed: Who = OFFICE) -> None:
-    response.set_cookie(COOKIE, new_token(signed), max_age=int(config.SESSION_HOURS * 3600), httponly=True, secure=config.IS_PRODUCTION, samesite="strict", path="/")
+    response.set_cookie(COOKIE, new_token(signed), max_age=int(session_hours(signed) * 3600), httponly=True, secure=config.IS_PRODUCTION, samesite="strict", path="/")
 
 
 def clear_cookie(response: Response) -> None:
@@ -225,10 +247,12 @@ def client_address(request: Request) -> str:
     return (request.client.host if request.client else "unknown")[:64]
 
 
-def limit(store: Store, request: Request, name: str, per_address: bool = True) -> None:
-    """Counts this request against a limit from config.RATE_LIMITS and refuses it once the limit is passed."""
+def limit(store: Store, request: Request, name: str, per_address: bool = True, signed: Optional[Who] = None) -> None:
+    """Counts this request against a limit from config.RATE_LIMITS and refuses it once the limit is passed.
+    Signed-in requests count per account (or per truck), so a whole office behind one internet address, or drivers on
+    one mobile network, never share a limit. Sign-in attempts count per address."""
     allowed_hits, window = config.RATE_LIMITS[name]
-    key = f"{name}:{client_address(request)}" if per_address else name
+    key = f"{name}:{signed.scope}" if signed is not None else f"{name}:{client_address(request)}" if per_address else name
     ok, wait = store.allow(key, allowed_hits, window)
     if not ok:
         minutes = max(1, round(wait / 60))
@@ -276,6 +300,6 @@ def guard(store: Store):
             raise HTTPException(403, "Only an admin can do this." if signed.access == "dispatcher" or request.method in ("GET", "HEAD")
                                 else "Your account can only view. Ask an admin to change your access.")
         request.state.who = signed
-        limit(store, request, "plan" if path in ("/plan/rebuild", "/plan/preview") else "write" if changes else "read")
+        limit(store, request, "plan" if path in ("/plan/rebuild", "/plan/preview") else "write" if changes else "read", signed=signed)
 
     return check

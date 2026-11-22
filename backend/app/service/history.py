@@ -66,9 +66,18 @@ class HistoryMixin:
         return HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing, missed=missed, temperatures=logs,
                           problems=sorted(problems, key=lambda x: x.time), km=round(km, 1), cost=round(cost))
 
-    def history(self) -> list[HistoryDay]:
+    def history(self, limit: int = 10, before: str | None = None, search: str | None = None, until: dt.date | None = None) -> list[HistoryDay]:
+        """Filed days, newest first, a few at a time: only the days asked for are read, so the screen stays quick however
+        long the history grows. `before`: the id of the last day already shown; `until`: the newest date wanted;
+        `search`: only days that mention it (a shop, product, truck, driver or receiver)."""
         self.stored_plan()  # a new day files yesterday first
-        return sorted(self.store.all("history", HistoryDay), key=lambda h: h.id, reverse=True)[:90]
+        cursor = before
+        if until is not None:
+            # Ids start with the date: everything on `until` sorts below the next day's date. (Not "date~": a database
+            # sorting by language rules ignores punctuation, so only letters and digits may decide the order.)
+            day_end = (until + dt.timedelta(days=1)).isoformat()
+            cursor = min(cursor, day_end) if cursor else day_end
+        return self.store.page("history", HistoryDay, limit, before=cursor, contains=(search or "").strip() or None)
 
     def history_signature(self, history_id: str, truck_id: str, order_id: str) -> Signature:
         sig = self.store.get("history-signatures", f"{history_id}:{truck_id}:{order_id}", Signature)

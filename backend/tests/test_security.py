@@ -247,7 +247,7 @@ def test_forged_and_expired_cookies_are_refused(locked, monkeypatch):
     for forged in ("", "abc", "9999999999.aaaa.bbbb", auth.new_token()[:-8] + "00000000"):
         locked.cookies.set(auth.COOKIE, forged)
         assert locked.get("/trucks").status_code == 401
-    monkeypatch.setattr(config, "SESSION_HOURS", -1)
+    monkeypatch.setattr(config, "OFFICE_SESSION_HOURS", -1)  # an office sign-in that has run out
     locked.cookies.set(auth.COOKIE, auth.new_token())
     assert locked.get("/trucks").status_code == 401
 

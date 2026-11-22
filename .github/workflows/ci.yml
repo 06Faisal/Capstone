@@ -95,7 +95,8 @@ jobs:
           VITE_APP: driver
 
   driver-day:
-    # The built driver site against the real backend, in Chromium on a phone-sized screen (e2e/test_driver_day.py).
+    # The built sites against the real backend in Chromium: a driver's day on a phone-sized screen (e2e/test_driver_day.py)
+    # and an office day with accounts and orders for later days (e2e/test_office_day.py).
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@v4
@@ -119,4 +120,9 @@ jobs:
         run: npm ci && npx vite build --outDir dist-driver
         env:
           VITE_APP: driver
+      - name: Office site
+        working-directory: frontend
+        run: npx vite build
+        env:
+          VITE_APP: office
       - run: python -m pytest -q e2e

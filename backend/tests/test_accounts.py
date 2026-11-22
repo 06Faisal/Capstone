@@ -171,3 +171,42 @@ def test_a_late_reading_never_removes_newer_ones(client, monkeypatch):
     client.post("/driver/C-01/temperature", json={"tempC": limit - 0.5, "at": "08:30"})  # taken at 08:30, sent now
     times = [r["time"] for r in client.get("/driver/C-01/route").json()["readings"]]
     assert times == ["08:40", "08:30"]  # newest first, both kept
+
+
+def test_request_limits_count_per_account_not_per_address(app, owner, monkeypatch):
+    """A whole office shares one internet address: one busy person must not use up everyone's requests."""
+    _add(owner, "ann", "dispatcher")
+    _add(owner, "ben", "dispatcher")
+    ann, ben = _sign_in(app, "ann", "a-long-first-password"), _sign_in(app, "ben", "a-long-first-password")
+    monkeypatch.setitem(config.RATE_LIMITS, "read", (3, 60))
+    assert [ann.get("/trucks").status_code for _ in range(4)] == [200, 200, 200, 429]
+    assert ben.get("/trucks").status_code == 200  # same address, own limit
+
+
+def test_signing_out_ends_the_sign_in_on_the_server(app, owner):
+    """A copy of the cookie (left on a shared computer, or stolen) stops working once its owner signs out."""
+    copy = TestClient(app)
+    copy.cookies.set(auth.COOKIE, owner.cookies.get(auth.COOKIE))
+    assert copy.get("/orders").status_code == 200
+    assert owner.post("/auth/logout").status_code == 204
+    assert copy.get("/orders").status_code == 401
+    _sign_in(app, "owner", OWNER_PASSWORD).get("/orders").raise_for_status()  # signing in again works
+
+
+def test_office_sign_ins_last_a_working_day_and_drivers_a_week(app):
+    import time
+    office = auth.read_token(auth.new_token(auth.Who("office", user="owner")))
+    driver = auth.read_token(auth.new_token(auth.Who("driver", "KA-01", "v")))
+    assert office.expires - time.time() <= config.OFFICE_SESSION_HOURS * 3600 + 5
+    assert driver.expires - time.time() > 6 * 24 * 3600
+
+
+def test_admins_are_warned_about_many_refused_sign_ins(app, owner, monkeypatch):
+    monkeypatch.setattr(config, "REFUSED_SIGN_IN_ALERT", 3)
+    assert owner.get("/audit/sign-ins").json()["alert"] is False
+    for _ in range(3):
+        TestClient(app).post("/auth/login", json={"username": "nobody", "password": "a-wrong-guess"})
+    seen = owner.get("/audit/sign-ins").json()
+    assert seen["refused"] == 3 and seen["alert"] and seen["latest"]
+    _add(owner, "dee", "dispatcher")
+    assert _sign_in(app, "dee", "a-long-first-password").get("/audit/sign-ins").status_code == 403

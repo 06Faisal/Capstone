@@ -557,3 +557,21 @@ def test_the_database_shape_is_versioned_and_updated_once(tmp_path):
     assert s.migrate() == versions[-1] and len(s._run("SELECT version FROM schema_version", (), "all")) == len(versions)  # running again changes nothing
     Store(str(tmp_path / "m.db"), url="")  # a second copy of the server starting on the same database
     assert len(s._run("SELECT version FROM schema_version", (), "all")) == len(versions)
+
+
+def test_the_history_is_read_a_few_days_at_a_time(empty):
+    """Only the days asked for are read: newest first, the next ones after the last shown, from a date, or those mentioning a shop."""
+    from app.models import HistoryDay
+    svc = _svc(empty)
+    for n in range(1, 13):
+        day = f"2026-10-{n:02d}"
+        shop = "Fresh_Mart 100%" if n == 3 else f"Shop {n}"  # LIKE's own wildcards must be searched for as plain text
+        svc.store.put("history", f"{day}-abc{n:03d}", HistoryDay(id=f"{day}-abc{n:03d}", date=day, label=shop, delivered=[], not_delivered=[f"{shop} (Milk)"], problems=[], km=0, cost=0))
+    first = empty.get("/history").json()
+    assert [d["date"] for d in first] == [f"2026-10-{n:02d}" for n in range(12, 2, -1)]  # ten, newest first
+    more = empty.get(f"/history?before={first[-1]['id']}").json()
+    assert [d["date"] for d in more] == ["2026-10-02", "2026-10-01"]
+    assert [d["date"] for d in empty.get("/history?until=2026-10-05&limit=2").json()] == ["2026-10-05", "2026-10-04"]
+    assert [d["date"] for d in empty.get("/history?search=fresh_mart 100%").json()] == ["2026-10-03"]
+    assert empty.get("/history?search=fresh%25mart").json() == []  # "%" is not a wildcard
+    assert empty.get("/history?limit=500").status_code == 422

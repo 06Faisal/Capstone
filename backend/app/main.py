@@ -6,9 +6,9 @@ import re
 import time
 import typing
 from contextlib import asynccontextmanager
-from typing import Annotated
+from typing import Annotated, Optional
 
-from fastapi import Depends, FastAPI, HTTPException, Request, Response
+from fastapi import Depends, FastAPI, HTTPException, Query, Request, Response
 from fastapi.exceptions import RequestValidationError
 from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import JSONResponse
@@ -17,7 +17,7 @@ from pydantic import Field
 from . import ai, auth, catalogue, config, live, observability
 from .models import (AuditEntry, Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, DriverCode, DriverLogin, Meta, NewOrder, NewTruck,
                      NewUser, Key, Option, Order, PasswordChange, PasswordReset, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, TruckView, Unit,
-                     User, UserChange, Username)
+                     SignInAlert, User, UserChange, Username)
 from .service import Conflict, NotFound, Service, phone_time
 from .store import Store
 
@@ -161,7 +161,10 @@ def create_app(store: Store | None = None) -> FastAPI:
         svc.audit(signed, "Driver signed in", f"Truck {signed.truck}", auth.client_address(request))
 
     @app.post("/auth/logout", tags=["access"], status_code=204)
-    def logout(response: Response) -> None:
+    def logout(request: Request, response: Response) -> None:
+        """Signs this device out. The sign-in is also ended on the server, so a copy of the cookie no longer works."""
+        if auth.required():
+            auth.revoke(auth.read_token(request.cookies.get(auth.COOKIE)), svc.store)
         auth.clear_cookie(response)
 
     @app.post("/auth/logout-everywhere", tags=["access"], status_code=204)
@@ -207,6 +210,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     def remove_user(username: Username, request: Request) -> None:
         svc.remove_user(username, request.state.who)
         note(request, "Removed an account", username)
+
+    @app.get("/audit/sign-ins", tags=["accounts"])
+    def sign_in_alert() -> SignInAlert:
+        """Refused sign-ins in the last 24 hours. Admins are warned on every screen when there are many."""
+        return svc.sign_in_alert()
 
     @app.get("/audit", tags=["accounts"])
     def audit_log() -> list[AuditEntry]:
@@ -366,9 +374,11 @@ def create_app(store: Store | None = None) -> FastAPI:
         return plan
 
     @app.get("/history", tags=["office"])
-    def history() -> list[HistoryDay]:
-        """Finished days, newest first: what was delivered, by whom, signed by whom, and what went wrong."""
-        return svc.history()
+    def history(limit: Annotated[int, Query(ge=1, le=50)] = 10, before: Annotated[Optional[Key], Query()] = None,
+                search: Annotated[Optional[str], Query(max_length=80)] = None, until: Optional[dt.date] = None) -> list[HistoryDay]:
+        """Finished days, newest first, `limit` at a time: what was delivered, by whom, signed by whom, and what went wrong.
+        The next page: `before` = the last day's id. `until`: start from this date. `search`: only days that mention it."""
+        return svc.history(limit, before, search, until)
 
     @app.get("/history/today", tags=["office"])
     def history_today() -> HistoryDay:

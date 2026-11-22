@@ -596,6 +596,18 @@ class User(Model):
     owner: bool = False  # the site's own account (APP_PASSWORD): always there, cannot be changed here
 
 
+class Revoked(Model):
+    """A sign-in ended on the server (signing out): its cookie is refused even if someone kept a copy."""
+    at: str
+
+
+class SignInAlert(Model):
+    """Refused sign-ins in the last 24 hours, for the warning admins see."""
+    refused: int
+    alert: bool  # at or above REFUSED_SIGN_IN_ALERT
+    latest: Optional[str] = None  # when the last one was
+
+
 class OwnerAccess(Model):
     """The owner's sign-in version, so "sign out everywhere" works for the site's own password too."""
     version: str

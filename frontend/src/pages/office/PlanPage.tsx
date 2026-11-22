@@ -82,7 +82,7 @@ function DraftPlan({ day }: { day: string }) {
               </div>
             </Panel>
           ) : <p className="empty">Nothing would be planned yet: no orders fit the trucks.</p>}
-          <ConditionsLine plan={plan} />
+          <ConditionsLine plan={plan} draft />
         </>
       );
     }}</AsyncView>

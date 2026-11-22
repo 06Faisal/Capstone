@@ -240,7 +240,8 @@ class PlanningMixin:
         draft = planner.build(orders, trucks, day, self.store, self.products(), live_traffic=False)
         ambient = geo.hourly_temperature(draft.depot, day, self.store)
         view = live.view_plan(draft, self.store, ambient, [], float(config.DAY_START_MINUTE), DEPOT_LABEL())
-        view.conditions = view.conditions.model_copy(update={"traffic": "typical"})
+        dispatch = planner.minute_of(config.DISPATCH_TIME)
+        view.conditions = view.conditions.model_copy(update={"traffic": "typical", "outside_now_c": round(ambient[int(dispatch // 60) % 24], 1)})
         return view
 
     def ambient(self, plan: StoredPlan) -> list[float]:

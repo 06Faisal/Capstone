@@ -70,7 +70,10 @@ export interface paths {
         };
         get?: never;
         put?: never;
-        /** Logout */
+        /**
+         * Logout
+         * @description Signs this device out. The sign-in is also ended on the server, so a copy of the cookie no longer works.
+         */
         post: operations["logout_auth_logout_post"];
         delete?: never;
         options?: never;
@@ -174,6 +177,26 @@ export interface paths {
          * @description Sets a new password for someone who forgot theirs. Every device of theirs is signed out.
          */
         post: operations["reset_password_users__username__password_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/audit/sign-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign In Alert
+         * @description Refused sign-ins in the last 24 hours. Admins are warned on every screen when there are many.
+         */
+        get: operations["sign_in_alert_audit_sign_ins_get"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -571,7 +594,8 @@ export interface paths {
         };
         /**
          * History
-         * @description Finished days, newest first: what was delivered, by whom, signed by whom, and what went wrong.
+         * @description Finished days, newest first, `limit` at a time: what was delivered, by whom, signed by whom, and what went wrong.
+         *     The next page: `before` = the last day's id. `until`: start from this date. `search`: only days that mention it.
          */
         get: operations["history_history_get"];
         put?: never;
@@ -1706,6 +1730,18 @@ export interface components {
             /** Access */
             access: ("admin" | "dispatcher" | "viewer") | null;
         };
+        /**
+         * SignInAlert
+         * @description Refused sign-ins in the last 24 hours, for the warning admins see.
+         */
+        SignInAlert: {
+            /** Refused */
+            refused: number;
+            /** Alert */
+            alert: boolean;
+            /** Latest */
+            latest: string | null;
+        };
         /** Signature */
         Signature: {
             /** Shop */
@@ -2394,6 +2430,26 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_alert_audit_sign_ins_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInAlert"];
                 };
             };
         };
@@ -3120,7 +3176,12 @@ export interface operations {
     };
     history_history_get: {
         parameters: {
-            query?: never;
+            query?: {
+                limit?: number;
+                before?: string | null;
+                search?: string | null;
+                until?: string | null;
+            };
             header?: never;
             path?: never;
             cookie?: never;
@@ -3134,6 +3195,15 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["HistoryDay"][];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
                 };
             };
         };
