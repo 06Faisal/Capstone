@@ -1,17 +1,24 @@
-# Opens a pull request when a dependency has a new version or a security fix. CI checks each one before it is merged.
+# Checks every week for new versions and security fixes of every package (Python, JavaScript and the GitHub Actions
+# that CI uses) and puts them all in ONE pull request, so there is one thing to check and merge. CI tests it first.
 version: 2
+multi-ecosystem-groups:
+  all-dependencies:
+    schedule:
+      interval: weekly
 updates:
   - package-ecosystem: pip
     directory: "/"
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
   - package-ecosystem: npm
     directory: "/frontend"
-    schedule: { interval: weekly }
-    open-pull-requests-limit: 5
-    groups:
-      dev-tools:
-        dependency-type: development
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
+    ignore:
+      # openapi-typescript (which writes src/api/schema.ts) only works with TypeScript 5 so far. Remove this once it supports 7.
+      - dependency-name: typescript
+        update-types: ["version-update:semver-major"]
   - package-ecosystem: github-actions
     directory: "/"
-    schedule: { interval: monthly }
+    patterns: ["*"]
+    multi-ecosystem-group: all-dependencies
