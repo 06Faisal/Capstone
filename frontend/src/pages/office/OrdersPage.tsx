@@ -3,7 +3,7 @@ import { api } from "@/api";
 import type { Category, CheckItem, CheckLine, CheckResult, Meta, NewOrder, Order, OrderItem, OrderView, Product, Traits, Unit } from "@/api/types";
 import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, PageHeader, Pager, Panel, Select, Tabs, Tag, TextInput } from "@/components/ui";
 import { ordersFromCsv } from "@/lib/csvOrders";
-import { addDays, dayText, localDate, halfLifeText } from "@/lib/format";
+import { addDays, dayMinutes, dayText, localDate, halfLifeText } from "@/lib/format";
 import { useAsync } from "@/lib/useAsync";
 import { usePage } from "@/lib/usePage";
 
@@ -259,10 +259,12 @@ export function OrdersPage() {
     if (added) await state.reload();
   }
 
-  async function addOrder(products: Product[], depotName: string) {
+  async function addOrder(products: Product[], depotName: string, dayStartsAt: string) {
     const pickup = form.pickupChoice === "other" ? form.pickupAddress.trim() : depotName;
     if (!pickup || !form.shop.trim() || !form.drop.trim()) return setError("Fill in the pick-up location, who to deliver to and the drop location.");
-    if (!form.from || !form.until || form.from >= form.until) return setError("The delivery must start before it ends.");
+    // Times count from when the operating day starts, so a night window such as 22:00 to 02:00 is in order (as on the server).
+    if (!form.from || !form.until || dayMinutes(form.from, dayStartsAt) >= dayMinutes(form.until, dayStartsAt))
+      return setError(`The delivery must start before it ends. A window may run past midnight (22:00 to 02:00), but not past ${dayStartsAt}, when the next day starts.`);
     if (!form.packedOn) return setError("Enter the date the goods were packed.");
     const items: OrderItem[] = [];
     for (const it of form.items) { const r = toOrderItem(it, products); if (typeof r === "string") return setError(r); items.push(r); }
@@ -325,7 +327,7 @@ export function OrdersPage() {
           {saved && <Notice tone="ok">{saved}</Notice>}
           <div className="split split--even">
             <Panel title={editing ? `Edit order: ${editing.shop}` : "New order"} actions={editing ? <Button variant="ghost" small onClick={stopEdit}>Cancel</Button> : undefined}>
-              <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void addOrder(products, meta.depotName); }}>
+              <form className="stack" noValidate onSubmit={(e) => { e.preventDefault(); void addOrder(products, meta.depotName, meta.dayStartsAt); }}>
                 <div className="form-section">Where</div>
                 <Field label="Pick-up location">{(id) => (
                   <Select id={id} value={form.pickupChoice} onChange={(e) => set("pickupChoice", e.target.value)}><option value={DEPOT}>{meta.depotName} (your depot)</option><option value="other">Another address</option></Select>

@@ -1,6 +1,7 @@
 import { useState, type FormEvent } from "react";
 import { api } from "@/api";
 import { Button, Field, Notice, PageHeader, Panel, Tag, TextInput } from "@/components/ui";
+import { alertsOn, setAlerts } from "@/lib/alerts";
 import { useWho } from "@/lib/session";
 import { ACCESS_TEXT, MIN_PASSWORD } from "./UsersPage";
 
@@ -14,6 +15,15 @@ export function AccountPage() {
   const [error, setError] = useState("");
   const [done, setDone] = useState("");
   const [busy, setBusy] = useState(false);
+  const [alerts, setAlertsState] = useState(alertsOn);
+  const [alertNote, setAlertNote] = useState("");
+
+  async function toggleAlerts() {
+    const on = !alerts;
+    const allowed = await setAlerts(on);
+    setAlertsState(on);
+    setAlertNote(on && !allowed ? "Sound is on. The browser did not allow notifications; allow them for this site in its settings to see them in other tabs too." : "");
+  }
 
   async function change(e: FormEvent) {
     e.preventDefault();
@@ -47,6 +57,12 @@ export function AccountPage() {
             <div><span className="muted">Username</span><div className="strong">{who.username}</div></div>
             {who.access && <p className="muted small" style={{ margin: 0 }}>{ACCESS_TEXT[who.access].text}</p>}
             <div><Button variant="secondary" onClick={() => void everywhere()}>Sign out on every device</Button></div>
+            <div className="stack-sm">
+              <span className="strong">Problem alerts on this computer</span>
+              <span className="muted small">A sound and a notification as soon as a driver reports a problem, also when the app is in another tab.</span>
+              <div><Button variant={alerts ? "secondary" : "primary"} small onClick={() => void toggleAlerts()}>{alerts ? "Turn alerts off" : "Turn alerts on"}</Button></div>
+              {alertNote && <span className="small text-warn">{alertNote}</span>}
+            </div>
           </div>
         </Panel>
         <Panel title="Change your password">

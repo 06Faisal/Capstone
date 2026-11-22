@@ -145,6 +145,20 @@ class Store:
         rows = self._run("SELECT id, body FROM records WHERE collection=? ORDER BY seq DESC LIMIT ?", (collection, int(limit)), "all")
         return [m for m in (self._load(collection, r[0], r[1], model) for r in rows) if m is not None]
 
+    def page(self, collection: str, model: Type[M], limit: int, before: Optional[str] = None, contains: Optional[str] = None) -> list[M]:
+        """Records with the highest keys first (keys that start with a date: newest first), at most `limit`, with a key
+        below `before` when given, and whose saved text contains `contains` (any case) when given. Only those are read."""
+        sql, args = "SELECT id, body FROM records WHERE collection=?", [collection]
+        if before:
+            sql += " AND id < ?"
+            args.append(before)
+        if contains:
+            escaped = contains.lower().replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
+            sql += " AND LOWER(body) LIKE ? ESCAPE '\\'"
+            args.append(f"%{escaped}%")
+        rows = self._run(sql + " ORDER BY id DESC LIMIT ?", (*args, int(limit)), "all")
+        return [m for m in (self._load(collection, r[0], r[1], model) for r in rows) if m is not None]
+
     def keys(self, collection: str) -> list[str]:
         return [row[0] for row in self._run("SELECT id FROM records WHERE collection = ?", (collection,), "all")]
 

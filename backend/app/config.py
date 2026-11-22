@@ -15,7 +15,10 @@ def _float(name: str, default: float) -> float:
 # On Vercel (or with ENV=production) a password is always required; without APP_PASSWORD the API refuses every request.
 IS_PRODUCTION = bool(os.getenv("VERCEL")) or os.getenv("ENV", "").lower() == "production"
 APP_PASSWORD = os.getenv("APP_PASSWORD", "")
-SESSION_HOURS = _float("SESSION_HOURS", 24 * 7)
+SESSION_HOURS = _float("SESSION_HOURS", 24 * 7)  # a driver's phone: a week, so it keeps working without signal
+OFFICE_SESSION_HOURS = _float("OFFICE_SESSION_HOURS", 12)  # an office sign-in: one working day
+# Admins are warned on every office screen when there were this many refused sign-ins in the last 24 hours.
+REFUSED_SIGN_IN_ALERT = int(_float("REFUSED_SIGN_IN_ALERT", 5))
 # Signs the sign-in cookie. Set a long random value in the server settings (e.g. `python -c "import secrets; print(secrets.token_hex(32))"`).
 # Without it, a key is derived from APP_PASSWORD with a deliberately slow function, so a stolen cookie cannot be used to
 # test password guesses quickly. Changing either signs everyone out.

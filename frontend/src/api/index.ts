@@ -41,6 +41,7 @@ export const api: Api = {
   resetPassword: (username, password) => call(`/users/${id(username)}/password`, post({ password })),
   removeUser: (username) => call(`/users/${id(username)}`, { method: "DELETE" }),
   getAudit: () => call("/audit"),
+  getSignInAlert: () => call("/audit/sign-ins"),
   getMeta: () => call("/meta"),
   getProducts: () => call("/products"),
   addProduct: (product) => call("/products", post(product)),
@@ -66,7 +67,10 @@ export const api: Api = {
   chooseOption: (problemId, optionId) => call(`/problems/${id(problemId)}/choose`, post({ optionId })),
   getSummary: () => call("/summary"),
   getSignature: (truckId, orderId) => call(`/signatures/${id(truckId)}/${id(orderId)}`),
-  getHistory: () => call("/history"),
+  getHistory: (options = {}) => {
+    const query = new URLSearchParams(Object.entries(options).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));
+    return call(`/history${query.size ? `?${query}` : ""}`);
+  },
   getToday: () => call("/history/today"),
   getHistorySignature: (historyId, truckId, orderId) => call(`/history/${id(historyId)}/signatures/${id(truckId)}/${id(orderId)}`),
   getDriverRoute: (truckId) => call(`/driver/${id(truckId)}/route`),

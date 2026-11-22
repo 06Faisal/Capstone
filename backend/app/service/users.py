@@ -10,7 +10,7 @@ import uuid
 from typing import Optional
 
 from .. import auth, config, live
-from ..models import AuditEntry, NewUser, OwnerAccess, PasswordChange, User, UserChange, UserRecord
+from ..models import AuditEntry, NewUser, OwnerAccess, PasswordChange, SignInAlert, User, UserChange, UserRecord
 
 from .core import Conflict, NotFound
 
@@ -149,3 +149,9 @@ class UsersMixin:
 
     def audit_log(self, limit: int = 500) -> list[AuditEntry]:
         return self.store.latest("audit", AuditEntry, limit)
+
+    def sign_in_alert(self) -> SignInAlert:
+        """Refused sign-ins (office and drivers) in the last 24 hours, from the newest lines of the activity log."""
+        since = (_now() - dt.timedelta(hours=24)).isoformat(timespec="seconds")
+        refused = [e for e in self.store.latest("audit", AuditEntry, 1000) if e.time >= since and e.action.startswith("Refused")]
+        return SignInAlert(refused=len(refused), alert=len(refused) >= config.REFUSED_SIGN_IN_ALERT, latest=refused[0].time if refused else None)

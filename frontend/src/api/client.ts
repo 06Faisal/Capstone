@@ -1,4 +1,4 @@
-import type { AuditEntry, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
+import type { AuditEntry, SignInAlert, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`.
  * The driver's own records (loading, deliveries, temperatures, reports) go through lib/driverActions, which keeps them
@@ -24,6 +24,8 @@ export interface Api {
   removeUser(username: string): Promise<void>;
   /** The activity log, newest first: who changed what and when, and every sign-in (admins only). */
   getAudit(): Promise<AuditEntry[]>;
+  /** Refused sign-ins in the last 24 hours (admins only). */
+  getSignInAlert(): Promise<SignInAlert>;
   /** Units, kinds of product, truck types and the depot. */
   getMeta(): Promise<Meta>;
   getProducts(): Promise<Product[]>;
@@ -35,8 +37,8 @@ export interface Api {
   check(items: CheckItem[]): Promise<CheckResult>;
   /** Today's orders, with whether each was delivered. */
   getOrders(): Promise<OrderView[]>;
-  /** Finished days, newest first. */
-  getHistory(): Promise<HistoryDay[]>;
+  /** Finished days, newest first, a few at a time: after the day `before` (an id), from the date `until`, or only those mentioning `search`. */
+  getHistory(options?: { before?: string; until?: string; search?: string; limit?: number }): Promise<HistoryDay[]>;
   /** Today so far, in the same form as a filed day. */
   getToday(): Promise<HistoryDay>;
   getHistorySignature(historyId: string, truckId: string, orderId: string): Promise<Signature>;

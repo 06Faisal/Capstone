@@ -18,7 +18,7 @@ There are two parts:
 4. **Live map.** See every truck on the map, which deliveries are done, and the temperatures each driver has entered.
 5. **Problems.** When a driver reports a breakdown, a cooling failure or heavy traffic, the app compares the choices (wait, send the spare truck, change the order) and suggests the cheapest.
 6. **Day report.** A summary of what was delivered, on time and fresh, and what it cost.
-7. **History.** Every finished day: each delivery with what was handed over, who received it and their signature, what was left over and the problems of the day. Searchable by shop, product, truck, driver or receiver. **Deliveries CSV** and **Temperatures CSV** download a day's records for audits or a spreadsheet.
+7. **History.** Every finished day: each delivery with what was handed over, who received it and their signature, what was left over and the problems of the day. Searchable by shop, product, truck, driver or receiver, and by date (**Up to**). Ten days are shown at a time; **Show older days** loads more. **Deliveries CSV** and **Temperatures CSV** download a day's records for audits or a spreadsheet.
 8. **Users** (admins only). Everyone's account, and the **activity log**: who changed what and when, every sign-in and every refused sign-in.
 
 When later days have orders, the Plan screen shows a **Day** choice. A later day shows a **draft plan** from the orders entered for it so far, to check in advance that they fit your trucks. The draft is not saved and drivers do not see it; every truck counts as available. The real plan is made on the day with that day's orders, trucks and traffic.
@@ -59,9 +59,11 @@ Put one product on each row. Rows with the same shop, address, times and day bec
    - **Viewer**: can see every screen but cannot change anything.
 3. Each person changes their first password under their name at the top right (**Your account**). Passwords need 12 characters or more.
 
-A change of access counts at once. **Switch off** or **Remove** signs the person out straight away, and **New password** signs them out on every device. Anyone can use **Sign out on every device** on their own account, for example when a laptop is lost. Admins cannot switch off or remove their own account, so the office can never lock itself out. The server keeps only a salted hash of each password.
+An office sign-in lasts one working day (`OFFICE_SESSION_HOURS`, 12 hours); a driver's phone stays signed in for a week so it keeps working without signal. **Sign out** ends the sign-in on the server too, so a copy of it left on a shared computer no longer works. A change of access counts at once. **Switch off** or **Remove** signs the person out straight away, and **New password** signs them out on every device. Anyone can use **Sign out on every device** on their own account, for example when a laptop is lost. Admins cannot switch off or remove their own account, so the office can never lock itself out. The server keeps only a salted hash of each password.
 
-Every change made in the office is written to the activity log under the name of the person who made it. Passwords and codes are never written to the log. The log is kept for `AUDIT_KEEP_DAYS` (365 days by default).
+Every change made in the office is written to the activity log under the name of the person who made it. Passwords and codes are never written to the log. The log is kept for `AUDIT_KEEP_DAYS` (365 days by default). When there are 5 or more refused sign-ins in 24 hours (`REFUSED_SIGN_IN_ALERT`), admins see a warning at the top of every screen.
+
+**Problem alerts:** under **Your account**, **Turn alerts on** makes that computer play a sound and show a notification as soon as a driver reports a problem, also when the app is in another tab. The Problems count in the menu updates by itself every 20 seconds.
 
 **Drivers:** each driver has their own sign-in, and their phone sees only their own truck.
 
@@ -73,7 +75,7 @@ Every change made in the office is written to the activity log under the name of
 
 Office staff can also sign in to the driver site with their own account, to see any truck.
 
-After five wrong passwords or codes from one place, sign-in from there is paused for 15 minutes. Wrong tries from elsewhere never stop you signing in, so use long passwords (12 characters or more).
+After five wrong passwords or codes from one place, sign-in from there is paused for 15 minutes. Once signed in, request limits count per person (or per truck), so a whole office behind one internet connection, or drivers on the same mobile network, never use up each other's requests. Wrong tries from elsewhere never stop you signing in, so use long passwords (12 characters or more).
 
 On a phone, a driver's changes still waiting for signal are never sent under another truck's sign-in. If a driver signs out before they are sent, they stay on the phone and go out when that truck signs in again; the phone asks before signing out.
 
@@ -107,11 +109,11 @@ Tests:
 
 - `python -m pytest -q` in `backend`: the whole day (planning, problems, history, security). `tests/test_units.py` alone checks the freshness formulas, the day's clock and the route solver in a few seconds. With `TEST_DATABASE_URL` set to an empty Postgres database, the tests run on Postgres instead (they empty it each time).
 - `npm test` in `frontend`.
-- A driver's day in a real browser (`e2e/test_driver_day.py`): the office adds a truck and two deliveries, then the driver signs in on a phone-sized screen, loads the truck and delivers both stops with a signature. Build the driver site first:
+- In a real browser (`e2e/`): a driver's day (`test_driver_day.py`: the driver signs in on a phone-sized screen, loads the truck and delivers both stops with a signature) and an office day (`test_office_day.py`: accounts for a dispatcher and a viewer, a truck, orders for today and a later day, today's plan and the draft, and what a viewer may not do). Build both sites first:
 
   ```
   pip install -r e2e/requirements.txt && python -m playwright install chromium
-  cd frontend && VITE_APP=driver npx vite build --outDir dist-driver && cd ..
+  cd frontend && VITE_APP=driver npx vite build --outDir dist-driver && VITE_APP=office npx vite build && cd ..
   python -m pytest -q e2e
   ```
 
@@ -134,8 +136,12 @@ The repository is set up for Vercel with a Postgres database. Set these in the p
 | `SENTRY_DSN` | No | A Sentry project's address, to be told about server errors (Sentry's free plan is enough). |
 | `HISTORY_KEEP_DAYS` | No | How long finished days, with receivers' names and signatures, are kept. Default 365; 0 keeps them forever. |
 | `AUDIT_KEEP_DAYS` | No | How long the activity log is kept. Default 365; 0 keeps it forever. |
+| `OFFICE_SESSION_HOURS`, `SESSION_HOURS` | No | How long an office sign-in lasts (default 12 hours) and a driver's phone (default a week). |
+| `REFUSED_SIGN_IN_ALERT` | No | How many refused sign-ins in 24 hours make admins see a warning. Default 5. |
 
 Never put a password or key in the code or in a file that is committed.
+
+**Previews:** every pull request gets its own preview site. Unless the database is set to branch per preview, previews use the live database, so anything entered there is real. To give each preview its own copy: in Vercel, open **Storage**, the Neon database, **Projects**, and for this project tick **Preview** under creating a database branch for deployments.
 
 ## Traffic and weather
 
