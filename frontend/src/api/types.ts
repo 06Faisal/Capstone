@@ -49,6 +49,11 @@ export type TemperatureResult = S["TemperatureResult"];
 
 export type Meta = S["Meta"];
 export type Session = S["Session"];
+export type User = S["User"];
+export type NewUser = S["NewUser"];
+export type UserChange = S["UserChange"];
+export type Access = S["User"]["access"];
+export type AuditEntry = S["AuditEntry"];
 export type CheckItem = S["CheckItem"];
 export type CheckResult = S["CheckResult"];
 export type CheckLine = S["CheckLine"];

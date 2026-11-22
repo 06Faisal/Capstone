@@ -13,11 +13,17 @@ There are two parts:
 
 1. **Trucks.** Add your trucks: a name or number, the type (chilled, cool or frozen), how many crates it holds and the driver. A truck kept at another depot gets that depot's address; it starts and ends its day there. Switch off any truck that is not working today. **Edit** changes a truck's type, size, driver or depot later; a truck out with goods on board cannot be changed until it is back.
 2. **Orders.** Add each delivery: the shop, its address, what to deliver and how much, and the hours the shop accepts deliveries. If the goods are not at a depot, choose "Another address" for the pick-up: the truck that delivers them collects them there first. Give the supplier's **collection hours** too if they only hand goods over at certain times. Start typing a product name and its storage temperature and half-life (how long until it has lost half its freshness) fill in. New products are remembered. You can also upload a list as a CSV file (see below).
+   **Deliver on** is today unless you choose a later day (up to 30 days ahead). Orders for a later day wait under **Later days** on the Orders screen and are planned on their day. An order whose day passed without it being delivered is marked **Carried over** and planned today.
 3. **Plan.** The app plans the routes by itself. Check them; any order it could not fit is listed with the reason. Each delivery shows its expected freshness on arrival and its **risk**: hours on the road × how fast the goods spoil. At 2% or more it is marked **Risky trip**.
 4. **Live map.** See every truck on the map, which deliveries are done, and the temperatures each driver has entered.
 5. **Problems.** When a driver reports a breakdown, a cooling failure or heavy traffic, the app compares the choices (wait, send the spare truck, change the order) and suggests the cheapest.
 6. **Day report.** A summary of what was delivered, on time and fresh, and what it cost.
 7. **History.** Every finished day: each delivery with what was handed over, who received it and their signature, what was left over and the problems of the day. Searchable by shop, product, truck, driver or receiver. **Deliveries CSV** and **Temperatures CSV** download a day's records for audits or a spreadsheet.
+8. **Users** (admins only). Everyone's account, and the **activity log**: who changed what and when, every sign-in and every refused sign-in.
+
+When later days have orders, the Plan screen shows a **Day** choice. A later day shows a **draft plan** from the orders entered for it so far, to check in advance that they fit your trucks. The draft is not saved and drivers do not see it; every truck counts as available. The real plan is made on the day with that day's orders, trucks and traffic.
+
+Each order in the list has a **Check on map** link showing where the app found its address. If the place is wrong, add the area or town to the address.
 
 When adding a truck you can mark it as a **spare**: it stays at its depot and is used only when another truck has a problem.
 
@@ -40,11 +46,22 @@ Save the sheet as CSV with these columns in the first row:
 shop, drop, product, quantity, unit, deliver_from, deliver_until, packed_on
 ```
 
-Put one product on each row. Rows with the same shop, address and times become one delivery. Times look like `08:00`. `unit` and `packed_on` may be left empty. Products must already be in the product list (add a new one once with the form). Optional columns: `pickup`, the address to collect the goods from when they are not at the depot, and `collect_from` / `collect_until`, the hours they can be collected there. Any number of rows can be uploaded; they are sent ten at a time.
+Put one product on each row. Rows with the same shop, address, times and day become one delivery. An optional `deliver_on` column (`2026-11-24`) sets the day; empty means today. Times look like `08:00`. `unit` and `packed_on` may be left empty. Products must already be in the product list (add a new one once with the form). Optional columns: `pickup`, the address to collect the goods from when they are not at the depot, and `collect_from` / `collect_until`, the hours they can be collected there. Any number of rows can be uploaded; they are sent ten at a time.
 
 ## Signing in
 
-**Office:** one password (`APP_PASSWORD`) for everyone in the office. It opens everything.
+**Office:** everyone has their own username and password.
+
+1. The first time, sign in as **`owner`** with the site password (`APP_PASSWORD`). The owner is always an admin.
+2. On **Users**, add an account for each person: their name, a username, a first password (press **Suggest** for one) and their access:
+   - **Admin**: everything, including accounts and the activity log.
+   - **Dispatcher**: the day's work (orders, trucks, the plan, problems, drivers' codes), but not accounts.
+   - **Viewer**: can see every screen but cannot change anything.
+3. Each person changes their first password under their name at the top right (**Your account**). Passwords need 12 characters or more.
+
+A change of access counts at once. **Switch off** or **Remove** signs the person out straight away, and **New password** signs them out on every device. Anyone can use **Sign out on every device** on their own account, for example when a laptop is lost. Admins cannot switch off or remove their own account, so the office can never lock itself out. The server keeps only a salted hash of each password.
+
+Every change made in the office is written to the activity log under the name of the person who made it. Passwords and codes are never written to the log. The log is kept for `AUDIT_KEEP_DAYS` (365 days by default).
 
 **Drivers:** each driver has their own sign-in, and their phone sees only their own truck.
 
@@ -54,9 +71,11 @@ Put one product on each row. Rows with the same shop, address and times become o
 
 **New code** signs the old phone out straight away, for example when a phone is lost or another driver takes the truck. **Stop** ends the truck's sign-in, and removing a truck ends it too. The server keeps only a salted hash of each code, so even someone with a copy of the database cannot read them.
 
-Office staff can still open the driver site with the office password, to see any truck.
+Office staff can also sign in to the driver site with their own account, to see any truck.
 
-After five wrong passwords or codes from one place, sign-in from there is paused for 15 minutes. Wrong tries from elsewhere never stop you signing in, so use a long office password (12 characters or more).
+After five wrong passwords or codes from one place, sign-in from there is paused for 15 minutes. Wrong tries from elsewhere never stop you signing in, so use long passwords (12 characters or more).
+
+On a phone, a driver's changes still waiting for signal are never sent under another truck's sign-in. If a driver signs out before they are sent, they stay on the phone and go out when that truck signs in again; the phone asks before signing out.
 
 ## What may be entered
 
@@ -66,7 +85,7 @@ The app refuses values that cannot be right, and says why:
 - A quantity is above 0 and at most 100,000.
 - Storage temperatures are between −90 and 40 °C.
 - A product's half-life is at least 1 hour and at most 5 years.
-- A day holds at most 300 orders and 60 trucks.
+- A day holds at most 300 orders, and the fleet at most 60 trucks. Orders can be entered up to 30 days ahead (`MAX_DAYS_AHEAD`).
 
 ## Running it on your own computer
 
@@ -96,7 +115,7 @@ Tests:
   python -m pytest -q e2e
   ```
 
-GitHub runs all of them for every pull request, the backend tests on both SQLite and Postgres.
+GitHub runs all of them for every pull request, the backend tests on both SQLite and Postgres. It also lints the Python code (`ruff check .`) and checks every Python and JavaScript package for known vulnerabilities (`pip-audit`, `npm audit`). Dependabot opens a pull request each week when a package has a new version or a security fix.
 
 ## Putting it online
 
@@ -104,7 +123,7 @@ The repository is set up for Vercel with a Postgres database. Set these in the p
 
 | Name | Needed | What it is |
 |---|---|---|
-| `APP_PASSWORD` | Yes | The password for the site. Without it the online site refuses every request. Use 12 characters or more. |
+| `APP_PASSWORD` | Yes | The owner's password (username `owner`, always an admin), used to set up everyone else's account. Without it the online site refuses every request. Use 12 characters or more. |
 | `SESSION_SECRET` | Recommended | A long random value that signs the sign-in cookie, for example from `python -c "import secrets; print(secrets.token_hex(32))"`. Changing it signs everyone out. |
 | `DATABASE_URL` | Yes | The Postgres database. Vercel sets this when you add a Neon database. |
 | `GOOGLE_MAPS_SERVER_KEY` | No | A Google Maps Platform key with the Routes API enabled, for live traffic. See below. |
@@ -114,6 +133,7 @@ The repository is set up for Vercel with a Postgres database. Set these in the p
 | `DAY_STARTS_AT` | No | When one operating day ends and the next begins. Default `04:00`, so a night shift until 03:59 belongs to the evening it started. |
 | `SENTRY_DSN` | No | A Sentry project's address, to be told about server errors (Sentry's free plan is enough). |
 | `HISTORY_KEEP_DAYS` | No | How long finished days, with receivers' names and signatures, are kept. Default 365; 0 keeps them forever. |
+| `AUDIT_KEEP_DAYS` | No | How long the activity log is kept. Default 365; 0 keeps it forever. |
 
 Never put a password or key in the code or in a file that is committed.
 
@@ -157,7 +177,7 @@ The operating day runs from `DAY_STARTS_AT` (04:00) to 04:00 the next morning, s
 
 ## Code layout
 
-- `backend/app/main.py`: the web API (routes, request ids). `auth.py`: who is signed in (office or one truck's driver) and what each may reach. `service/`: what each endpoint does, one file per area: `orders`, `trucks`, `planning`, `driver`, `problems`, `history`.
+- `backend/app/main.py`: the web API (routes, request ids, the activity log). `auth.py`: who is signed in (an office account or one truck's driver) and what each may reach. `service/`: what each endpoint does, one file per area: `orders`, `trucks`, `planning`, `driver`, `problems`, `history`, `users`.
 - `backend/app/planner.py` and `vrp.py`: building the day's plan and the OR-Tools model. `quality.py`: freshness. `geo.py`: addresses, roads and traffic. `store.py`: the database and its changes.
 - `frontend/src/pages/office` and `pages/driver`: the two sites' screens; `lib/`: shared logic (CSV, the phone's outbox, formatting), each with its tests.
 

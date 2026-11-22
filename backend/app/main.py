@@ -1,4 +1,5 @@
 """HTTP API for the Cold-Chain Console. Run: uvicorn app.main:app --reload  (docs at /docs while developing)."""
+import datetime as dt
 import json
 import logging
 import re
@@ -14,8 +15,9 @@ from fastapi.responses import JSONResponse
 from pydantic import Field
 
 from . import ai, auth, catalogue, config, live, observability
-from .models import (Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, DriverCode, DriverLogin, Meta, NewOrder, NewTruck,
-                     Key, Option, Order, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, TruckView, Unit)
+from .models import (AuditEntry, Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, DriverCode, DriverLogin, Meta, NewOrder, NewTruck,
+                     NewUser, Key, Option, Order, PasswordChange, PasswordReset, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, TruckView, Unit,
+                     User, UserChange, Username)
 from .service import Conflict, NotFound, Service, phone_time
 from .store import Store
 
@@ -25,7 +27,8 @@ ONCE_KEY = re.compile(r"[A-Za-z0-9-]{8,64}")
 FIELD_NAMES = {"capacity": "How many crates it holds", "id": "Truck name", "driver": "Driver's name", "shop": "Deliver to", "drop": "Drop location",
                "pickup": "Pick-up location", "quantity": "Quantity", "halfLifeHours": "Freshness halves after", "storageMinC": "Keep at least",
                "storageMaxC": "Keep at most", "deliverFrom": "Deliver from", "deliverUntil": "Deliver until", "packedOn": "Packed on", "product": "Product name",
-               "name": "Product name", "receivedBy": "Received by", "tempC": "Temperature", "lat": "Latitude", "lng": "Longitude", "note": "Note", "password": "Password", "items": "Products"}
+               "name": "Name", "receivedBy": "Received by", "tempC": "Temperature", "lat": "Latitude", "lng": "Longitude", "note": "Note", "password": "Password", "items": "Products",
+               "username": "Username", "access": "Access", "deliverOn": "Delivery date", "new": "New password", "current": "Current password"}
 
 
 def _plain(errors: list[dict]) -> str:
@@ -122,18 +125,29 @@ def create_app(store: Store | None = None) -> FastAPI:
     async def _invalid(_: Request, e: RequestValidationError):
         return JSONResponse(status_code=422, content={"detail": _plain(e.errors())})
 
+    def note(request: Request, action: str, detail: str = "") -> None:
+        """One line in the activity log for a change that was made, naming who made it (see service/users.py)."""
+        svc.audit(getattr(request.state, "who", None), action, detail, auth.client_address(request))
+
     # ---- signing in
     @app.get("/auth/session", tags=["access"])
     def session(request: Request) -> Session:
         signed = auth.who(request, svc.store)
-        return Session(signed_in=signed is not None, required=auth.required(), role=signed and signed.role, truck_id=(signed.truck or None) if signed else None)
+        office = signed is not None and signed.role == "office"
+        return Session(signed_in=signed is not None, required=auth.required(), role=signed and signed.role, truck_id=(signed.truck or None) if signed else None,
+                       username=signed.user if office else None, name=(signed.name or signed.user) if office else None, access=signed.access if office else None)  # type: ignore[arg-type, union-attr]
 
     @app.post("/auth/login", tags=["access"], status_code=204)
     def login(body: Login, request: Request, response: Response) -> None:
+        """Office staff sign in with their username and password; the owner with `owner` (or no username) and APP_PASSWORD."""
         auth.limit(svc.store, request, "login")
-        if not auth.password_matches(body.password):
-            raise HTTPException(401, "That password is not right.")
-        auth.set_cookie(response)
+        signed = svc.office_sign_in(body.username, body.password)
+        if not signed:
+            typed = body.username.strip().lower()[:40] or config.OWNER_USERNAME
+            svc.audit(None, "Refused sign-in", f"Wrong username or password for “{typed}”.", auth.client_address(request), actor=typed)
+            raise HTTPException(401, "That username and password do not match.")
+        auth.set_cookie(response, signed)
+        svc.audit(signed, "Signed in", "", auth.client_address(request))
 
     @app.post("/auth/driver-login", tags=["access"], status_code=204)
     def driver_login(body: DriverLogin, request: Request, response: Response) -> None:
@@ -141,12 +155,63 @@ def create_app(store: Store | None = None) -> FastAPI:
         auth.limit(svc.store, request, "login")
         signed = svc.driver_sign_in(body.truck_id, body.code)
         if not signed:
+            svc.audit(None, "Refused driver sign-in", f"Wrong code for truck “{body.truck_id.strip()[:40]}”.", auth.client_address(request), actor="driver")
             raise HTTPException(401, "That truck number and code do not match. Check them with the office.")
         auth.set_cookie(response, signed)
+        svc.audit(signed, "Driver signed in", f"Truck {signed.truck}", auth.client_address(request))
 
     @app.post("/auth/logout", tags=["access"], status_code=204)
     def logout(response: Response) -> None:
         auth.clear_cookie(response)
+
+    @app.post("/auth/logout-everywhere", tags=["access"], status_code=204)
+    def logout_everywhere(request: Request, response: Response) -> None:
+        """Signs this account out on every device, this one too (for a lost laptop or phone)."""
+        svc.sign_out_everywhere(request.state.who)
+        auth.clear_cookie(response)
+        note(request, "Signed out on every device")
+
+    @app.post("/auth/password", tags=["access"], status_code=204)
+    def change_password(body: PasswordChange, request: Request, response: Response) -> None:
+        """Changes the signed-in person's own password. Their other devices are signed out; this one stays signed in."""
+        auth.limit(svc.store, request, "login")  # it tests a password, so it counts like signing in
+        auth.set_cookie(response, svc.change_password(request.state.who, body))
+        note(request, "Changed own password")
+
+    # ---- accounts (admin only, see auth.office_may)
+    @app.get("/users", tags=["accounts"])
+    def users() -> list[User]:
+        return svc.users()
+
+    @app.post("/users", tags=["accounts"], status_code=201)
+    def add_user(body: NewUser, request: Request) -> User:
+        """A new account for someone in the office, with a first password they change after signing in."""
+        user = svc.add_user(body, request.state.who)
+        note(request, "Added an account", f"{user.username} ({user.name}), {user.access}")
+        return user
+
+    @app.put("/users/{username}", tags=["accounts"])
+    def change_user(username: Username, body: UserChange, request: Request) -> User:
+        """Changes someone's name or access, or switches their account off (they are signed out at once)."""
+        user = svc.change_user(username, body, request.state.who)
+        note(request, "Changed an account", f"{user.username}: {user.access}{', switched off' if user.disabled else ''}")
+        return user
+
+    @app.post("/users/{username}/password", tags=["accounts"], status_code=204)
+    def reset_password(username: Username, body: PasswordReset, request: Request) -> None:
+        """Sets a new password for someone who forgot theirs. Every device of theirs is signed out."""
+        svc.reset_password(username, body.password)
+        note(request, "Set a new password", username)
+
+    @app.delete("/users/{username}", tags=["accounts"], status_code=204)
+    def remove_user(username: Username, request: Request) -> None:
+        svc.remove_user(username, request.state.who)
+        note(request, "Removed an account", username)
+
+    @app.get("/audit", tags=["accounts"])
+    def audit_log() -> list[AuditEntry]:
+        """The activity log, newest first: every office change, sign-in and refused sign-in."""
+        return svc.audit_log()
 
     # ---- reference data
     @app.get("/health", tags=["reference"])
@@ -172,8 +237,10 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.products()
 
     @app.post("/products", tags=["reference"], status_code=201)
-    def add_product(p: Product) -> Product:
-        return svc.add_product(p)
+    def add_product(p: Product, request: Request) -> Product:
+        saved = svc.add_product(p)
+        note(request, "Saved a product", saved.name)
+        return saved
 
     @app.post("/products/traits", tags=["reference"])
     def traits(q: TraitsQuestion) -> TraitsSuggestion:
@@ -194,80 +261,109 @@ def create_app(store: Store | None = None) -> FastAPI:
         return svc.orders_view()
 
     @app.post("/orders", tags=["office"], status_code=201)
-    def add_order(o: NewOrder) -> Order:
-        return svc.add_order(o)
+    def add_order(o: NewOrder, request: Request) -> Order:
+        order = svc.add_order(o)
+        note(request, "Added an order", f"{order.shop} ({order.id}), {order.deliver_on:%d %b} {order.deliver_from} to {order.deliver_until}")
+        return order
 
     @app.post("/orders/bulk", tags=["office"])
-    def add_orders(orders: Annotated[list[NewOrder], Field(min_length=1, max_length=config.BULK_ORDERS)]) -> BulkResult:
+    def add_orders(orders: Annotated[list[NewOrder], Field(min_length=1, max_length=config.BULK_ORDERS)], request: Request) -> BulkResult:
         """Several orders at once, from an uploaded list (sent in groups of BULK_ORDERS)."""
-        return svc.add_orders(orders)
+        result = svc.add_orders(orders)
+        if result.added:
+            note(request, "Uploaded orders", f"{result.added} added" + (f", {len(result.problems)} refused" if result.problems else ""))
+        return result
 
     @app.put("/orders/{order_id}", tags=["office"])
-    def update_order(order_id: Key, o: NewOrder) -> Order:
+    def update_order(order_id: Key, o: NewOrder, request: Request) -> Order:
         """Change an order. Before the trucks leave the plan follows by itself; after that, the Plan screen offers a new plan."""
-        return svc.update_order(order_id, o)
+        order = svc.update_order(order_id, o)
+        note(request, "Changed an order", f"{order.shop} ({order.id})")
+        return order
 
     @app.delete("/orders/{order_id}", tags=["office"], status_code=204)
-    def remove_order(order_id: Key) -> None:
+    def remove_order(order_id: Key, request: Request) -> None:
         svc.remove_order(order_id)
+        note(request, "Removed an order", order_id)
 
     @app.get("/trucks", tags=["office"])
     def trucks() -> list[TruckView]:
         return svc.trucks_view()
 
     @app.post("/trucks", tags=["office"], status_code=201)
-    def add_truck(t: NewTruck) -> Truck:
-        return svc.add_truck(t)
+    def add_truck(t: NewTruck, request: Request) -> Truck:
+        truck = svc.add_truck(t)
+        note(request, "Added a truck", f"{truck.id}, {truck.type}, {truck.capacity:g} crates, driver {truck.driver}")
+        return truck
 
     @app.put("/trucks/{truck_id}", tags=["office"])
-    def update_truck(truck_id: TruckId, body: NewTruck) -> Truck:
+    def update_truck(truck_id: TruckId, body: NewTruck, request: Request) -> Truck:
         """Changes a truck's type, size, driver, depot or spare role. Its name stays."""
-        return svc.update_truck(truck_id, body)
+        truck = svc.update_truck(truck_id, body)
+        note(request, "Changed a truck", f"{truck.id}, {truck.type}, {truck.capacity:g} crates, driver {truck.driver}")
+        return truck
 
     @app.delete("/trucks/{truck_id}", tags=["office"], status_code=204)
-    def remove_truck(truck_id: TruckId) -> None:
+    def remove_truck(truck_id: TruckId, request: Request) -> None:
         svc.remove_truck(truck_id)
+        note(request, "Removed a truck", truck_id)
 
     @app.post("/trucks/{truck_id}/driver-code", tags=["office"], status_code=201)
-    def new_driver_code(truck_id: TruckId) -> DriverCode:
+    def new_driver_code(truck_id: TruckId, request: Request) -> DriverCode:
         """A new sign-in code for the truck's driver, shown this once. The phone signed in with the old code is signed out."""
-        return svc.new_driver_code(truck_id)
+        code = svc.new_driver_code(truck_id)
+        note(request, "Made a driver code", truck_id)  # never the code itself
+        return code
 
     @app.delete("/trucks/{truck_id}/driver-code", tags=["office"], status_code=204)
-    def remove_driver_code(truck_id: TruckId) -> None:
+    def remove_driver_code(truck_id: TruckId, request: Request) -> None:
         """The truck's driver can no longer sign in; a phone signed in now is signed out."""
         svc.remove_driver_code(truck_id)
+        note(request, "Stopped a driver's sign-in", truck_id)
 
     @app.post("/trucks/{truck_id}/available", tags=["office"], status_code=204)
-    def set_available(truck_id: TruckId, body: Availability) -> None:
+    def set_available(truck_id: TruckId, body: Availability, request: Request) -> None:
         svc.set_available(truck_id, body.available)
+        note(request, "Switched a truck on" if body.available else "Switched a truck off", truck_id)
 
     @app.get("/plan", tags=["office"])
     def plan() -> Plan:
         return svc.plan()
 
+    @app.get("/plan/preview", tags=["office"])
+    def plan_preview(day: dt.date) -> Plan:
+        """A draft plan for a later day from the orders entered for it so far. Not saved and not sent to drivers."""
+        return svc.preview(day)
+
     @app.post("/plan/rebuild", tags=["office"])
-    def rebuild() -> Plan:
+    def rebuild(request: Request) -> Plan:
         """Plan the day again with the current orders and trucks. What happened so far is filed in the history first; delivered orders are not planned again."""
         svc.rebuild()
-        return svc.plan()
+        plan = svc.plan()
+        note(request, "Planned the day again", f"{len(plan.routes)} trucks, {sum(len(r.stops) for r in plan.routes)} stops, {len(plan.unplanned)} not planned")
+        return plan
 
     @app.get("/problems", tags=["office"])
     def problems() -> list[Problem]:
         return svc.problems()
 
     @app.post("/problems/{problem_id}/choose", tags=["office"])
-    def choose(problem_id: Key, body: Choice) -> Problem:
-        return svc.choose(problem_id, body)
+    def choose(problem_id: Key, body: Choice, request: Request) -> Problem:
+        problem = svc.choose(problem_id, body)
+        chosen = next((o.name for o in problem.options if o.id == problem.chosen_option_id), body.option_id)
+        note(request, "Decided a problem", f"{problem.title}: {chosen}")
+        return problem
 
     @app.get("/summary", tags=["office"])
     def summary() -> DaySummary:
         return svc.summary()
 
     @app.post("/plan/move", tags=["office"])
-    def move_stop(move: StopMove) -> Plan:
+    def move_stop(move: StopMove, request: Request) -> Plan:
         """Move one delivery to another truck, or to another place in a truck's order. Refused, with the reason, if a rule would break."""
-        return svc.move_stop(move)
+        plan = svc.move_stop(move)
+        note(request, "Moved a delivery", f"Stop {move.stop_id} from {move.from_truck} to {move.to_truck}, place {move.to_position}")
+        return plan
 
     @app.get("/history", tags=["office"])
     def history() -> list[HistoryDay]:

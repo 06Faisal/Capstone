@@ -51,6 +51,32 @@ describe("outbox", () => {
     await expect(outbox.submit({ truck: "C-01", kind: "temperature", label: "t", path: "/x", body: { tempC: 99 } })).rejects.toThrow("at most 40");
   });
 
+  it("still sends after a check with nothing waiting (the phone coming back online, the app shown again)", async () => {
+    const server = fakeServer();
+    server.online = true;
+    const outbox = await freshOutbox();
+    await outbox.flush();  // what the 'online' and 'visibilitychange' events do, here with an empty outbox
+    const sent = await outbox.submit({ truck: "C-01", kind: "temperature", label: "t", path: "/x", body: { tempC: 3 } });
+    expect(sent.sent).toBe(true);
+    expect(server.got).toHaveLength(1);
+  });
+
+  it("keeps another truck's changes until that truck signs in again on the phone", async () => {
+    const server = fakeServer();
+    const outbox = await freshOutbox();
+    outbox.setOutboxSender("C-01");
+    await outbox.submit({ truck: "C-01", kind: "temperature", label: "t", path: "/driver/C-01/temperature", body: { tempC: 3 } });
+    outbox.setOutboxSender("C-02");  // C-01's driver signed out without signal; C-02's driver signed in
+    server.online = true;
+    await outbox.submit({ truck: "C-02", kind: "temperature", label: "t", path: "/driver/C-02/temperature", body: { tempC: 4 } });
+    expect(server.got.map((g) => g.body.tempC)).toEqual([4]);  // C-01's reading is not sent with C-02's sign-in
+    expect(outbox.waitingFor("C-01")).toBe(1);
+    outbox.setOutboxSender("C-01");
+    await outbox.flush();
+    expect(server.got.map((g) => g.body.tempC)).toEqual([4, 3]);
+    expect(outbox.waitingFor("C-01")).toBe(0);
+  });
+
   it("treats 'already delivered' after a lost answer as done", async () => {
     const server = fakeServer();
     server.online = true;

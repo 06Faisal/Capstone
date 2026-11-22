@@ -408,10 +408,10 @@ def _home(truck: Truck, depot: LatLng) -> LatLng:
     return truck.base_position or depot
 
 
-def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store: Store, products, earliest: float = 0) -> StoredPlan:
+def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store: Store, products, earliest: float = 0, live_traffic: bool = True) -> StoredPlan:
     """Plans `orders` on `trucks`. Each truck leaves its depot at the dispatch time, or at `earliest` if that is later
     (a plan made during the day starts from now, not from the morning). Goods to be collected elsewhere are collected
-    by the same truck before it drops them."""
+    by the same truck before it drops them. Without `live_traffic` (a draft for a later day) the usual traffic is used."""
     depot = depot_position(store)
     ambient = geo.hourly_temperature(depot, day, store)
     dispatch_min = max(minute_of(config.DISPATCH_TIME), round(earliest))
@@ -474,7 +474,8 @@ def build(orders: Sequence[Order], trucks: Sequence[Truck], day: dt.date, store:
     by_node = {n: (p, kind) for p in parts for n, kind in ((p.drop, "drop"), (p.collect, "collect")) if n is not None}
     nodes = range(len(bases), len(points))
 
-    geo.refresh_live_traffic(points, store)  # only with a Google key; otherwise typical traffic is used
+    if live_traffic:
+        geo.refresh_live_traffic(points, store)  # only with a Google key; otherwise typical traffic is used
     minutes, km = geo.free_flow(points, store)
     load = [0.0] * len(points)
     value = [0.0] * len(points)

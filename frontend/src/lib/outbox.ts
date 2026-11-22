@@ -65,15 +65,32 @@ async function post(job: Job): Promise<Answer> {
 /** The server's answers to changes sent by `flush`, for `submit` to pick up. */
 const answers = new Map<string, Answer>();
 
+/** The truck whose driver is signed in on this phone; null for office staff, who may send for any truck. A change saved
+ * for another truck (its driver signed out before there was signal) waits until that truck signs in again, because the
+ * server would refuse it from this sign-in and it would be lost. */
+let sender: string | null = null;
+export function setOutboxSender(truck: string | null) {
+  sender = truck;
+  if (jobs.length) void flush();
+}
+const mine = (job: Job) => sender === null || job.truck.toLowerCase() === sender.toLowerCase();
+
+/** Changes saved on this phone for a truck, still waiting to be sent. */
+export const waitingFor = (truck: string) => jobs.filter((j) => j.truck.toLowerCase() === truck.toLowerCase()).length;
+
 /** Sends what is waiting, oldest first, one at a time. Stops at the first one that cannot be sent yet, so the order is kept. */
 export function flush(): Promise<void> {
   flushing ??= (async () => {
+    // Wait one tick before anything else. Without it, a run with nothing to send finishes (and clears `flushing`) before
+    // `flushing` is set to it, which would leave `flushing` set for good and stop every later change from being sent.
+    await Promise.resolve();
     try {
-      while (jobs.length) {
-        const job = jobs[0];
+      for (;;) {
+        const job = jobs.find(mine);
+        if (!job) break;
         const answer = await post(job);
         if (!answer.ok && answer.retry) break;
-        jobs = jobs.slice(1);
+        jobs = jobs.filter((j) => j.id !== job.id);
         answers.set(job.id, answer);
         // "Already delivered" or "already loaded" means an earlier try arrived: nothing is lost.
         if (!answer.ok && !/already/i.test(answer.message)) refused = [...refused, `${job.label}: ${answer.message}`];

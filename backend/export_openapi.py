@@ -1,7 +1,6 @@
 """Writes the API description that the frontend's types are generated from.
 Usage: python export_openapi.py ../frontend/src/api/openapi.json"""
 import json
-import os
 import sys
 
 from app.main import app  # noqa: E402
