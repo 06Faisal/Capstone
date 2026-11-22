@@ -117,7 +117,7 @@ Tests:
   python -m pytest -q e2e
   ```
 
-GitHub runs all of them for every pull request, the backend tests on both SQLite and Postgres. It also lints the Python code (`ruff check .`) and checks every Python and JavaScript package for known vulnerabilities (`pip-audit`, `npm audit`). Dependabot opens a pull request each week when a package has a new version or a security fix.
+GitHub runs all of them for every pull request, the backend tests on both SQLite and Postgres. It also lints the Python code (`ruff check .`) and checks every Python and JavaScript package for known vulnerabilities (`pip-audit`, `npm audit`). Once a week, Dependabot opens a single pull request with every package that has a new version or a security fix; CI tests it before it is merged.
 
 ## Putting it online
 
