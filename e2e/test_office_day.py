@@ -70,7 +70,8 @@ def _menu(page: Page):
 
 
 def _go(page: Page, screen: str) -> None:
-    _menu(page).get_by_role("link", name=screen, exact=True).click()
+    """By the link's address: its text gains a count (\"Trucks 1\") once the menu's counts have loaded."""
+    _menu(page).locator(f'a[href="/{screen.lower()}"]').click()
 
 
 def _add_account(page: Page, name: str, username: str, access: str, password: str) -> None:

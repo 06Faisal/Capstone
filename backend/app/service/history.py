@@ -73,7 +73,9 @@ class HistoryMixin:
         self.stored_plan()  # a new day files yesterday first
         cursor = before
         if until is not None:
-            day_end = f"{until.isoformat()}~"  # ids start with the date, and "~" sorts after the rest of any id that day
+            # Ids start with the date: everything on `until` sorts below the next day's date. (Not "date~": a database
+            # sorting by language rules ignores punctuation, so only letters and digits may decide the order.)
+            day_end = (until + dt.timedelta(days=1)).isoformat()
             cursor = min(cursor, day_end) if cursor else day_end
         return self.store.page("history", HistoryDay, limit, before=cursor, contains=(search or "").strip() or None)
 
