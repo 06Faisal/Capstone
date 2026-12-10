@@ -30,7 +30,7 @@ SITE = "http://127.0.0.1:4175"
 def servers():
     _free(8000), _free(4175)
     db = Path(tempfile.mkdtemp()) / "office.db"
-    env = {**os.environ, "APP_PASSWORD": OWNER_PASSWORD, "COLDCHAIN_DB": str(db), "USE_ONLINE_SERVICES": "0", "SESSION_SECRET": "e2e" * 16, "PLAN_SECONDS": "2"}
+    env = {**os.environ, "APP_PASSWORD": OWNER_PASSWORD, "COLDCHAIN_DB": str(db), "USE_ONLINE_SERVICES": "0", "SESSION_SECRET": "e2e" * 16, "PLAN_SECONDS": "2", "COLDCHAIN_NO_ENV_FILE": "1"}
     backend = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8000"], cwd=ROOT / "backend", env=env, start_new_session=True)
     site = subprocess.Popen(["npx", "vite", "preview", "--port", "4175", "--strictPort", "--host", "127.0.0.1"],
                             cwd=ROOT / "frontend", env={**os.environ, "VITE_APP": "office"}, start_new_session=True)

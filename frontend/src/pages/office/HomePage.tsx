@@ -69,7 +69,7 @@ export function HomePage() {
           </section>
 
           {plan.outdated && (
-            <Notice tone="warn"><div className="row-between"><span><b>Orders or trucks changed after the trucks left.</b> Today's plan does not include the changes yet.</span><LinkButton to="/plan" small>Review on the Plan screen</LinkButton></div></Notice>
+            <Notice tone="warn"><div className="row-action"><span><b>Orders or trucks changed after the trucks left.</b> Today's plan does not include the changes yet.</span><LinkButton to="/plan" small>Review on the Plan screen</LinkButton></div></Notice>
           )}
           {plan.unplanned.length > 0 && <Notice tone="error"><b>Not in today's plan.</b> {plan.unplanned.join(" ")}</Notice>}
           <StaleNotice plan={plan} onChanged={() => void state.reload()} />

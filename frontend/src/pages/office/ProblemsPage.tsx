@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { api } from "@/api";
 import { AsyncView, Button, Notice, PageHeader, Panel, Tag } from "@/components/ui";
+import { DriverRequests } from "@/components/DriverRequests";
 import { rupees } from "@/lib/format";
 import { useAsync, useRefresh } from "@/lib/useAsync";
 
@@ -19,6 +20,8 @@ export function ProblemsPage() {
   }
 
   return (
+    <>
+    <DriverRequests />
     <AsyncView state={state}>{(problems) => {
       // The one waiting for a decision comes first; otherwise the latest report.
       const problem = problems.find((p) => p.options.length > 0 && !p.chosenOptionId) ?? problems[0];
@@ -123,5 +126,6 @@ export function ProblemsPage() {
         </>
       );
     }}</AsyncView>
+    </>
   );
 }

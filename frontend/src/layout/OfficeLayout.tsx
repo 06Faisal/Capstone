@@ -29,9 +29,10 @@ export function OfficeLayout() {
   // Loaded again on every screen change and every 20 seconds, so the counts follow what was just added or decided
   // here and what drivers report meanwhile.
   const counts = useAsync(async () => {
-    const [orders, trucks, problems, signIns] = await Promise.all([api.getOrders(), api.getTrucks(), api.getProblems(), admin ? api.getSignInAlert() : Promise.resolve(null)]);
+    const [orders, trucks, problems, requests, signIns] = await Promise.all([api.getOrders(), api.getTrucks(), api.getProblems(), api.getPermissions(), admin ? api.getSignInAlert() : Promise.resolve(null)]);
     const open = problems.filter((p) => p.options.length > 0 && !p.chosenOptionId);
-    return { counts: { "/orders": orders.filter((o) => o.due).length, "/trucks": trucks.filter((t) => t.availableToday).length, "/problems": open.length } as Record<string, number>, open, signIns };
+    const asking = requests.filter((p) => p.status === "waiting");
+    return { counts: { "/orders": orders.filter((o) => o.due).length, "/trucks": trucks.filter((t) => t.availableToday).length, "/problems": open.length + asking.length } as Record<string, number>, open, asking, signIns };
   }, [pathname, admin]);
   useRefresh(counts.reload, 20_000);
   const c = counts.data?.counts;
@@ -44,6 +45,16 @@ export function OfficeLayout() {
       for (const p of open.filter((x) => !seen.current!.has(x.id))) announce(`Truck ${p.truckId}: ${p.title}`, "A driver reported a problem. Open Problems to choose what to do.");
     }
     seen.current = new Set(open.map((p) => p.id));
+  }, [counts.data]);
+  // The same for a driver asking to load or deliver away from the place: they wait at the truck for the answer.
+  const seenAsks = useRef<Set<string> | null>(null);
+  useEffect(() => {
+    const asking = counts.data?.asking;
+    if (!asking) return;
+    if (seenAsks.current) {
+      for (const p of asking.filter((x) => !seenAsks.current!.has(x.id))) announce(`Truck ${p.truckId} asks to ${p.action} at ${p.place}`, `Not at the place: “${p.reason}”. Open Problems to allow or refuse.`);
+    }
+    seenAsks.current = new Set(asking.map((p) => p.id));
   }, [counts.data]);
   const signIns = counts.data?.signIns;
   return (

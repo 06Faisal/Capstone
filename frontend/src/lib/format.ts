@@ -65,3 +65,6 @@ export const addDays = (iso: string, days: number) => {
   d.setDate(d.getDate() + days);
   return localDate(d);
 };
+
+/** A distance as a driver says it: "350 m", "3.2 km". */
+export const awayText = (m: number) => (m >= 1000 ? `${(m / 1000).toFixed(1)} km` : `${Math.round(m / 10) * 10} m`);

@@ -2,6 +2,36 @@
 import os
 from pathlib import Path
 
+
+def _read_env_files() -> None:
+    """On your own computer, settings may also go in backend/.env or backend/.env.local (as `NAME=value` lines; .env.local
+    wins). A variable already set in the environment always wins over both. Not read on the server (Vercel sets its own),
+    nor when COLDCHAIN_NO_ENV_FILE is set: the tests set it, so they never pick up your keys or your live database."""
+    if os.getenv("VERCEL") or os.getenv("COLDCHAIN_NO_ENV_FILE"):
+        return
+    found: dict[str, str] = {}
+    for name in (".env", ".env.local"):
+        path = Path(__file__).resolve().parent.parent / name
+        if not path.is_file():
+            continue
+        for line in path.read_text(encoding="utf-8", errors="replace").splitlines():
+            line = line.strip()
+            if not line or line.startswith("#") or "=" not in line:
+                continue
+            key, value = line.removeprefix("export ").split("=", 1)
+            value = value.strip()
+            if len(value) >= 2 and value[0] == value[-1] and value[0] in "\"'":
+                value = value[1:-1]
+            elif " #" in value:  # a note after the value
+                value = value.split(" #", 1)[0].rstrip()
+            if key.strip() and value and value != "[SENSITIVE]":  # empty lines and Vercel's placeholders mean "not set"
+                found[key.strip()] = value
+    for key, value in found.items():
+        os.environ.setdefault(key, value)
+
+
+_read_env_files()
+
 DATA_DIR = Path(__file__).resolve().parent.parent / "data"
 # Local database file when no DATABASE_URL is set. On Vercel only /tmp is writable (and it is temporary).
 DB_PATH = Path(os.getenv("COLDCHAIN_DB", "/tmp/coldchain.db" if os.getenv("VERCEL") else DATA_DIR / "coldchain.db"))
@@ -98,7 +128,14 @@ SET_TEMP = {"chilled": 4.0, "cool": 12.5, "frozen": -18.0}  # the setting when n
 # A driver's reading above the warmest temperature the goods on board accept, plus this margin, raises a cooling problem
 # for the dispatcher (doors opening and the display's accuracy). Medicines get no margin: above their range is an excursion.
 ALARM_MARGIN_C = _float("ALARM_MARGIN_C", 1.0)
-GPS_FRESH_MINUTES = _float("GPS_FRESH_MINUTES", 5)  # a phone position older than this is ignored; the estimate is shown
+GPS_FRESH_MINUTES = _float("GPS_FRESH_MINUTES", 5)
+# A driver loads, collects or delivers only where the phone shows them: within this many metres of the place, plus the
+# phone's own GPS uncertainty (counted up to GPS_SLACK_M). Elsewhere the driver asks the office, which may allow it.
+# Generous, because a shop's place on the map can be off by a street or two. 0 switches the check off.
+ARRIVE_WITHIN_M = _float("ARRIVE_WITHIN_M", 500)
+GPS_SLACK_M = _float("GPS_SLACK_M", 250)
+GPS_VAGUE_M = _float("GPS_VAGUE_M", 1000)  # a position less exact than this counts as not known
+MAX_PERMISSIONS_PER_DAY = int(_float("MAX_PERMISSIONS_PER_DAY", 100))  # per truck  # a phone position older than this is ignored; the estimate is shown
 MAX_READINGS = 500  # temperature readings kept per truck per day
 
 # ---- Risk (paper, Section VI-E): exposure score = planned hours on the road × the product's spoilage rate,
@@ -110,6 +147,8 @@ RISK_LIMIT = _float("RISK_LIMIT", 0.02)
 # Set to 0 for the paper's pure cost objective.
 BALANCE_PER_MINUTE = _float("BALANCE_PER_MINUTE", 15)
 PLAN_SECONDS = _float("PLAN_SECONDS", 5)
+# The solver stops sooner when it has found no cheaper plan for this long (most days: about 2 seconds in all).
+STALL_SECONDS = _float("STALL_SECONDS", 1)
 # A driver's day (Motor Transport Workers Act, 1961): at most 8 hours of work (driving and unloading) and at most
 # 12 hours from leaving the depot to coming back, waits included. Stops that do not fit are left out with the reason.
 MAX_WORK_HOURS = _float("MAX_WORK_HOURS", 8)

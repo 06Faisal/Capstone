@@ -1,5 +1,5 @@
 import type { ButtonHTMLAttributes, InputHTMLAttributes, ReactNode, SelectHTMLAttributes } from "react";
-import { useId } from "react";
+import { useEffect, useId, useState } from "react";
 import { Link } from "react-router-dom";
 import { Icon } from "./Icon";
 import type { Freshness } from "@/api/types";
@@ -162,8 +162,20 @@ export function Pager({ page, pages, total, size, onPage, noun = "rows" }: { pag
 /** Shows a loading line or the error until data is there, then renders the screen. */
 export function AsyncView<T>({ state, children }: { state: { data: T | null; loading: boolean; error: string | null; reload: () => unknown }; children: (data: T) => ReactNode }) {
   if (state.error && !state.data) {
-    return <Notice tone="error"><div className="row-between"><span>This screen could not be loaded. {state.error}</span><Button variant="secondary" small onClick={() => void state.reload()}>Try again</Button></div></Notice>;
+    return <Notice tone="error"><div className="row-action"><span>This screen could not be loaded. {state.error}</span><Button variant="secondary" small onClick={() => void state.reload()}>Try again</Button></div></Notice>;
   }
-  if (!state.data) return <p className="muted" style={{ padding: 16 }}>{state.loading ? "Loading…" : "Nothing to show."}</p>;
+  if (!state.data) return state.loading ? <Loading /> : <p className="muted" style={{ padding: 16 }}>Nothing to show.</p>;
   return <>{state.error && <Notice tone="error">{state.error}</Notice>}{children(state.data)}</>;
+}
+
+/** "Loading…", and after a moment why it can take a few seconds (the routes are worked out again after a change). */
+export function Loading() {
+  const [slow, setSlow] = useState(false);
+  useEffect(() => { const t = window.setTimeout(() => setSlow(true), 2000); return () => window.clearTimeout(t); }, []);
+  return (
+    <div className="loading" role="status" aria-live="polite">
+      <span className="loading__dot" aria-hidden="true" />
+      <span className="muted">{slow ? "Working out the routes. After orders or trucks change, this takes a few seconds…" : "Loading…"}</span>
+    </div>
+  );
 }

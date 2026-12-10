@@ -4,7 +4,8 @@ import { Icon } from "@/components/Icon";
 import { AsyncView, Figure, Figures, LinkButton, Notice, Panel, StopNo, Tag } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
-import { isCollect, itemsLine, nextStop, onBoard, openStops, stopTitle } from "@/lib/format";
+import { awayText, isCollect, itemsLine, nextStop, onBoard, openStops, stopTitle } from "@/lib/format";
+import { distanceM, useFix } from "@/lib/gps";
 import { useAsync, useRefresh } from "@/lib/useAsync";
 import { useOutbox } from "@/lib/outbox";
 import { cargoChip, withPending, ItemList, routeOf, mustLoadFirst } from "./shared";
@@ -16,6 +17,7 @@ export function StopsPage() {
   const state = { ...loaded, data: loaded.data && { ...loaded.data, route: withPending(loaded.data.route, jobs) } };
   useRefresh(loaded.reload, 30_000);  // the office's decisions and changes reach the phone by themselves
   const route = state.data?.route;
+  const fix = useFix(truck);
   return (
     <DriverScreen title={truck ? `Truck ${truck}` : "Your truck"} subtitle={route ? `${route.driver}. ${route.truckType} truck, set to ${route.setTemp} °C` : undefined} cargo={route && cargoChip(route)}>
       {!truck ? <Notice>This phone has no truck yet. <Link to="/driver/truck">Choose your truck</Link>.</Notice> : (
@@ -35,7 +37,7 @@ export function StopsPage() {
                   <div><div className="next-stop__name">{stopTitle(next)}</div><div className="muted">{next.address}</div></div>
                   <ItemList items={next.items} title={isCollect(next) ? "Take on board here" : "Unload here"} />
                   {mustLoadFirst(route) && <Notice tone="warn">Load the truck at the depot first. Deliveries open once the goods are on board.</Notice>}
-                  <div className="muted small">Arrive about {next.eta}. {isCollect(next) ? `Collect before ${next.windowUntil}, so ${next.shop} gets it in time.` : `The shop accepts ${next.windowFrom} to ${next.windowUntil}.`}</div>
+                  <div className="muted small">{fix && !mustLoadFirst(route) ? `About ${awayText(distanceM(fix, { lat: next.position[0], lng: next.position[1] }))} from here. ` : ""}Arrive about {next.eta}. {isCollect(next) ? `Collect before ${next.windowUntil}, so ${next.shop} gets it in time.` : `The shop accepts ${next.windowFrom} to ${next.windowUntil}.`}</div>
                   <div className="grid-2">
                     <LinkButton to="/driver/map" variant="secondary"><Icon name="navigate" size={18} />Navigate</LinkButton>
                     {mustLoadFirst(route) ? <LinkButton to="/driver/load">Load the truck</LinkButton> : <LinkButton to={`/driver/unload/${encodeURIComponent(next.stopId)}`}>I have arrived</LinkButton>}

@@ -303,6 +303,9 @@ class Route(Model):
     gps: Optional[Gps] = None
     stops: list[Stop]
     readings: list[Reading]
+    load_position: Optional[LatLng] = None  # where the truck is loaded (its depot)
+    arrive_within_m: float = 0  # the phone must be this close to a place to load, collect or deliver there (0: not checked)
+    permissions: list["Permission"] = []  # this truck's requests to work away from the place, today
 
 
 class Conditions(Model):
@@ -500,6 +503,7 @@ class DeliveryRecord(Model):
     damaged: bool = False
     # The receiver's signature, drawn on the driver's phone: a PNG image as a data URL (at most about 150 KB).
     signature: Annotated[str, StringConstraints(max_length=200_000, pattern=r"^data:image/png;base64,[A-Za-z0-9+/]+={0,2}$")]
+    position: Optional[GpsFix] = None  # where the phone was when the driver confirmed (see Service._check_place)
 
 
 class Signature(Model):
@@ -531,6 +535,39 @@ class LoadingRecord(Model):
     door_seconds: int = Field(ge=0, le=config.MAX_DOOR_SECONDS)
     stops_loaded: int = Field(ge=0, le=config.MAX_ORDERS)
     at: Optional[ClockTime] = None
+    position: Optional[GpsFix] = None  # where the phone was when loading was confirmed (see Service._check_place)
+
+
+# ---------------- Working away from the place
+PermissionAction = Literal["load", "collect", "deliver"]
+
+
+class Permission(Model):
+    """A driver asks to load, collect or deliver although the phone does not show them at the place (GPS off or wrong,
+    the shop's address on the map is off, the goods were handed over down the road). The office allows or refuses it.
+    An allowed request is used once: for that one stop, today."""
+    id: str
+    truck_id: str
+    stop_id: str  # the stop (Stop.stop_id), or "loading" for loading at the depot
+    place: str  # the shop or depot, as the screens name it
+    action: PermissionAction
+    reason: str
+    distance_m: Optional[int] = None  # how far from the place the phone was when the driver asked; None: no position
+    asked_at: str
+    status: Literal["waiting", "allowed", "refused"] = "waiting"
+    decided_at: Optional[str] = None
+    decided_by: Optional[str] = None
+    used: bool = False
+
+
+class PermissionAsk(Model):
+    stop_id: Key
+    reason: Annotated[str, StringConstraints(strip_whitespace=True, min_length=3, max_length=300, pattern=r"^[^\x00-\x08\x0b-\x1f\x7f]+$")]
+    position: Optional[GpsFix] = None
+
+
+class PermissionDecision(Model):
+    allow: bool
 
 
 # ---------------- Signing in
@@ -651,3 +688,6 @@ class Session(Model):
     username: Optional[str] = None  # an office account's sign-in name ("owner" for the site's own password)
     name: Optional[str] = None
     access: Optional[Access] = None  # what an office account may do
+
+
+Route.model_rebuild()  # Route names Permission, which is defined after it

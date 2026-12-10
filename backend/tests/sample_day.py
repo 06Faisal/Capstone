@@ -1,7 +1,7 @@
 """Test data: a Bengaluru morning with 26 deliveries, six trucks plus a spare, and a breakdown at 08:31.
 Used only by the tests; the app itself starts empty."""
 from app import config, live
-from app.models import DeliveredLine, DeliveryRecord, LoadingRecord, NewOrder, NewTruck, OrderItem
+from app.models import DeliveredLine, DeliveryRecord, GpsFix, LoadingRecord, NewOrder, NewTruck, OrderItem
 from app.planner import minute_of
 from app.service import Service
 
@@ -67,17 +67,22 @@ def seed(svc: Service) -> None:
     breakdown_at = minute_of("08:31")
     broken = next((r for r in plan.routes if r.truck_id == "C-03"), None)
     for k, r in enumerate(plan.routes):
-        svc.record_loading(r.truck_id, _loading(len(r.stops), k), at=minute_of(config.DISPATCH_TIME) - 30)
+        svc.record_loading(r.truck_id, _loading(len(r.stops), k, at=plan.depot), at=minute_of(config.DISPATCH_TIME) - 30)
         limit = breakdown_at if r is broken else now
         for n, s in enumerate(r.stops, start=1):
             if s.eta + config.SERVICE_MINUTES <= limit:
                 svc.record_delivery(r.truck_id, DeliveryRecord(truck_id=r.truck_id, stop_id=s.key, door_seconds=300 + 37 * ((n + k) % 4),
                                                                delivered=[DeliveredLine(name=it.product, delivered=it.quantity, expected=it.quantity, unit=it.unit) for it in s.items],
-                                                               received_by=s.shop, signature=SIGNATURE), at=s.eta + 5)
+                                                               received_by=s.shop, signature=SIGNATURE, position=at(s.position)), at=s.eta + 5)
     if broken and now > breakdown_at:
         svc.report_problem(broken.truck_id, "breakdown", at=breakdown_at)
 
 
-def _loading(stops: int, k: int) -> LoadingRecord:
-    return LoadingRecord(door_seconds=(14 + 2 * (k % 3)) * 60, stops_loaded=stops)
+def _loading(stops: int, k: int, at: tuple[float, float]) -> LoadingRecord:
+    return LoadingRecord(door_seconds=(14 + 2 * (k % 3)) * 60, stops_loaded=stops, position=globals()["at"](at))
+
+
+def at(place: tuple[float, float]) -> GpsFix:
+    """The phone's position when it is at a place (as the driver app sends it with every record)."""
+    return GpsFix(lat=place[0], lng=place[1], accuracy_m=10)
 

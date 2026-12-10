@@ -18,7 +18,8 @@ from . import ai, auth, catalogue, config, live, observability
 from .models import (AuditEntry, Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, DriverCode, DriverLogin, Meta, NewOrder, NewTruck,
                      NewUser, Key, Option, Order, PasswordChange, PasswordReset, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, TruckView, Unit,
                      SignInAlert, User, UserChange, Username)
-from .service import Conflict, NotFound, Service, phone_time
+from .models import Permission, PermissionAsk, PermissionDecision
+from .service import Conflict, NotFound, NotThere, Service, phone_time
 from .store import Store
 
 log = logging.getLogger("coldchain.api")
@@ -120,6 +121,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     @app.exception_handler(Conflict)
     async def _conflict(_: Request, e: Conflict):
         return JSONResponse(status_code=409, content={"detail": str(e)})
+
+    @app.exception_handler(NotThere)
+    async def _not_there(_: Request, e: NotThere):
+        # The driver app recognises "not-there" and offers to ask the office for permission.
+        return JSONResponse(status_code=409, content={"detail": str(e), "code": "not-there"})
 
     @app.exception_handler(RequestValidationError)
     async def _invalid(_: Request, e: RequestValidationError):
@@ -362,6 +368,20 @@ def create_app(store: Store | None = None) -> FastAPI:
         note(request, "Decided a problem", f"{problem.title}: {chosen}")
         return problem
 
+    @app.get("/permissions", tags=["office"])
+    def permissions() -> list[Permission]:
+        """Drivers' requests to load, collect or deliver away from the place, today, newest first."""
+        return svc.permissions()
+
+    @app.post("/permissions/{permission_id}/decide", tags=["office"])
+    def decide_permission(permission_id: Key, body: PermissionDecision, request: Request) -> Permission:
+        """Allow or refuse a driver's request. An allowed request is used once, for that stop."""
+        who = getattr(request.state, "who", None)
+        p = svc.decide_permission(permission_id, body.allow, (who.name or who.user or "the office") if who else "the office")
+        note(request, "Allowed a driver's request" if body.allow else "Refused a driver's request",
+             f"Truck {p.truck_id}: {p.action} at {p.place} away from the place. Reason: {p.reason}")
+        return p
+
     @app.get("/summary", tags=["office"])
     def summary() -> DaySummary:
         return svc.summary()
@@ -420,6 +440,11 @@ def create_app(store: Store | None = None) -> FastAPI:
     def temperature(truck_id: TruckId, body: TemperatureRecord) -> TemperatureResult:
         """A temperature read off the truck's display. Too warm: a cooling problem is raised for the dispatcher."""
         return svc.record_temperature(truck_id, body.temp_c, at=phone_time(body.at))
+
+    @app.post("/driver/{truck_id}/permissions", tags=["driver"], status_code=201)
+    def ask_permission(truck_id: TruckId, body: PermissionAsk) -> Permission:
+        """The driver asks the office to allow loading, collecting or delivering where the phone does not show them at the place."""
+        return svc.ask_permission(truck_id, body)
 
     @app.post("/driver/{truck_id}/problems", tags=["driver"], status_code=201)
     def report(truck_id: TruckId, body: ProblemReport) -> Problem:

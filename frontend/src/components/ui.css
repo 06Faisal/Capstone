@@ -181,3 +181,9 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .plan-edit .btn { min-height: 32px; padding: 0 10px; }
 .plan-edit select { min-height: 32px; width: auto; }
 .driver-code { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 28px; font-weight: 700; letter-spacing: 0.12em; }
+
+/* Loading: a small pulsing dot with the text, so a wait does not look like a blank screen. */
+.loading { display: flex; align-items: center; gap: var(--s2); padding: 16px; }
+.loading__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent, currentColor); flex: 0 0 auto; animation: loading-pulse 1s ease-in-out infinite; }
+@keyframes loading-pulse { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
+@media (prefers-reduced-motion: reduce) { .loading__dot { animation: none; } }

@@ -10,7 +10,7 @@ from ..models import Gps, Model
 
 log = logging.getLogger("coldchain.service")
 DEPOT_LABEL = lambda: f"{config.DEPOT_NAME}, {config.CITY}"  # noqa: E731  # the main depot as the screens name it
-DAY_COLLECTIONS = ("plan", "problems", "options", "deliveries", "loading", "events", "signatures", "positions")
+DAY_COLLECTIONS = ("plan", "problems", "options", "deliveries", "loading", "events", "signatures", "positions", "permissions")
 
 
 class TruckGps(Model):
@@ -24,6 +24,10 @@ class NotFound(Exception):
 
 class Conflict(Exception):
     pass
+
+
+class NotThere(Conflict):
+    """The phone is not at the place the driver wants to load, collect or deliver at. The app offers to ask the office."""
 
 
 def phone_time(at: Optional[str]) -> Optional[float]:

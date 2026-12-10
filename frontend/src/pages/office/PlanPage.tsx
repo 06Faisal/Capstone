@@ -125,8 +125,8 @@ function TodayPlan() {
           {error && <Notice tone="error">{error}</Notice>}
           {plan.outdated && (
             <Notice tone="warn">
-              <div className="row-between">
-                <div style={{ maxWidth: "80ch" }}><b>Orders or trucks changed after the trucks left.</b> This plan does not include the changes yet.</div>
+              <div className="row-action">
+                <div><b>Orders or trucks changed after the trucks left.</b> This plan does not include the changes yet.</div>
                 <Button variant="secondary" disabled={busy} onClick={() => void rebuild()}>{busy ? "Planning…" : "Make a new plan"}</Button>
               </div>
             </Notice>

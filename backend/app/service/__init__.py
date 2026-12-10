@@ -4,7 +4,7 @@ Service is made of one part per area, each in its own file; they share the store
 orders (products, orders), trucks (the fleet), planning (the day's plan), driver (what drivers send),
 problems (problems on the road), history (the day report and the filed days) and users (office accounts and the activity log)."""
 from ..store import Store
-from .core import Conflict, NotFound, TruckGps, phone_time, one_at_a_time
+from .core import Conflict, NotFound, NotThere, TruckGps, phone_time, one_at_a_time
 from .driver import DriverMixin
 from .history import HistoryMixin
 from .orders import OrdersMixin
@@ -13,7 +13,7 @@ from .problems import ProblemsMixin
 from .trucks import TrucksMixin
 from .users import UsersMixin
 
-__all__ = ["Conflict", "NotFound", "Service", "TruckGps", "phone_time"]
+__all__ = ["Conflict", "NotFound", "NotThere", "Service", "TruckGps", "phone_time"]
 
 
 @one_at_a_time

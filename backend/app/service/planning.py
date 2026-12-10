@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from .. import catalogue, config, geo, live, planner
 from ..live import Delivered
-from ..models import StopMove, DoorEvent, Plan, Problem, Product
+from ..models import StopMove, DoorEvent, Permission, Plan, Problem, Product
 from ..planner import PlanRoute, StoredPlan, hhmm
 
 from .core import DAY_COLLECTIONS, DEPOT_LABEL, Conflict, NotFound, TruckGps, log
@@ -105,6 +105,8 @@ class PlanningMixin:
             return again
         plan._saved = plan.model_dump_json(by_alias=True)
         kept = {r.truck_id: (self.store.get("loading", r.truck_id, DoorEvent), self.store.get("positions", r.truck_id, TruckGps)) for r in carried}
+        # Drivers' requests to work away from a place hold for the whole day, also when the office plans it again.
+        requests = self.store.all("permissions", Permission) if old is not None and old.date == today.isoformat() else []
         if started and old is not None:
             self._archive(old, new_day=old.date != today.isoformat())
             for oid in finished:
@@ -117,6 +119,8 @@ class PlanningMixin:
                 self.store.put("loading", truck_id, loading)
             if gps:
                 self.store.put("positions", truck_id, gps)
+        for p in requests:
+            self.store.put("permissions", p.id, p)
         return plan
 
     def _delivered_items(self, plan: StoredPlan, delivered: list[Delivered]) -> dict[str, set[str]]:

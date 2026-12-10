@@ -4,10 +4,14 @@ Path-cheapest-arc first solution, improved by guided local search. Temperature c
 sets, incompatible shipments get different-vehicle constraints, and the quality-aware objective adds each
 stop's arrival time weighted by how fast its cargo loses value (the linearised term of equation 3).
 """
+import math
+import time
 from dataclasses import dataclass, field
 from typing import Optional
 
 from ortools.constraint_solver import pywrapcp, routing_enums_pb2
+
+from . import config
 
 PAISE = 100  # costs are integers in paise
 BIG = 10**12  # the solver works in 64-bit integers; nothing passed to it may exceed this
@@ -129,6 +133,17 @@ def solve_with_times(inp: VrpInput, seconds: float) -> Optional[tuple[list[list[
     params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PATH_CHEAPEST_ARC
     params.local_search_metaheuristic = routing_enums_pb2.LocalSearchMetaheuristic.GUIDED_LOCAL_SEARCH
     params.time_limit.FromMilliseconds(int(seconds * 1000))
+    # Stop early once the search has gone STALL_SECONDS without finding a cheaper plan: on most days the best plan is
+    # found well inside the time limit, and the office waits for this. `seconds` stays the upper bound for hard days.
+    best = [math.inf, time.monotonic()]
+
+    def _on_solution():
+        cost, now = routing.CostVar().Value(), time.monotonic()
+        if cost < best[0]:
+            best[0], best[1] = cost, now
+        elif now - best[1] >= config.STALL_SECONDS:
+            routing.solver().FinishCurrentSearch()
+    routing.AddAtSolutionCallback(_on_solution)
     solution = routing.SolveWithParameters(params)
     if solution is None:
         params.first_solution_strategy = routing_enums_pb2.FirstSolutionStrategy.PARALLEL_CHEAPEST_INSERTION

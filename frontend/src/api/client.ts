@@ -1,8 +1,10 @@
-import type { AuditEntry, SignInAlert, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
+import type { GpsFix, AuditEntry, SignInAlert, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Permission, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`.
  * The driver's own records (loading, deliveries, temperatures, reports) go through lib/driverActions, which keeps them
  * on the phone when there is no signal. */
+type GpsFixOrNull = GpsFix | null;
+
 export interface Api {
   /** Whether this browser is signed in, as the office or as one truck's driver, and whether the site asks at all. */
   getSession(): Promise<Session>;
@@ -68,6 +70,12 @@ export interface Api {
   getProblems(): Promise<Problem[]>;
   chooseOption(problemId: string, optionId: string): Promise<Problem>;
   getSummary(): Promise<DaySummary>;
+  /** Drivers' requests to load, collect or deliver away from the place, today. */
+  getPermissions(): Promise<Permission[]>;
+  /** Allow or refuse a driver's request; an allowed one is used once, for that stop. */
+  decidePermission(id: string, allow: boolean): Promise<Permission>;
+  /** The driver asks the office to allow loading ("loading"), collecting or delivering at a stop away from the place. */
+  askPermission(truckId: string, stopId: string, reason: string, position: GpsFixOrNull): Promise<Permission>;
   /** The receiver's signature for one delivery. */
   getSignature(truckId: string, orderId: string): Promise<Signature>;
   getDriverRoute(truckId: string): Promise<Route>;

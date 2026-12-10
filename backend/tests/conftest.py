@@ -4,9 +4,13 @@ With TEST_DATABASE_URL set (a Postgres database just for tests: it is emptied be
 Postgres instead of a SQLite file, as the server does in production. CI does both."""
 import os
 
+os.environ["COLDCHAIN_NO_ENV_FILE"] = "1"  # never your backend/.env: no real keys, never the live database
 os.environ["USE_ONLINE_SERVICES"] = "0"
 os.environ["PLAN_SECONDS"] = "2"
 os.environ["FIXED_CLOCK"] = "08:42"
+# Most tests are about other rules and send records without a phone position, so the "at the place" check is off for
+# them; tests/test_at_the_place.py switches it on (fixture `at_the_place`).
+os.environ["ARRIVE_WITHIN_M"] = "0"
 
 import pytest  # noqa: E402
 from fastapi.testclient import TestClient  # noqa: E402
@@ -52,3 +56,10 @@ def _on_postgres(monkeypatch):
     yield
     for store in opened:  # Postgres allows about 100 connections: each test gives its own back
         store.close()
+
+
+@pytest.fixture
+def at_the_place(monkeypatch):
+    """Loading, collecting and delivering need the phone at the place, as on the real server."""
+    from app import config
+    monkeypatch.setattr(config, "ARRIVE_WITHIN_M", 500.0)

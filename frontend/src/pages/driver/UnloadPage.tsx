@@ -6,6 +6,8 @@ import { DriverScreen } from "@/layout/DriverLayout";
 import { isCollect, spokenTime, stopTitle } from "@/lib/format";
 import { useDoorTimer } from "@/lib/useDoorTimer";
 import { cargoChip, useMyRoute, mustLoadFirst } from "./shared";
+import { AllowedNote, NotHere, usePlace } from "./place";
+import { useMyTruck } from "@/lib/myTruck";
 
 const UNLOADING_TARGET_MINUTES = 8;
 
@@ -22,6 +24,8 @@ export function UnloadPage() {
   const stop = route?.stops.find((s) => s.stopId === stopId);
   const collecting = Boolean(stop && isCollect(stop));
   const left = stop ? stop.items.filter((it) => (counts[it.name] ?? 0) === 0) : [];
+  const truck = useMyTruck();
+  const place = usePlace(route, stopId ?? "", stop?.position);
 
   function confirm() {
     if (!stop) return;
@@ -34,6 +38,7 @@ export function UnloadPage() {
 
   const action = route && mustLoadFirst(route) ? <LinkButton to="/driver/load" block large>Load the truck first</LinkButton>
     : stop && stop.status === "done" ? <LinkButton to="/driver" block large>Back to my stops</LinkButton>
+    : timer.phase === "closed" && stop && !place.ok ? <NotHere truck={truck} stopId={stop.stopId} name={stop.shop} place={place} reload={state.reload} />
     : timer.phase === "closed" ? <Button block large onClick={timer.open}>Doors opened: start {collecting ? "loading" : "unloading"}</Button>
     : timer.phase === "open" ? <Button block large onClick={timer.close}>Doors closed: {collecting ? "loading" : "unloading"} finished</Button>
     : <>
@@ -45,6 +50,7 @@ export function UnloadPage() {
     <DriverScreen title={stop ? stopTitle(stop) : "Unloading"} subtitle={stop && route ? `${stop.area}. Stop ${stop.number} of ${route.stops.length}` : undefined} cargo={route ? cargoChip(route) : undefined} action={stop && action}>
       <AsyncView state={state}>{() => !stop ? <Notice tone="error">This stop is not on your route.</Notice> : (
         <>
+          {stop.status !== "done" && <AllowedNote place={place} />}
           <DoorTimer timer={timer} />
           <Panel title={collecting ? "Take on board" : "Unload here"} actions={<span className="muted small">{done} of {total} done</span>} flush>
             <div className="list">

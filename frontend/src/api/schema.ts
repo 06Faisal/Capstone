@@ -548,6 +548,46 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Permissions
+         * @description Drivers' requests to load, collect or deliver away from the place, today, newest first.
+         */
+        get: operations["permissions_permissions_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/permissions/{permission_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Permission
+         * @description Allow or refuse a driver's request. An allowed request is used once, for that stop.
+         */
+        post: operations["decide_permission_permissions__permission_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/summary": {
         parameters: {
             query?: never;
@@ -771,6 +811,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/driver/{truck_id}/permissions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Permission
+         * @description The driver asks the office to allow loading, collecting or delivering where the phone does not show them at the place.
+         */
+        post: operations["ask_permission_driver__truck_id__permissions_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/driver/{truck_id}/problems": {
         parameters: {
             query?: never;
@@ -936,6 +996,7 @@ export interface components {
             damaged?: boolean;
             /** Signature */
             signature: string;
+            position?: components["schemas"]["GpsFix"] | null;
         };
         /** Depot */
         Depot: {
@@ -1118,6 +1179,7 @@ export interface components {
             stopsLoaded: number;
             /** At */
             at?: string | null;
+            position?: components["schemas"]["GpsFix"] | null;
         };
         /** Login */
         Login: {
@@ -1425,6 +1487,61 @@ export interface components {
             /** Password */
             password: string;
         };
+        /**
+         * Permission
+         * @description A driver asks to load, collect or deliver although the phone does not show them at the place (GPS off or wrong,
+         *     the shop's address on the map is off, the goods were handed over down the road). The office allows or refuses it.
+         *     An allowed request is used once: for that one stop, today.
+         */
+        Permission: {
+            /** Id */
+            id: string;
+            /** Truckid */
+            truckId: string;
+            /** Stopid */
+            stopId: string;
+            /** Place */
+            place: string;
+            /**
+             * Action
+             * @enum {string}
+             */
+            action: "load" | "collect" | "deliver";
+            /** Reason */
+            reason: string;
+            /** Distancem */
+            distanceM: number | null;
+            /** Askedat */
+            askedAt: string;
+            /**
+             * Status
+             * @default waiting
+             * @enum {string}
+             */
+            status: "waiting" | "allowed" | "refused";
+            /** Decidedat */
+            decidedAt: string | null;
+            /** Decidedby */
+            decidedBy: string | null;
+            /**
+             * Used
+             * @default false
+             */
+            used: boolean;
+        };
+        /** PermissionAsk */
+        PermissionAsk: {
+            /** Stopid */
+            stopId: string;
+            /** Reason */
+            reason: string;
+            position?: components["schemas"]["GpsFix"] | null;
+        };
+        /** PermissionDecision */
+        PermissionDecision: {
+            /** Allow */
+            allow: boolean;
+        };
         /** Plan */
         Plan: {
             conditions: components["schemas"]["Conditions"];
@@ -1712,6 +1829,21 @@ export interface components {
             stops: components["schemas"]["Stop"][];
             /** Readings */
             readings: components["schemas"]["Reading"][];
+            /** Loadposition */
+            loadPosition: [
+                number,
+                number
+            ] | null;
+            /**
+             * Arrivewithinm
+             * @default 0
+             */
+            arriveWithinM: number;
+            /**
+             * Permissions
+             * @default []
+             */
+            permissions: components["schemas"]["Permission"][];
         };
         /** Session */
         Session: {
@@ -3121,6 +3253,61 @@ export interface operations {
             };
         };
     };
+    permissions_permissions_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Permission"][];
+                };
+            };
+        };
+    };
+    decide_permission_permissions__permission_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                permission_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermissionDecision"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Permission"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
     summary_summary_get: {
         parameters: {
             query?: never;
@@ -3476,6 +3663,41 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["TemperatureResult"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_permission_driver__truck_id__permissions_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                truck_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermissionAsk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Permission"];
                 };
             };
             /** @description Validation Error */

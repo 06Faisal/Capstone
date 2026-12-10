@@ -13,7 +13,11 @@ from .core import Conflict, NotFound, TruckGps
 class ProblemsMixin:
     # ---------------- Problems
     def problems(self) -> list[Problem]:
-        self.stored_plan()
+        # Only reads: it never starts planning, so the screens that ask for problems alongside the plan do not each set
+        # off the same (slow) re-plan. Problems belong to today's plan; an older day's are filed when today's is made.
+        plan, _ = self._load_plan()
+        if plan is None or plan.date != live.today().isoformat():
+            return []
         return self.store.all("problems", Problem, newest_first=True)
 
     def report_problem(self, truck_id: str, kind: ProblemKind, note: str = "", at: Optional[float] = None) -> Problem:

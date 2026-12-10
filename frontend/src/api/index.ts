@@ -9,6 +9,11 @@ export const SIGNED_OUT = "coldchain:signed-out";
 /** The server could not be reached at all (no signal, or it is down), as opposed to an answer saying no. */
 export class OfflineError extends Error {}
 
+/** A refusal from the server. `code` names special cases, e.g. "not-there": the phone is not at the place. */
+export class RefusedError extends Error {
+  constructor(message: string, readonly code?: string) { super(message); }
+}
+
 /** Calls the backend and turns its error message into one the screens can show. */
 async function call<T>(path: string, init?: RequestInit): Promise<T> {
   let res: Response;
@@ -20,7 +25,8 @@ async function call<T>(path: string, init?: RequestInit): Promise<T> {
   if (!res.ok) {
     const body = await res.json().catch(() => null);
     if (res.status === 401 && !path.startsWith("/auth/")) window.dispatchEvent(new Event(SIGNED_OUT));
-    throw new Error(typeof body?.detail === "string" ? body.detail : res.status >= 500 ? "The server had a problem. Please try again." : "The request was not accepted.");
+    throw new RefusedError(typeof body?.detail === "string" ? body.detail : res.status >= 500 ? "The server had a problem. Please try again." : "The request was not accepted.",
+      typeof body?.code === "string" ? body.code : undefined);
   }
   return res.status === 204 ? (undefined as T) : ((await res.json()) as T);
 }
@@ -66,6 +72,9 @@ export const api: Api = {
   getProblems: () => call("/problems"),
   chooseOption: (problemId, optionId) => call(`/problems/${id(problemId)}/choose`, post({ optionId })),
   getSummary: () => call("/summary"),
+  getPermissions: () => call("/permissions"),
+  decidePermission: (permissionId, allow) => call(`/permissions/${id(permissionId)}/decide`, post({ allow })),
+  askPermission: (truckId, stopId, reason, position) => call(`/driver/${id(truckId)}/permissions`, post({ stopId, reason, position })),
   getSignature: (truckId, orderId) => call(`/signatures/${id(truckId)}/${id(orderId)}`),
   getHistory: (options = {}) => {
     const query = new URLSearchParams(Object.entries(options).filter(([, v]) => v !== undefined && v !== "").map(([k, v]) => [k, String(v)]));

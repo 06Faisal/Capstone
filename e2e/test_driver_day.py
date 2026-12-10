@@ -51,7 +51,7 @@ def _free(port: int) -> None:
 def servers():
     _free(8000), _free(4174)
     db = Path(tempfile.mkdtemp()) / "e2e.db"
-    env = {**os.environ, "APP_PASSWORD": PASSWORD, "COLDCHAIN_DB": str(db), "USE_ONLINE_SERVICES": "0", "SESSION_SECRET": "e2e" * 16}
+    env = {**os.environ, "APP_PASSWORD": PASSWORD, "COLDCHAIN_DB": str(db), "USE_ONLINE_SERVICES": "0", "SESSION_SECRET": "e2e" * 16, "COLDCHAIN_NO_ENV_FILE": "1"}
     backend = subprocess.Popen([sys.executable, "-m", "uvicorn", "app.main:app", "--port", "8000"], cwd=ROOT / "backend", env=env, start_new_session=True)
     site = subprocess.Popen(["npx", "vite", "preview", "--port", "4174", "--strictPort", "--host", "127.0.0.1", "--outDir", "dist-driver"],
                             cwd=ROOT / "frontend", env={**os.environ, "VITE_APP": "driver"}, start_new_session=True)
@@ -87,11 +87,18 @@ def office(servers):
 def phone():
     with sync_playwright() as p:
         browser = p.chromium.launch()
-        context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True)
+        # The phone shares its location, as drivers are asked to; the test moves it from the depot to each shop.
+        context = browser.new_context(viewport={"width": 390, "height": 844}, is_mobile=True, has_touch=True,
+                                      permissions=["geolocation"], geolocation={"latitude": 13.10, "longitude": 77.40, "accuracy": 15})
         page = context.new_page()
         page.on("dialog", lambda d: d.accept())  # "only n of m loaded?" and similar questions: the driver says yes
         yield page
         browser.close()
+
+
+def _go_to(page: Page, place) -> None:
+    """The truck drives to `place` ([lat, lng]): the phone's GPS shows it there."""
+    page.context.set_geolocation({"latitude": place[0], "longitude": place[1], "accuracy": 15})
 
 
 def _sign(page: Page) -> None:
@@ -127,8 +134,14 @@ def test_a_driver_loads_the_truck_and_delivers_every_stop(office, phone: Page):
     page.goto(f"{SITE}/driver")
     expect(page.get_by_text("Load the truck at the depot first")).to_be_visible()
 
-    # Loading at the depot: doors open, both stops ticked, doors closed, off we go.
+    # Loading opens only at the depot: away from it the driver is told how far it is.
+    route = office.get("/driver/C-01/route").json()
     page.get_by_role("link", name="Load the truck").first.click()
+    expect(page.get_by_text("from Peenya")).to_be_visible()
+    expect(page.get_by_role("button", name="Doors opened: start loading")).to_have_count(0)
+    _go_to(page, route["loadPosition"])
+
+    # Loading at the depot: doors open, both stops ticked, doors closed, off we go.
     page.get_by_role("button", name="Doors opened: start loading").click()
     for shop in ("Daily Dairy", "Milk Point"):
         page.get_by_role("button", name=f"{shop}: load").click()
@@ -145,6 +158,19 @@ def test_a_driver_loads_the_truck_and_delivers_every_stop(office, phone: Page):
         shop = next((s for s in ("Daily Dairy", "Milk Point") if s not in delivered and next_stop.get_by_text(s).count()), None)
         assert shop, "the next stop is neither delivery"
         next_stop.get_by_role("link", name="I have arrived").click()
+        stop = next(s for s in route["stops"] if s["shop"] == shop)
+        if not delivered:  # the first shop: at its gate on the next road, so the driver asks the office, which allows it
+            expect(page.get_by_text(f"from {shop}")).to_be_visible()
+            page.get_by_role("button", name="Ask the office to allow it here").click()
+            page.get_by_label("Why can it not be done at the place?").fill("The shop's gate is on the next road")
+            page.get_by_role("button", name="Send to the office").click()
+            expect(page.get_by_text("Waiting for their answer")).to_be_visible()
+            asked = office.get("/permissions").json()
+            assert [(p["truckId"], p["place"], p["status"]) for p in asked] == [("C-01", shop, "waiting")]
+            assert office.post(f"/permissions/{asked[0]['id']}/decide", json={"allow": True}).status_code == 200
+            expect(page.get_by_text("The office allowed this here")).to_be_visible(timeout=30_000)
+        else:
+            _go_to(page, stop["position"])
         page.get_by_role("button", name="Doors opened: start unloading").click()
         page.get_by_role("button", name="All out").click()
         page.get_by_role("button", name="Doors closed: unloading finished").click()
