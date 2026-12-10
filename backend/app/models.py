@@ -124,6 +124,14 @@ class Option(Model):
     label: str
 
 
+class Prices(Model):
+    """What the office's own costs are, if it wants money shown. Every field is optional: without all three the app shows
+    km, minutes late and freshness lost, and no ₹ amounts. Entered prices also steer the planner."""
+    per_km: Optional[float] = Field(None, ge=0, le=100_000, allow_inf_nan=False)  # running a truck: ₹ per km
+    per_late_minute: Optional[float] = Field(None, ge=0, le=100_000, allow_inf_nan=False)  # ₹ per minute a delivery is late
+    per_crate: Optional[float] = Field(None, ge=0, le=10_000_000, allow_inf_nan=False)  # what one crate of goods is worth, ₹
+
+
 class Meta(Model):
     units: list[Unit]
     categories: list[Category]
@@ -306,6 +314,14 @@ class Route(Model):
     load_position: Optional[LatLng] = None  # where the truck is loaded (its depot)
     arrive_within_m: float = 0  # the phone must be this close to a place to load, collect or deliver there (0: not checked)
     permissions: list["Permission"] = []  # this truck's requests to work away from the place, today
+    door_effect: list["DoorEffect"] = []  # what open doors at the next stop would cost the other goods on board
+
+
+class DoorEffect(Model):
+    """If the doors stay open this long, the goods still on board for later stops lose up to this much freshness."""
+    minutes: int
+    lost_pct: float
+    product: str  # the product that loses most (e.g. "Spinach (palak) for Green Basket")
 
 
 class Conditions(Model):
@@ -336,8 +352,10 @@ class Plan(Model):
     depot_name: str
     depot: LatLng
     bases: list["Depot"]  # every depot trucks start from today, for the map
-    estimated_cost: float
+    estimated_cost: Optional[float] = None  # ₹, only when the office entered its prices
     total_km: float
+    late_minutes: int = 0  # all deliveries together, as planned now
+    freshness_lost_pct: float = 0  # share of the goods' value lost to lower freshness on the way
     checks: list[str]
     unplanned: list[str]
     stale: list[StaleGoods]
@@ -359,7 +377,8 @@ class ProblemOption(Model):
     id: str
     name: str
     description: str
-    estimated_cost: float
+    estimated_cost: Optional[float] = None  # ₹ for the rest of the day, only when the office entered its prices
+    freshness_lost_pct: float = 0  # all trucks, rest of the day
     on_time: str
     total_delay: str
     extra_km: float
@@ -411,8 +430,11 @@ class DaySummary(Model):
     delivered: str
     on_time: str
     fresh: str
-    cost: float
+    cost: Optional[float] = None  # ₹, only when the office entered its prices
     cost_note: str
+    km: float = 0
+    late_minutes: int = 0
+    freshness_lost_pct: float = 0
     events: list[SummaryEvent]
     trucks: list[TruckLine]
 
@@ -468,7 +490,7 @@ class HistoryDay(Model):
     missed: list[MissedDelivery] = []  # the same, one row each, for the History table
     problems: list[HistoryProblem]
     km: float
-    cost: float
+    cost: Optional[float] = None  # ₹, only when the office entered its prices
     temperatures: list[TruckLog] = []  # every reading the drivers entered, per truck (empty for days filed before)
 
 

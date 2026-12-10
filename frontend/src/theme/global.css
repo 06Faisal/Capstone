@@ -64,3 +64,4 @@ button, input, select, textarea { font: inherit; color: inherit; }
   body { background: #fff; }
 }
 .pre-wrap { white-space: pre-wrap; }
+.grid-prices { display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: var(--s3); }

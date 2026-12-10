@@ -195,10 +195,11 @@ The operating day runs from `DAY_STARTS_AT` (04:00) to 04:00 the next morning, s
 | Part | Method |
 |---|---|
 | Truck assignment and route order | Google OR-Tools routing solver (vehicle routing with time windows, pick-up and delivery pairs and several depots), solved together: path-cheapest-arc start, then guided local search. Truck space along the route, chilled/cool/frozen type, keep-apart rules, drivers' working hours and soft delivery times are constraints. |
-| Cost | ₹40 per km + ₹20 per late minute + value of freshness lost on the way. |
+| Cost | Distance, minutes late and the value of freshness lost on the way, weighed against each other. No prices are built in: the screens show km, minutes late and freshness lost (as a share of the goods' value). If the office enters its own prices on the Plan screen (per km, per late minute, per crate of goods), the day is shown in ₹ and the routes are chosen with those prices. Until then the planner uses its own weights (`COST_PER_KM`, `COST_PER_LATE_MINUTE`, `VALUE_PER_LOAD_UNIT`), which are only for comparing and are never shown as money. |
+| Open doors | While the doors are open at a stop, the goods still on board warm towards the outside temperature and cool back after they close (`DOOR_WARM_TAU_MINUTES`, `DOOR_COOL_TAU_MINUTES`). Plans assume `DOOR_MINUTES` (5) at each stop; the driver's real door times replace that. The driver's door timer shows what the opening is costing the goods for later stops, and the day report notes doors open more than twice as long as usual, with what it cost. |
 | Freshness | Arrhenius temperature–time decay: freshness halves after the product's half-life at its storage temperature, faster when warmer. Below 70% a delivery is rejected. |
 | Risk | Exposure score: planned hours on the road × spoilage rate. |
-| Problems on the road | Each recovery option (keep the plan, change the stop order, send the spare truck, wait for repair, try a shop again later, bring goods back) is simulated with the same model, and the cheapest is suggested. An option is applied only if the truck's situation has not changed since it was worked out. |
+| Problems on the road | Each recovery option (keep the plan, change the stop order, send the spare truck, wait for repair, try a shop again later, bring goods back) is simulated with the same model, and the best balance of distance, lateness and freshness is suggested. An option is applied only if the truck's situation has not changed since it was worked out. |
 | Travel times and weather | Google Routes API (live traffic, optional), OSRM and OpenStreetMap, Open-Meteo. |
 | Stack | React + TypeScript + Vite, Leaflet; Python + FastAPI; PostgreSQL; hosted on Vercel. |
 

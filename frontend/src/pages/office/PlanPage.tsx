@@ -1,11 +1,12 @@
 import { useState } from "react";
 import { api } from "@/api";
-import type { Route } from "@/api/types";
+import type { Plan, Route } from "@/api/types";
 import { AsyncView, Button, CheckLine, Figure, Figures, FreshnessTag, LinkButton, Notice, PageHeader, Panel, RiskTag, StopNo, Tabs, Tag } from "@/components/ui";
 import { SignatureLink } from "@/components/SignaturePad";
 import { NoPlan } from "@/components/NoPlan";
 import { StaleNotice } from "@/components/StaleNotice";
 import { count, dayText, drops, isCollect, riskText, rupees, stopTitle } from "@/lib/format";
+import { PricesPanel } from "@/components/PricesPanel";
 import { useAsync } from "@/lib/useAsync";
 import { ConditionsLine } from "./HomePage";
 
@@ -55,7 +56,7 @@ function DraftPlan({ day }: { day: string }) {
             <Figure label="Deliveries" value={stops.length} note={late ? `${late} after the shop's delivery time` : "All on time"} />
             <Figure label="Arriving Good or OK" value={`${stops.length - watch} of ${stops.length}`} />
             <Figure label="Total distance" value={`${plan.totalKm} km`} />
-            <Figure label="Estimated cost" value={rupees(plan.estimatedCost)} note="Running cost and lost freshness" />
+            <CostFigure plan={plan} />
           </Figures>
           {route ? (
             <Panel title="Routes" flush>
@@ -138,7 +139,7 @@ function TodayPlan() {
             <Figure label="Arriving Good or OK" value={`${stops.length - watch} of ${stops.length}`} note={watch ? `${watch} marked Watch, delivered early` : undefined} />
             <Figure label="Risky trips" value={risky} tone={risky ? "warn" : undefined} note={risky ? "Long on the road for how fast the goods spoil" : "None"} />
             <Figure label="Total distance" value={`${plan.totalKm} km`} />
-            <Figure label="Estimated cost" value={rupees(plan.estimatedCost)} note="Running cost and lost freshness" />
+            <CostFigure plan={plan} />
           </Figures>
           <div className="split">
             <Panel title="Routes" flush>
@@ -195,9 +196,17 @@ function TodayPlan() {
               </Panel>
             </div>
           </div>
+          <PricesPanel onSaved={() => void state.reload()} />
           <ConditionsLine plan={plan} />
         </>
       );
     }}</AsyncView>
   );
+}
+
+/** The day's cost in ₹ when the office entered its prices; otherwise how much freshness is lost on the way. */
+function CostFigure({ plan }: { plan: Plan }) {
+  return plan.estimatedCost !== null && plan.estimatedCost !== undefined
+    ? <Figure label="Estimated cost" value={rupees(plan.estimatedCost)} note="Running cost, lateness and lost freshness" />
+    : <Figure label="Freshness lost" value={`${plan.freshnessLostPct}%`} note={plan.lateMinutes ? `of the goods' value · ${plan.lateMinutes} min late in all` : "of the goods' value, on the way"} />;
 }

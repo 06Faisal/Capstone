@@ -18,7 +18,7 @@ from . import ai, auth, catalogue, config, live, observability
 from .models import (AuditEntry, Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, DriverCode, DriverLogin, Meta, NewOrder, NewTruck,
                      NewUser, Key, Option, Order, PasswordChange, PasswordReset, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, TruckView, Unit,
                      SignInAlert, User, UserChange, Username)
-from .models import Permission, PermissionAsk, PermissionDecision
+from .models import Permission, PermissionAsk, PermissionDecision, Prices
 from .service import Conflict, NotFound, NotThere, Service, phone_time
 from .store import Store
 
@@ -367,6 +367,18 @@ def create_app(store: Store | None = None) -> FastAPI:
         chosen = next((o.name for o in problem.options if o.id == problem.chosen_option_id), body.option_id)
         note(request, "Decided a problem", f"{problem.title}: {chosen}")
         return problem
+
+    @app.get("/settings/prices", tags=["office"])
+    def get_prices() -> Prices:
+        """The office's own costs, if entered. Without all three, no ₹ amounts are shown anywhere."""
+        return svc.prices()
+
+    @app.put("/settings/prices", tags=["office"])
+    def set_prices(body: Prices, request: Request) -> Prices:
+        """Enter or clear the office's costs (leave a field empty to clear it). They steer the planner and show the day in ₹."""
+        p = svc.set_prices(body)
+        note(request, "Changed the prices", ", ".join(f"{k}: {v:g}" for k, v in p.model_dump(by_alias=True).items() if v is not None) or "cleared")
+        return p
 
     @app.get("/permissions", tags=["office"])
     def permissions() -> list[Permission]:

@@ -50,7 +50,10 @@ def test_breakdown_options_and_choice(client):
     ids = [o["id"] for o in problem["options"]]
     assert set(ids) == {"wait", "spare", "spare-best"}
     best = problem["options"][0]
-    assert best["recommended"] and best["estimatedCost"] == min(o["estimatedCost"] for o in problem["options"])
+    # No prices entered: no ₹ amounts, the options are compared by distance, lateness and freshness.
+    assert best["recommended"] and all(o["estimatedCost"] is None for o in problem["options"])
+    assert all("₹" not in o["note"] for o in problem["options"]) and "best balance" in best["note"]
+    assert all(o["note"].startswith(("Compared with the best", "About the same")) for o in problem["options"][1:])
     wait = next(o for o in problem["options"] if o["id"] == "wait")
     assert wait["onTime"].startswith("0 of")
 

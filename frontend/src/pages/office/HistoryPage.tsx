@@ -115,7 +115,7 @@ function DayPanel({ day, query, first }: { day: HistoryDay; query: string; first
     } title={
       <span className="row-tight"><span>{day.label}</span>
         <span className="muted small" style={{ fontWeight: 400 }}>
-          {count(day.delivered.length, "delivery", "deliveries")}{missedOf(day).length > 0 && ` · ${missedOf(day).length} not delivered`} · {day.km} km · {rupees(day.cost)}
+          {count(day.delivered.length, "delivery", "deliveries")}{missedOf(day).length > 0 && ` · ${missedOf(day).length} not delivered`} · {day.km} km{day.cost !== null && day.cost !== undefined ? ` · ${rupees(day.cost)}` : ""}
         </span></span>
     }>
       <Section title="Delivered" n={delivered.length} open={first || searching}><DeliveredTable dayId={day.id} rows={delivered} /></Section>

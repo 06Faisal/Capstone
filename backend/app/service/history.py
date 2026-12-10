@@ -57,14 +57,14 @@ class HistoryMixin:
             problems.append(HistoryProblem(time=p.raised_at, title=p.title, outcome=f"Chose “{chosen}”" if chosen else "Noted" if not p.options else "No choice was made"))
         ambient, now = self.ambient(plan), live.now_minute()
         km = sum(planner.schedule(r, self.store, ambient, now, self._progress(r, delivered)).km for r in plan.routes)
-        cost = sum(planner.expected_cost(r, self.store, ambient, self._progress(r, delivered)) for r in plan.routes)
+        cost = sum(planner.expected_cost(r, self.store, ambient, self._progress(r, delivered)) for r in plan.routes) if planner.rates(self.store).priced else None
         logs = []
         for r in plan.routes:
             limit = planner.alarm_limit(r.truck_type, [it for s in r.stops if s.kind == "drop" for it in s.items])
             logs.append(TruckLog(truck_id=r.truck_id, driver=r.driver, set_temp=planner.route_set_point(r), max_temp=limit,
                                  readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > limit) for m, c in r.readings]))
         return HistoryDay(id=hid, date=plan.date, label=label, delivered=sorted(rows, key=lambda x: x.time), not_delivered=missing, missed=missed, temperatures=logs,
-                          problems=sorted(problems, key=lambda x: x.time), km=round(km, 1), cost=round(cost))
+                          problems=sorted(problems, key=lambda x: x.time), km=round(km, 1), cost=round(cost) if cost is not None else None)
 
     def history(self, limit: int = 10, before: str | None = None, search: str | None = None, until: dt.date | None = None) -> list[HistoryDay]:
         """Filed days, newest first, a few at a time: only the days asked for are read, so the screen stays quick however
@@ -96,11 +96,11 @@ class HistoryMixin:
         delivered = {(d.truck_id, d.order_id): d for d in all_done}
         total = done = on_time = fresh = 0
         lines = []
-        cost = 0.0
+        scheds = []
         for r in plan.routes:
             progress = self._progress(r, all_done)
             sched = planner.schedule(r, self.store, ambient, now, progress)
-            cost += planner.expected_cost(r, self.store, ambient, progress)
+            scheds.append(planner.expected_schedule(r, self.store, ambient, progress))
             status = live.status_of(r, sched, {o for t, o in delivered if t == r.truck_id}, now)
             n_done = 0
             for s, qs in zip(r.stops, sched.qualities):
@@ -115,8 +115,13 @@ class HistoryMixin:
             done += n_done
             extra = {"Broken down": " · broke down", "Cooling failed": " · cooling failed"}.get(status, "")
             lines.append(TruckLine(id=r.truck_id, text=f"{n_done} of {sum(s.kind == 'drop' for s in r.stops)} delivered · {sched.km:.0f} km{extra}"))
-        cost = round(cost)
-        diff = cost - plan.planned_cost
-        note = "Same as planned" if abs(diff) < 1 else f"₹{abs(round(diff)):,} {'more' if diff > 0 else 'less'} than planned"
+        km, late, lost = sum(x.km for x in scheds), round(sum(x.late_minutes for x in scheds)), live.lost_pct(scheds)
+        if planner.rates(self.store).priced:
+            cost: float | None = round(sum(x.cost for x in scheds))
+            diff = cost - plan.planned_cost
+            note = "Running cost, lateness and lost freshness. " + ("Same as planned" if abs(diff) < 1 else f"₹{abs(round(diff)):,} {'more' if diff > 0 else 'less'} than planned")
+        else:
+            cost, note = None, f"{km:.0f} km · {late} min late in all · {lost:g}% freshness lost"
         events = sorted(self.store.all("events", SummaryEvent), key=lambda e: e.time)
-        return DaySummary(delivered=f"{done} of {total}", on_time=f"{on_time} of {done}", fresh=f"{fresh} of {done}", cost=cost, cost_note=note, events=events, trucks=lines)
+        return DaySummary(delivered=f"{done} of {total}", on_time=f"{on_time} of {done}", fresh=f"{fresh} of {done}", cost=cost, cost_note=note,
+                          km=round(km, 1), late_minutes=late, freshness_lost_pct=lost, events=events, trucks=lines)

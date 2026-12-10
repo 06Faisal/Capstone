@@ -5,8 +5,8 @@ import math
 from typing import Optional, Sequence
 
 from . import config, geo, quality
-from .models import Conditions, Depot, Gps, LatLng, Model, Plan, Reading, Route, Stop, StopItem
-from .planner import PlanRoute, Progress, Schedule, StoredPlan, alarm_limit, expected_cost, hhmm, is_late, item_load, needs_loading, route_set_point, schedule
+from .models import Conditions, Depot, DoorEffect, Gps, LatLng, Model, Plan, Reading, Route, Stop, StopItem
+from .planner import PlanRoute, PlanStop, Progress, Schedule, StoredPlan, alarm_limit, expected_schedule, hhmm, rates, is_late, item_load, needs_loading, route_set_point, schedule
 from .planner import minute_of as planner_minute
 from .store import Store
 
@@ -22,7 +22,8 @@ class Delivered(Model):
 
 def progress_of(done: dict[str, "Delivered"], loaded_at: Optional[str]) -> Progress:
     """What really happened on one truck: when it was loaded and when each delivery was confirmed."""
-    return Progress(loaded_at=planner_minute(loaded_at) if loaded_at else None, delivered={oid: planner_minute(d.time) for oid, d in done.items()})
+    return Progress(loaded_at=planner_minute(loaded_at) if loaded_at else None, delivered={oid: planner_minute(d.time) for oid, d in done.items()},
+                    door_minutes={oid: float(d.door_minutes) for oid, d in done.items()})
 
 
 def short_load(done: dict[str, "Delivered"]) -> float:
@@ -168,10 +169,13 @@ def view_route(route: PlanRoute, store: Store, ambient: Sequence[float], done: d
     if past:  # what the driver read is what the truck is at; after a failure it only warms from there
         cargo = max(cargo, past[-1]) if status == "Cooling failed" else past[-1]
     crates = sum(item_load(it) for s in aboard for it in s.items) + short_load(done)
+    nxt = next((s for s in route.stops if s.key not in done), None)
+    others = [s for s in aboard if nxt is None or s.key != nxt.key]  # while the doors are open at the next stop, its own goods are leaving
     return Route(truck_id=route.truck_id, truck_type=route.truck_type, driver=route.driver, color=route.color, status=status,  # type: ignore[arg-type]
                  cargo_temp=round(cargo, 1), set_temp=set_c, max_temp=round(limit, 1), km=round(sched.km, 1), loaded_crates=round(crates, 1), capacity=route.capacity,
                  driven=driven, remaining=remaining, position=position, gps=gps, stops=stops, loaded_at=loaded_at, needs_loading=needs_loading(route), base=route.base or depot_name,
-                 readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > limit) for m, c in reversed(route.readings)])
+                 readings=[Reading(time=hhmm(m), temp_c=c, too_warm=c > limit) for m, c in reversed(route.readings)],
+                 door_effect=door_effect(others, set_c, ambient[int(now // 60) % 24]) if others else [])
 
 
 def view_plan(plan: StoredPlan, store: Store, ambient: Sequence[float], delivered: Sequence[Delivered], now: float, depot_name: str,
@@ -181,13 +185,39 @@ def view_plan(plan: StoredPlan, store: Store, ambient: Sequence[float], delivere
     routes = [view_route(r, store, ambient, done[r.truck_id], now, gps.get(r.truck_id), loaded.get(r.truck_id), depot_name) for r in plan.routes]
     bases = [Depot(name=depot_name, position=plan.depot)] + list({r.start_position: Depot(name=r.base, position=r.start_position)
                                                                   for r in plan.routes if r.base and r.start_position != plan.depot}.values())
-    cost = sum(expected_cost(r, store, ambient, progress_of(done[r.truck_id], loaded.get(r.truck_id))) for r in plan.routes)
+    scheds = [expected_schedule(r, store, ambient, progress_of(done[r.truck_id], loaded.get(r.truck_id))) for r in plan.routes]
+    priced = rates(store).priced
     day = dt.date.fromisoformat(plan.date)
     conditions = Conditions(traffic=geo.traffic_source(store), weather=geo.weather_source(plan.depot, day, store),  # type: ignore[arg-type]
                             outside_now_c=round(ambient[int(now // 60) % 24], 1), outside_high_c=round(max(ambient), 1))
-    return Plan(conditions=conditions, date=f"{day:%a} {day.day} {day:%b}", depot_name=depot_name, depot=plan.depot, bases=bases, estimated_cost=round(cost), total_km=round(sum(r.km for r in routes)),
+    return Plan(conditions=conditions, date=f"{day:%a} {day.day} {day:%b}", depot_name=depot_name, depot=plan.depot, bases=bases, estimated_cost=round(sum(x.cost for x in scheds)) if priced else None, total_km=round(sum(r.km for r in routes)),
+                late_minutes=round(sum(x.late_minutes for x in scheds)), freshness_lost_pct=lost_pct(scheds),
                 checks=plan.checks, unplanned=plan.unplanned, stale=plan.stale, routes=routes)
 
 
 def find_route(plan: StoredPlan, truck_id: str) -> Optional[PlanRoute]:
     return next((r for r in plan.routes if r.truck_id.lower() == truck_id.lower()), None)
+
+
+DOOR_STEPS = (5, 10, 15, 20, 30, 45, 60)
+
+
+def door_effect(stops: Sequence[PlanStop], set_c: float, ambient_c: float, minutes: Sequence[float] = DOOR_STEPS) -> list[DoorEffect]:
+    """For each opening time: the most freshness any product in `stops` loses (in %) if the doors stay open that long."""
+    out = []
+    for m in minutes:
+        worst, which = 0.0, ""
+        for s in stops:
+            for it in s.items:
+                x = quality.door_exposure(it.half_life_hours, quality.storage_temp(it.storage_min_c, it.storage_max_c), set_c, ambient_c, m)
+                lost = (1.0 - math.exp(-x)) * 100.0
+                if lost > worst:
+                    worst, which = lost, f"{it.product} for {s.shop}"
+        out.append(DoorEffect(minutes=round(m), lost_pct=round(worst, 2), product=which))
+    return out
+
+
+def lost_pct(scheds: Sequence[Schedule], extra_loss: float = 0.0, extra_value: float = 0.0) -> float:
+    """Share of the goods' value lost to lower freshness, in % (the same with or without prices: a share of value)."""
+    value = sum(x.value_rs for x in scheds) + extra_value
+    return round(100.0 * (sum(x.loss_rs for x in scheds) + extra_loss) / value, 1) if value else 0.0

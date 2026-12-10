@@ -548,6 +548,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/settings/prices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Prices
+         * @description The office's own costs, if entered. Without all three, no ₹ amounts are shown anywhere.
+         */
+        get: operations["get_prices_settings_prices_get"];
+        /**
+         * Set Prices
+         * @description Enter or clear the office's costs (leave a field empty to clear it). They steer the planner and show the day in ₹.
+         */
+        put: operations["set_prices_settings_prices_put"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/permissions": {
         parameters: {
             query?: never;
@@ -953,9 +977,24 @@ export interface components {
             /** Fresh */
             fresh: string;
             /** Cost */
-            cost: number;
+            cost: number | null;
             /** Costnote */
             costNote: string;
+            /**
+             * Km
+             * @default 0
+             */
+            km: number;
+            /**
+             * Lateminutes
+             * @default 0
+             */
+            lateMinutes: number;
+            /**
+             * Freshnesslostpct
+             * @default 0
+             */
+            freshnessLostPct: number;
             /** Events */
             events: components["schemas"]["SummaryEvent"][];
             /** Trucks */
@@ -1007,6 +1046,18 @@ export interface components {
                 number,
                 number
             ];
+        };
+        /**
+         * DoorEffect
+         * @description If the doors stay open this long, the goods still on board for later stops lose up to this much freshness.
+         */
+        DoorEffect: {
+            /** Minutes */
+            minutes: number;
+            /** Lostpct */
+            lostPct: number;
+            /** Product */
+            product: string;
         };
         /** DoorEvent */
         DoorEvent: {
@@ -1121,7 +1172,7 @@ export interface components {
             /** Km */
             km: number;
             /** Cost */
-            cost: number;
+            cost: number | null;
             /**
              * Temperatures
              * @default []
@@ -1557,9 +1608,19 @@ export interface components {
             /** Bases */
             bases: components["schemas"]["Depot"][];
             /** Estimatedcost */
-            estimatedCost: number;
+            estimatedCost: number | null;
             /** Totalkm */
             totalKm: number;
+            /**
+             * Lateminutes
+             * @default 0
+             */
+            lateMinutes: number;
+            /**
+             * Freshnesslostpct
+             * @default 0
+             */
+            freshnessLostPct: number;
             /** Checks */
             checks: string[];
             /** Unplanned */
@@ -1573,6 +1634,32 @@ export interface components {
             outdated: boolean;
             /** Routes */
             routes: components["schemas"]["Route"][];
+        };
+        /**
+         * Prices
+         * @description What the office's own costs are, if it wants money shown. Every field is optional: without all three the app shows
+         *     km, minutes late and freshness lost, and no ₹ amounts. Entered prices also steer the planner.
+         */
+        "Prices-Input": {
+            /** Perkm */
+            perKm?: number | null;
+            /** Perlateminute */
+            perLateMinute?: number | null;
+            /** Percrate */
+            perCrate?: number | null;
+        };
+        /**
+         * Prices
+         * @description What the office's own costs are, if it wants money shown. Every field is optional: without all three the app shows
+         *     km, minutes late and freshness lost, and no ₹ amounts. Entered prices also steer the planner.
+         */
+        "Prices-Output": {
+            /** Perkm */
+            perKm: number | null;
+            /** Perlateminute */
+            perLateMinute: number | null;
+            /** Percrate */
+            perCrate: number | null;
         };
         /** Problem */
         Problem: {
@@ -1605,7 +1692,12 @@ export interface components {
             /** Description */
             description: string;
             /** Estimatedcost */
-            estimatedCost: number;
+            estimatedCost: number | null;
+            /**
+             * Freshnesslostpct
+             * @default 0
+             */
+            freshnessLostPct: number;
             /** Ontime */
             onTime: string;
             /** Totaldelay */
@@ -1844,6 +1936,11 @@ export interface components {
              * @default []
              */
             permissions: components["schemas"]["Permission"][];
+            /**
+             * Dooreffect
+             * @default []
+             */
+            doorEffect: components["schemas"]["DoorEffect"][];
         };
         /** Session */
         Session: {
@@ -3240,6 +3337,59 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["Problem"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    get_prices_settings_prices_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prices-Output"];
+                };
+            };
+        };
+    };
+    set_prices_settings_prices_put: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["Prices-Input"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["Prices-Output"];
                 };
             };
             /** @description Validation Error */

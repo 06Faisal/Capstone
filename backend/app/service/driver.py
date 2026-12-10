@@ -7,7 +7,7 @@ from .. import config, geo, live, planner
 from ..live import Delivered
 from ..models import (DeliveredLine, Gps, GpsFix, DeliveryRecord, DoorEvent, LatLng, LoadingRecord, Permission, PermissionAsk, Route, Signature,
                       TemperatureResult)
-from ..planner import PlanRoute, StoredPlan, hhmm
+from ..planner import PlanRoute, PlanStop, StoredPlan, hhmm
 
 from .core import DEPOT_LABEL, Conflict, NotFound, NotThere, TruckGps
 
@@ -64,7 +64,8 @@ class DriverMixin:
                                                             detail=f"{rec.stops_loaded} stops loaded", minutes=max(1, round(rec.door_seconds / 60))))
 
     def record_delivery(self, truck_id: str, rec: DeliveryRecord, at: Optional[float] = None) -> None:
-        route = self._route(self.stored_plan(), truck_id)
+        plan = self.stored_plan()
+        route = self._route(plan, truck_id)
         stop = next((s for s in route.stops if s.key == rec.stop_id), None)
         if stop is None:
             raise NotFound(f"This stop is no longer on truck {route.truck_id}'s list. Open your stops again to see the current list.")
@@ -104,6 +105,7 @@ class DriverMixin:
         record = {**rec.model_dump(by_alias=True, exclude={"signature", "delivered"}), "delivered": [l.model_dump(by_alias=True) for l in lines], "signed": True}
         self.store.put("deliveries", key, Delivered(truck_id=route.truck_id, order_id=stop.key, time=when,
                                                     door_minutes=max(1, round(rec.door_seconds / 60)), record=record))
+        self._note_long_doors(plan, route, stop, rec.door_seconds / 60, when)
         short = [f"{l.name}: {l.delivered:g} of {l.expected:g} {l.unit}" for l in lines if l.delivered < l.expected]
         if short or rec.damaged:
             detail = "; ".join(short + (["goods reported damaged"] if rec.damaged else []))
@@ -144,6 +146,22 @@ class DriverMixin:
         if not sig:
             raise NotFound("No signature for this delivery")
         return sig
+
+    def _note_long_doors(self, plan: StoredPlan, route: PlanRoute, stop: PlanStop, minutes: float, when: str) -> None:
+        """Doors open much longer than usual at a stop warm the goods still on board for later stops: the office is told
+        how much freshness that cost them (the plan's times and freshness already count every opening)."""
+        if minutes < 2 * config.DOOR_MINUTES:
+            return
+        done = {d.order_id: d for d in self.delivered() if d.truck_id == route.truck_id}
+        still = [s for s in live.on_board(route, done) if s.key != stop.key]
+        if not still:
+            return
+        ambient = self.ambient(plan)
+        effect = live.door_effect(still, planner.route_set_point(route), ambient[int(planner.minute_of(when) // 60) % 24], [minutes])[0]
+        if effect.lost_pct >= 0.1:
+            self.add_event(when, f"Doors open {round(minutes)} min at {stop.shop}",
+                           f"The goods still on truck {route.truck_id} warmed up meanwhile and lost up to {effect.lost_pct:.2g}% freshness "
+                           f"(most: {effect.product}). The usual is about {config.DOOR_MINUTES:g} minutes.")
 
     # ---------------- Being at the place
     def _load_position(self, plan: StoredPlan, route: PlanRoute) -> LatLng:

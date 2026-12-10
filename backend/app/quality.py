@@ -45,3 +45,29 @@ def label(q: float) -> str:
 def cargo_temp_after_failure(set_c: float, ambient_c: float, hours_since: float) -> float:
     """Cargo warms towards the outside temperature after the cooling stops (time constant WARMING_TAU_HOURS)."""
     return ambient_c + (set_c - ambient_c) * math.exp(-max(0.0, hours_since) / config.WARMING_TAU_HOURS)
+
+
+def door_rise(set_c: float, ambient_c: float, open_minutes: float, since_open: float) -> float:
+    """How much warmer than usual the goods on board are `since_open` minutes after the doors opened, for an opening of
+    `open_minutes`: they warm towards the outside temperature while the doors are open, and cool back after they close."""
+    gap = max(0.0, ambient_c - set_c)
+    if since_open <= 0 or gap == 0:
+        return 0.0
+    if since_open <= open_minutes:
+        return gap * (1.0 - math.exp(-since_open / config.DOOR_WARM_TAU_MINUTES))
+    peak = gap * (1.0 - math.exp(-open_minutes / config.DOOR_WARM_TAU_MINUTES))
+    return peak * math.exp(-(since_open - open_minutes) / config.DOOR_COOL_TAU_MINUTES)
+
+
+def door_exposure(half_life_hours: float, store_c: float, set_c: float, ambient_c: float, open_minutes: float, until: float = math.inf) -> float:
+    """The extra decay (the exponent in Q = Q0·e^−x) one door opening adds to a product on board, counted up to `until`
+    minutes after the doors opened (by default: until the goods are cold again)."""
+    end = min(until, open_minutes + 5 * config.DOOR_COOL_TAU_MINUTES)
+    x, t, step = 0.0, 0.0, 1.0
+    base = rate_per_hour(half_life_hours, store_c, store_c)
+    while t < end:
+        dt_min = min(step, end - t)
+        rise = door_rise(set_c, ambient_c, open_minutes, t + dt_min / 2)
+        x += (rate_per_hour(half_life_hours, store_c + rise, store_c) - base) * dt_min / 60.0
+        t += dt_min
+    return x

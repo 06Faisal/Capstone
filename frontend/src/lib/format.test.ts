@@ -22,3 +22,11 @@ describe("dayMinutes", () => {
     expect(dayMinutes("02:00", "03:00")).toBe(26 * 60);
   });
 });
+
+import { doorLoss } from "@/components/DoorTimer";
+describe("doorLoss", () => {
+  const effect = [{ minutes: 5, lostPct: 0.1, product: "A" }, { minutes: 10, lostPct: 0.3, product: "B" }];
+  it("is nothing before the doors open", () => expect(doorLoss(effect, 0)).toBeNull());
+  it("interpolates between the steps", () => expect(doorLoss(effect, 7.5)?.pct).toBeCloseTo(0.2));
+  it("keeps growing past the last step", () => expect(doorLoss(effect, 20)!.pct).toBeGreaterThan(0.3));
+});

@@ -51,7 +51,7 @@ export function UnloadPage() {
       <AsyncView state={state}>{() => !stop ? <Notice tone="error">This stop is not on your route.</Notice> : (
         <>
           {stop.status !== "done" && <AllowedNote place={place} />}
-          <DoorTimer timer={timer} />
+          <DoorTimer timer={timer} effect={route?.doorEffect} />
           <Panel title={collecting ? "Take on board" : "Unload here"} actions={<span className="muted small">{done} of {total} done</span>} flush>
             <div className="list">
               {stop.items.map((it) => (

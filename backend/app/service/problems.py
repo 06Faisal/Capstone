@@ -119,6 +119,7 @@ class ProblemsMixin:
         problem.chosen_option_id = option.id
         self.store.put("problems", problem.id, problem)
         worst = replan.worst_cost(problem.options)
-        saved = f" This saved about ₹{round(worst - option.estimated_cost):,} compared with the costliest choice." if worst and worst > option.estimated_cost else ""
+        saved = (f" This saved about ₹{round(worst - option.estimated_cost):,} compared with the costliest choice."
+                 if worst and option.estimated_cost is not None and worst > option.estimated_cost else "")
         self.add_event(problem.raised_at, problem.title, f"You chose “{option.name}”.{saved}")
         return problem

@@ -6,7 +6,7 @@ from pydantic import ValidationError
 
 from .. import catalogue, config, geo, live, planner
 from ..live import Delivered
-from ..models import StopMove, DoorEvent, Permission, Plan, Problem, Product
+from ..models import StopMove, DoorEvent, Permission, Plan, Prices, Problem, Product
 from ..planner import PlanRoute, StoredPlan, hhmm
 
 from .core import DAY_COLLECTIONS, DEPOT_LABEL, Conflict, NotFound, TruckGps, log
@@ -15,7 +15,7 @@ from .core import DAY_COLLECTIONS, DEPOT_LABEL, Conflict, NotFound, TruckGps, lo
 class PlanningMixin:
     # ---------------- The plan
     def _plan_key(self) -> str:
-        return planner.plan_key(list(reversed(self.due_orders())), self.trucks(), live.today(), self.store.all("products", Product))
+        return planner.plan_key(list(reversed(self.due_orders())), self.trucks(), live.today(), self.store.all("products", Product), self.prices_or_none())
 
     def _day_started(self) -> bool:
         return any(self.store.all(c, Delivered if c == "deliveries" else DoorEvent if c == "loading" else Problem) for c in ("deliveries", "loading", "problems"))
@@ -96,7 +96,7 @@ class PlanningMixin:
         plan.routes = carried + plan.routes
         ambient = geo.hourly_temperature(plan.depot, today, self.store)
         plan.planned_cost = round(sum(planner.expected_cost(r, self.store, ambient) for r in plan.routes))
-        plan.key = planner.plan_key(orders, trucks, today, self.store.all("products", Product))
+        plan.key = planner.plan_key(orders, trucks, today, self.store.all("products", Product), self.prices_or_none())
 
         if not self.store.replace_if("plan", "today", plan, raw):
             again, _ = self._load_plan()  # another copy of the server planned at the same moment: its plan stands
@@ -267,3 +267,18 @@ class PlanningMixin:
         if not route:
             raise NotFound(f"Truck {truck_id} has no route today")
         return route
+
+    # ---------------- The office's own prices (optional)
+    def prices(self) -> Prices:
+        return self.prices_or_none() or Prices()
+
+    def prices_or_none(self) -> Optional[Prices]:
+        p = self.store.get("settings", "prices", Prices)
+        return p if p and (p.per_km is not None or p.per_late_minute is not None or p.per_crate is not None) else None
+
+    def set_prices(self, prices: Prices) -> Prices:
+        """Entered prices show the day in ₹ and steer the planner (all three are needed for ₹ amounts). Like a change of
+        orders, the plan is made again with them: at once before the day starts, when the office chooses after that."""
+        self.store.put("settings", "prices", prices)
+        planner.forget_rates()
+        return prices

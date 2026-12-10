@@ -1,4 +1,4 @@
-import type { GpsFix, AuditEntry, SignInAlert, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Permission, Plan, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
+import type { GpsFix, AuditEntry, SignInAlert, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Permission, Plan, Prices, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`.
  * The driver's own records (loading, deliveries, temperatures, reports) go through lib/driverActions, which keeps them
@@ -70,6 +70,9 @@ export interface Api {
   getProblems(): Promise<Problem[]>;
   chooseOption(problemId: string, optionId: string): Promise<Problem>;
   getSummary(): Promise<DaySummary>;
+  /** The office's own costs (all optional; ₹ amounts show only with all three). */
+  getPrices(): Promise<Prices>;
+  setPrices(prices: Prices): Promise<Prices>;
   /** Drivers' requests to load, collect or deliver away from the place, today. */
   getPermissions(): Promise<Permission[]>;
   /** Allow or refuse a driver's request; an allowed one is used once, for that stop. */

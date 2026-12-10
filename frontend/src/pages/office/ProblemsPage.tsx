@@ -75,7 +75,9 @@ export function ProblemsPage() {
                 </thead>
                 <tbody>
                   <tr><th scope="row">What happens</th>{problem.options.map((o) => <td key={o.id} className={cell(o.id)}>{o.description}</td>)}</tr>
-                  <tr><th scope="row">Estimated cost</th>{problem.options.map((o) => <td key={o.id} className={`${cell(o.id) ?? ""} strong`}>{rupees(o.estimatedCost)}</td>)}</tr>
+                  {problem.options.some((o) => o.estimatedCost !== null && o.estimatedCost !== undefined) &&
+                    <tr><th scope="row">Estimated cost</th>{problem.options.map((o) => <td key={o.id} className={`${cell(o.id) ?? ""} strong`}>{o.estimatedCost !== null && o.estimatedCost !== undefined ? rupees(o.estimatedCost) : "—"}</td>)}</tr>}
+                  <tr><th scope="row">Freshness lost</th>{problem.options.map((o) => <td key={o.id} className={cell(o.id)}>{o.freshnessLostPct}%</td>)}</tr>
                   <tr><th scope="row">Deliveries on time</th>{problem.options.map((o) => <td key={o.id} className={cell(o.id)}>{o.onTime}</td>)}</tr>
                   <tr><th scope="row">Total delay</th>{problem.options.map((o) => <td key={o.id} className={cell(o.id)}>{o.totalDelay}</td>)}</tr>
                   <tr><th scope="row">Extra driving</th>{problem.options.map((o) => <td key={o.id} className={cell(o.id)}>{o.extraKm ? `${o.extraKm} km` : "None"}</td>)}</tr>

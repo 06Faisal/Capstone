@@ -120,6 +120,12 @@ ACCEPT_QUALITY = _float("ACCEPT_QUALITY", 0.70)  # below this a delivery is reje
 GOOD_QUALITY = _float("GOOD_QUALITY", 0.90)  # "Good" at or above this
 OK_QUALITY = _float("OK_QUALITY", 0.80)  # "OK" at or above this, otherwise "Watch"
 WARMING_TAU_HOURS = _float("WARMING_TAU_HOURS", 6)  # cargo warming after a cooling failure
+# Doors open at a stop: the goods still on board warm towards the outside temperature (time constant DOOR_WARM_TAU_MINUTES),
+# and once the doors close the cooling brings them back (DOOR_COOL_TAU_MINUTES). Plans assume DOOR_MINUTES of open doors
+# at each stop; the driver's real door times replace that as the day goes on. Assumptions, not measured for these trucks.
+DOOR_MINUTES = _float("DOOR_MINUTES", 5)
+DOOR_WARM_TAU_MINUTES = _float("DOOR_WARM_TAU_MINUTES", 90)
+DOOR_COOL_TAU_MINUTES = _float("DOOR_COOL_TAU_MINUTES", 20)
 # What each kind of refrigerated truck can be set to (°C). Like a real reefer, a truck is set for the goods it carries on
 # the trip: the middle of what every product on board accepts (planner.set_point). Goods only travel together when their
 # storage ranges overlap, so there is always such a setting.

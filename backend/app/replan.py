@@ -1,7 +1,7 @@
 """Recovery options after a problem on the road (paper, Section III-D and Section V-D).
 
 Each option is a changed set of routes worked out with the same `schedule` as the morning plan, so its cost
-(₹40/km, ₹20 per late minute, value of freshness lost) and arrival times can be compared fairly.
+(distance, lateness and value of freshness lost, weighed as in planner.Rates) and arrival times can be compared fairly.
 """
 import hashlib
 import json
@@ -9,9 +9,9 @@ from dataclasses import dataclass
 from typing import Optional, Sequence
 
 from . import config, quality
-from .live import nearest_area
+from .live import lost_pct, nearest_area
 from .models import Effect, Model, ProblemOption, ProblemKind, Truck
-from .planner import PlanRoute, PlanStop, StoredPlan, expected_cost, hhmm, is_late, item_value, resequence, route_set_point, schedule, travel
+from .planner import PlanRoute, PlanStop, StoredPlan, expected_schedule, hhmm, is_late, item_value, rates, resequence, route_set_point, schedule, travel
 from .store import Store
 
 
@@ -135,7 +135,9 @@ def from_here(r: PlanRoute, sit: Situation) -> PlanRoute:
 def evaluate(plan: StoredPlan, sit: Situation, options, store: Store, ambient) -> tuple[list[ProblemOption], list[OptionRoutes]]:
     """Cost of each option for the rest of the day. The other trucks are worked out once; for the truck with the problem only
     its remaining stops are simulated, from where it is now."""
-    others = sum(expected_cost(r, store, ambient) for r in plan.routes if r.truck_id != sit.route.truck_id)
+    other_scheds = [expected_schedule(r, store, ambient) for r in plan.routes if r.truck_id != sit.route.truck_id]
+    others = sum(x.cost for x in other_scheds)
+    r_ = rates(store)
     base_km = schedule(from_here(sit.route, sit), store, ambient).km
     left_ids = {s.key for s in sit.left}
     results = []
@@ -144,9 +146,10 @@ def evaluate(plan: StoredPlan, sit: Situation, options, store: Store, ambient) -
         cost = others + sum(s.cost for s in scheds)
         effects, late_min, on_time = [], 0.0, 0
         planned = {s.key for r in routes for s in r.stops}
+        not_today = 0.0
         for s in sit.left:  # goods an option does not deliver today (brought back): their value is lost for today
             if s.kind == "drop" and s.key not in planned:
-                cost += sum(item_value(it) for it in s.items)
+                not_today += sum(item_value(it, r_) for it in s.items)
                 effects.append(Effect(place=f"{s.shop}, {s.area}", product=", ".join(it.product for it in s.items), closes=hhmm(s.window_until), eta="Not today",
                                       late=True, freshness="Watch"))
         for r, sc in zip(routes, scheds):
@@ -158,21 +161,26 @@ def evaluate(plan: StoredPlan, sit: Situation, options, store: Store, ambient) -
                 on_time += not late
                 effects.append(Effect(place=f"{s.shop}, {s.area}", product=", ".join(it.product for it in s.items), closes=hhmm(s.window_until), eta=hhmm(eta),
                                       late=late, freshness=quality.label(min(qs))))
-        results.append((oid, name, desc, routes, cost, effects, late_min, on_time, sum(s.km for s in scheds) - base_km))
+        cost += not_today
+        lost = lost_pct([*other_scheds, *scheds], extra_loss=not_today, extra_value=not_today)
+        results.append((oid, name, desc, routes, cost, effects, late_min, on_time, sum(s.km for s in scheds) - base_km, lost))
     results.sort(key=lambda x: x[4])
     best = results[0][4] if results else 0
     second = results[1][4] if len(results) > 1 else None
+    top = results[0] if results else None
     out, stored = [], []
-    for i, (oid, name, desc, routes, cost, effects, late_min, on_time, extra) in enumerate(results):
+    for i, (oid, name, desc, routes, cost, effects, late_min, on_time, extra, lost) in enumerate(results):
         if i == 0:
-            note = "Lowest estimated cost."
+            note = "The best balance of distance, time and freshness." if not r_.priced else "Lowest estimated cost."
             if second is not None and second - best < 0.02 * best:
                 note += " Only slightly better than the next choice, so either is fine."
-        else:
+        elif r_.priced:
             note = f"About ₹{round(cost - best):,} more than the best choice."
+        else:
+            note = _compared(extra - top[8], late_min - top[6], lost - top[9])
         if late_min > 0 or on_time < len(effects):
             note += f" {len(effects) - on_time} of {len(effects)} deliveries are not on time today."
-        out.append(ProblemOption(id=oid, name=name, description=desc, estimated_cost=round(cost), on_time=f"{on_time} of {len(effects)}", total_delay=duration(late_min),
+        out.append(ProblemOption(id=oid, name=name, description=desc, estimated_cost=round(cost) if r_.priced else None, freshness_lost_pct=lost, on_time=f"{on_time} of {len(effects)}", total_delay=duration(late_min),
                                  extra_km=round(max(0.0, extra), 1), recommended=i == 0, note=note, effects=effects))
         stored.append(OptionRoutes(replace=sit.route.truck_id, routes=routes))
     return out, stored
@@ -199,4 +207,16 @@ def free_spares(plan: StoredPlan, trucks: Sequence[Truck], truck_type: str) -> l
 
 
 def worst_cost(options: Sequence[ProblemOption]) -> Optional[float]:
-    return max((o.estimated_cost for o in options), default=None)
+    return max((o.estimated_cost for o in options if o.estimated_cost is not None), default=None)
+
+
+def _compared(km: float, late: float, lost: float) -> str:
+    """How an option compares with the best one, without money: what it costs more (or saves)."""
+    parts = []
+    if abs(km) >= 0.5:
+        parts.append(f"{abs(km):.0f} km {'more' if km > 0 else 'less'}")
+    if abs(late) >= 1:
+        parts.append(f"{abs(late):.0f} min {'more' if late > 0 else 'less'} late")
+    if abs(lost) >= 0.1:
+        parts.append(f"{abs(lost):.1f}% {'more' if lost > 0 else 'less'} freshness lost")
+    return ("Compared with the best choice: " + ", ".join(parts) + ".") if parts else "About the same as the best choice."

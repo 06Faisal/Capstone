@@ -63,7 +63,9 @@ export function HomePage() {
               <div className="ov-stats">
                 <div><div className="ov-stat display num">{done.length ? `${Math.round((onTime / done.length) * 100)}%` : "—"}</div><div className="muted small">On time</div></div>
                 <div><div className={`ov-stat display num${risky ? " text-accent" : ""}`}>{risky}</div><div className="muted small">Risky trips</div></div>
-                <div><div className="ov-stat display num">{rupees(plan.estimatedCost)}</div><div className="muted small">Estimated cost</div></div>
+                {plan.estimatedCost !== null && plan.estimatedCost !== undefined
+                  ? <div><div className="ov-stat display num">{rupees(plan.estimatedCost)}</div><div className="muted small">Estimated cost</div></div>
+                  : <div><div className="ov-stat display num">{plan.freshnessLostPct}%</div><div className="muted small">Freshness lost</div></div>}
               </div>
             </div>
           </section>

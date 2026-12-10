@@ -13,7 +13,9 @@ export function SummaryPage() {
           <Figure label="Deliveries made" value={s.delivered} />
           <Figure label="On time" value={s.onTime} />
           <Figure label="Arrived fresh" value={s.fresh} />
-          <Figure label="Cost of the day" value={rupees(s.cost)} note={s.costNote} />
+          {s.cost !== null && s.cost !== undefined
+            ? <Figure label="Cost of the day" value={rupees(s.cost)} note={s.costNote} />
+            : <Figure label="Freshness lost" value={`${s.freshnessLostPct}%`} note={s.costNote} />}
         </Figures>
         <div className="split">
           <Panel title="What happened" flush>
