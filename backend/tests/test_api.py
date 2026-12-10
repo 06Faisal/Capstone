@@ -1,5 +1,5 @@
 """The whole day through the API, as the two apps use it."""
-from app import planner
+from app import live, planner
 from tests.sample_day import SIGNATURE
 
 
@@ -122,7 +122,7 @@ def test_office_changes_rebuild_the_plan(empty):
 
 
 def test_changes_after_the_day_started_wait_for_the_office(client):
-    order = {"shop": "Late order", "pickup": "Peenya depot", "drop": "Hebbal", "deliverFrom": "10:00", "deliverUntil": "13:00", "packedOn": "2026-11-15",
+    order = {"shop": "Late order", "pickup": "Peenya depot", "drop": "Hebbal", "deliverFrom": "10:00", "deliverUntil": "13:00", "packedOn": live.today().isoformat(),  # today, so the eggs are always fresh
              "items": [{"product": "Eggs", "category": "eggs", "quantity": 10, "unit": "trays", "halfLifeHours": 480, "storageMinC": 4, "storageMaxC": 8}]}
     before = client.get("/plan").json()
     client.post("/orders", json=order)
