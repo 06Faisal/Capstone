@@ -1,0 +1,251 @@
+# One product per case: its name and kind as the office types them, and the answers it must get right.
+
+- description: Rohu fish (fresh)
+  vars: { name: "Rohu fish (fresh)", category: "fish and seafood" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { raw_meat_or_fish: true, strong_odour: true, medicine: false, ready_to_eat: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Prawns (frozen)
+  vars: { name: "Prawns (frozen)", category: "fish and seafood" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { raw_meat_or_fish: true, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Dried bombil (Bombay duck)
+  vars: { name: "Dried bombil (Bombay duck)", category: "fish and seafood" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { strong_odour: true, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Chicken breast (raw)
+  vars: { name: "Chicken breast (raw)", category: "meat and poultry" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { raw_meat_or_fish: true, ready_to_eat: false, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Mutton keema
+  vars: { name: "Mutton keema", category: "meat and poultry" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { raw_meat_or_fish: true, ready_to_eat: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Toned milk (packet)
+  vars: { name: "Toned milk (packet)", category: "dairy" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { absorbs_odour: true, raw_meat_or_fish: false, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Amul butter
+  vars: { name: "Amul butter", category: "dairy" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { absorbs_odour: true, raw_meat_or_fish: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Fresh paneer
+  vars: { name: "Fresh paneer", category: "dairy" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { raw_meat_or_fish: false, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Vanilla ice cream
+  vars: { name: "Vanilla ice cream", category: "frozen food" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { absorbs_odour: true, ready_to_eat: true, raw_meat_or_fish: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Curd (dahi)
+  vars: { name: "Curd (dahi)", category: "dairy" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ready_to_eat: true, raw_meat_or_fish: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Eggs (tray of 30)
+  vars: { name: "Eggs (tray of 30)", category: "eggs" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { absorbs_odour: true, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Bananas
+  vars: { name: "Bananas", category: "fruit (keep cool, not cold)" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ethylene_producer: true, raw_meat_or_fish: false, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Alphonso mango
+  vars: { name: "Alphonso mango", category: "fruit (keep cool, not cold)" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ethylene_producer: true, raw_meat_or_fish: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Apples (Shimla)
+  vars: { name: "Apples (Shimla)", category: "fruit (chill-safe)" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ethylene_producer: true, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Spinach (palak)
+  vars: { name: "Spinach (palak)", category: "vegetables and greens" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ethylene_sensitive: true, raw_meat_or_fish: false, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Broccoli
+  vars: { name: "Broccoli", category: "vegetables and greens" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ethylene_sensitive: true, raw_meat_or_fish: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Cucumber
+  vars: { name: "Cucumber", category: "vegetables and greens" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ethylene_sensitive: true, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Coriander leaves
+  vars: { name: "Coriander leaves", category: "vegetables and greens" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ethylene_sensitive: true, raw_meat_or_fish: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Onions
+  vars: { name: "Onions", category: "vegetables and greens" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { strong_odour: true, raw_meat_or_fish: false, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Garlic
+  vars: { name: "Garlic", category: "vegetables and greens" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { strong_odour: true, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Covishield vaccine
+  vars: { name: "Covishield vaccine", category: "vaccines and medicines" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { medicine: true, raw_meat_or_fish: false, ready_to_eat: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Insulin glargine pens
+  vars: { name: "Insulin glargine pens", category: "vaccines and medicines" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { medicine: true, raw_meat_or_fish: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Oral polio vaccine
+  vars: { name: "Oral polio vaccine", category: "vaccines and medicines" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { medicine: true };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Fresh-cut fruit salad
+  vars: { name: "Fresh-cut fruit salad", category: "other" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ready_to_eat: true, raw_meat_or_fish: false, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };
+
+- description: Chicken sandwich (ready to eat)
+  vars: { name: "Chicken sandwich (ready to eat)", category: "other" }
+  assert:
+    - type: javascript
+      value: |
+        const want = { ready_to_eat: true, medicine: false };
+        const a = JSON.parse(output);
+        const wrong = Object.keys(want).filter((k) => a[k] !== want[k]);
+        return wrong.length === 0 ? true : { pass: false, score: 0, reason: `Wrong: ${wrong.map((k) => `${k}=${a[k]}`).join(', ')}` };

@@ -119,6 +119,7 @@ Tests:
   cd frontend && VITE_APP=driver npx vite build --outDir dist-driver && VITE_APP=office npx vite build && cd ..
   python -m pytest -q e2e
   ```
+- **The AI check** (Gemini's answers about new products, which decide what may share a truck): see [evals/README.md](../evals/README.md). It needs a Gemini key, so it is run by hand, not on every push.
 
 GitHub runs all of them for every pull request, the backend tests on both SQLite and Postgres. It also lints the Python code (`ruff check .`) and checks every Python and JavaScript package for known vulnerabilities (`pip-audit`, `npm audit`). Once a week, Dependabot opens a single pull request with every package that has a new version or a security fix; CI tests it before it is merged.
 

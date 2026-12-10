@@ -1,0 +1,42 @@
+# Checks the one AI question the app asks: what a new product is like (backend/app/ai.py).
+# The answers decide which goods may share a truck, so a wrong "false" can put fish next to milk.
+# Run from this folder:  npx promptfoo@latest eval   (needs GEMINI_API_KEY or GOOGLE_API_KEY), then  npx promptfoo@latest view
+description: Product traits for the keep-apart rules (Gemini)
+
+prompts:
+  - file://prompt.py:traits_prompt
+
+# The same model, temperature and answer format as the app (config.GEMINI_MODEL).
+providers:
+  - id: google:gemini-2.5-flash
+    config:
+      temperature: 0
+      generationConfig:
+        response_mime_type: application/json
+        response_schema:
+          type: OBJECT
+          properties:
+            strong_odour: { type: BOOLEAN }
+            absorbs_odour: { type: BOOLEAN }
+            ethylene_producer: { type: BOOLEAN }
+            ethylene_sensitive: { type: BOOLEAN }
+            raw_meat_or_fish: { type: BOOLEAN }
+            ready_to_eat: { type: BOOLEAN }
+            medicine: { type: BOOLEAN }
+          required: [strong_odour, absorbs_odour, ethylene_producer, ethylene_sensitive, raw_meat_or_fish, ready_to_eat, medicine]
+
+# Every answer: valid JSON with all seven answers as true/false (as the app requires; otherwise it falls back to defaults).
+defaultTest:
+  assert:
+    - type: is-json
+    - type: javascript
+      value: |
+        const a = JSON.parse(output);
+        const keys = ["strong_odour","absorbs_odour","ethylene_producer","ethylene_sensitive","raw_meat_or_fish","ready_to_eat","medicine"];
+        return keys.every((k) => typeof a[k] === "boolean");
+  options:
+    provider: google:gemini-2.5-flash
+
+# Each case checks only what is certain for that product (`expect`), not all seven answers.
+# The check: every expected answer must match.
+tests: file://cases.yaml
