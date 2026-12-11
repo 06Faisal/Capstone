@@ -53,7 +53,7 @@ export function TrucksPage() {
     void change(async () => { setCode({ ...(await api.newDriverCode(t.id)), driver: t.driver }); });
   };
   const stopCode = (t: TruckView) => {
-    if (!window.confirm(`Stop the sign-in for truck ${t.id}? The driver's phone is signed out and cannot sign in again until you make a new code.`)) return;
+    if (!window.confirm(`Stop the sign-in for truck ${t.id}? Its phone is signed out, and any code not used yet stops working.`)) return;
     setCode(undefined);
     void change(() => api.removeDriverCode(t.id));
   };
@@ -85,9 +85,9 @@ export function TrucksPage() {
                           <td>
                             {t.driver}<div className="muted small">{t.base ?? meta.depotName}</div>
                             <div className="row-tight small" style={{ marginTop: 4 }}>
-                              {t.driverSignIn ? <Tag tone="ok">Phone code given</Tag> : <span className="muted">No phone code</span>}
+                              {t.codeWaitingUntil ? <Tag tone="warn">Code waiting until {t.codeWaitingUntil}</Tag> : t.driverSignIn ? <Tag tone="ok">Phone signed in</Tag> : <span className="muted">No phone yet</span>}
                               <button type="button" className="sig-link nowrap" onClick={() => makeCode(t)}>{t.driverSignIn ? "New code" : "Make code"}</button>
-                              {t.driverSignIn && <button type="button" className="sig-link" onClick={() => stopCode(t)}>Stop</button>}
+                              {(t.driverSignIn || t.codeWaitingUntil) && <button type="button" className="sig-link" onClick={() => stopCode(t)}>Stop</button>}
                             </div>
                           </td>
                           <td><Switch checked={t.availableToday} label={t.availableToday ? "Available" : "Off"} onChange={(v) => void change(() => api.setTruckAvailable(t.id, v))} /></td>
@@ -121,16 +121,28 @@ export function TrucksPage() {
   );
 }
 
-/** A driver's new code, shown once: the server keeps only a hash of it. */
+/** A driver's new code, shown once: the server keeps only a hash of it. It works once, for 5 minutes. */
 function CodeNotice({ code, onClose }: { code: DriverCode & { driver: string }; onClose: () => void }) {
-  const link = `${DRIVER_APP_URL || window.location.origin}/driver?truck=${encodeURIComponent(code.truckId)}`;
+  const site = `${DRIVER_APP_URL || window.location.origin}/driver`;
+  // One tap on this link signs the phone in: the code travels after "#", which never reaches any server's logs.
+  const link = `${site}?truck=${encodeURIComponent(code.truckId)}#code=${encodeURIComponent(code.code)}`;
+  const message = `Cold-chain sign-in for truck ${code.truckId}. Tap this link before ${code.runsOutAt}: ${link}`;
+  const share = () => { if (navigator.share) void navigator.share({ title: `Sign-in for truck ${code.truckId}`, text: message }).catch(() => {}); };
   return (
     <Notice tone="ok">
       <div className="stack-sm">
         <div>Sign-in code for truck <b>{code.truckId}</b>{code.driver !== "Not assigned" ? ` (${code.driver})` : ""}:</div>
         <div className="driver-code" aria-label="Driver's code">{code.code}</div>
-        <div className="small">Give it to the driver now; it is not shown again. They open <b>{link}</b> on their phone and enter it. The phone then sees only this truck.</div>
-        <div><Button variant="secondary" small onClick={onClose}>Done</Button></div>
+        <div className="small">
+          It works <b>once</b>, until <b>{code.runsOutAt}</b>. Easiest: send the driver the link, and one tap signs their phone in.
+          Or read the code out; they open <b>{site}</b> and enter it.
+          Drivers can also sign in with no code at all: they enter the truck number and ask, and you let them in from the top of any screen.
+        </div>
+        <div className="row-tight">
+          <LinkButton small to={`https://wa.me/?text=${encodeURIComponent(message)}`}>Send on WhatsApp</LinkButton>
+          {typeof navigator.share === "function" && <Button variant="secondary" small onClick={share}>Share…</Button>}
+          <Button variant="secondary" small onClick={onClose}>Done</Button>
+        </div>
       </div>
     </Notice>
   );

@@ -1,7 +1,7 @@
 """A driver's day in a real browser, against the real backend and the built driver site.
 
-The office adds two trucks and two deliveries for one of them, and makes that truck's driver a sign-in code (through the
-API, as the office screens do). Then, on a phone-sized screen, the driver signs in with the truck number and the code,
+The office adds two trucks and two deliveries for one of them, and lets that truck's driver's phone in when it asks (through the
+API, as the office screens do). Then, on a phone-sized screen, the driver asks to sign in with the truck number,
 loads the truck and delivers both stops with a name and a signature. The phone is refused everything that is not its
 own truck. Finally the office sees both deliveries recorded. Run from the repository root after building the driver site (see .github/workflows/ci.yml):
 
@@ -79,7 +79,6 @@ def office(servers):
             assert r.status_code == 201, r.text
         route = c.get("/driver/C-01/route").json()
         assert len(route["stops"]) == 2, route
-        c.code = c.post("/trucks/C-01/driver-code").json()["code"]  # what the office reads out to Ravi
         yield c
 
 
@@ -117,11 +116,20 @@ def test_a_driver_loads_the_truck_and_delivers_every_stop(office, phone: Page):
     page = phone
     page.goto(f"{SITE}/driver?truck=C-01")  # the link the office sends: the truck number is filled in
     expect(page.get_by_label("Truck number")).to_have_value("C-01")
+    # A wrong code is refused...
+    page.get_by_role("button", name="I have a code from the office").click()
     page.get_by_label("Code").fill("wrng-code")
     page.get_by_role("button", name="Sign in", exact=True).click()
     expect(page.get_by_text("That truck number and code do not match")).to_be_visible()
-    page.get_by_label("Code").fill(office.code.lower())  # typed in small letters: still accepted
-    page.get_by_role("button", name="Sign in", exact=True).click()
+    # ...and with no code at all the driver asks the office, which lets the phone in. No typing beyond the truck number.
+    page.get_by_role("button", name="No code? Ask the office instead").click()
+    page.get_by_role("button", name="Ask the office to let me in").click()
+    expect(page.get_by_text("Waiting for the office")).to_be_visible()
+    number = page.locator(".signin__number").inner_text()
+    asking = office.get("/sign-in-requests").json()
+    assert [(a["truckId"], a["number"]) for a in asking] == [("C-01", number)]  # the office sees the same number as the phone
+    assert office.post(f"/sign-in-requests/{asking[0]['id']}/decide", json={"allow": True}).status_code == 204
+    expect(page.get_by_text("Waiting for the office")).to_have_count(0, timeout=15_000)  # the phone picked up the answer
     expect(page.get_by_text("Truck C-01")).to_be_visible()
 
     # This phone is for C-01 only: the office's screens and the other truck are refused by the server itself.
@@ -142,9 +150,12 @@ def test_a_driver_loads_the_truck_and_delivers_every_stop(office, phone: Page):
     _go_to(page, route["loadPosition"])
 
     # Loading at the depot: doors open, both stops ticked, doors closed, off we go.
+    for shop in ("Daily Dairy", "Milk Point"):  # nothing can be marked as loaded before the doors are open
+        expect(page.get_by_role("button", name=f"{shop}: load")).to_be_disabled()
     page.get_by_role("button", name="Doors opened: start loading").click()
     for shop in ("Daily Dairy", "Milk Point"):
         page.get_by_role("button", name=f"{shop}: load").click()
+        expect(page.get_by_role("button", name=f"{shop}: load")).to_have_count(0)  # marked once; only "Undo" changes it
     page.get_by_role("button", name="Doors closed: loading finished").click()
     page.get_by_role("button", name="Start my route").click()
     expect(page.get_by_label("Next stop")).to_be_visible()
@@ -173,13 +184,23 @@ def test_a_driver_loads_the_truck_and_delivers_every_stop(office, phone: Page):
             _go_to(page, stop["position"])
         page.get_by_role("button", name="Doors opened: start unloading").click()
         page.get_by_role("button", name="All out").click()
+        expect(page.get_by_role("button", name="✓ All out")).to_be_disabled()  # pressing again does not undo it
         page.get_by_role("button", name="Doors closed: unloading finished").click()
+        page.get_by_role("button", name="Confirm the delivery").click()
+        # Going back keeps the doors-open time and the counts: the stop is not started again.
+        page.go_back()
+        expect(page.get_by_role("button", name="Confirm the delivery")).to_be_visible()
+        expect(page.get_by_role("button", name="Doors opened: start unloading")).to_have_count(0)
         page.get_by_role("button", name="Confirm the delivery").click()
         page.get_by_label("Received by").fill(f"Manager at {shop}")
         _sign(page)
         page.get_by_role("button", name="Send and continue").click()
         delivered.append(shop)
         expect(page).to_have_url(f"{SITE}/driver")
+        # The finished stop cannot be sent again: going back shows it as done.
+        page.go_back()
+        expect(page.get_by_text("This stop is finished")).to_be_visible()
+        page.goto(f"{SITE}/driver")
 
     expect(page.get_by_text("All deliveries are done.")).to_be_visible()
 
@@ -189,3 +210,16 @@ def test_a_driver_loads_the_truck_and_delivers_every_stop(office, phone: Page):
     day = office.get("/history/today").json()
     names = {d["receivedBy"] for d in day["delivered"]}
     assert names == {"Manager at Daily Dairy", "Manager at Milk Point"}
+
+
+def test_the_link_the_office_sends_signs_the_phone_in_with_one_tap(office, phone: Page):
+    """The office's "Send on WhatsApp" link carries the truck and a code that works once: one tap and the driver is in."""
+    code = office.post("/trucks/C-01/driver-code").json()["code"]
+    phone.goto(f"{SITE}/driver?truck=C-01#code={code}")
+    expect(phone.get_by_text("Truck C-01")).to_be_visible()
+    expect(phone.get_by_role("button", name="Ask the office to let me in")).to_have_count(0)
+    assert "#code" not in phone.url  # taken out of the address at once
+    # The code is used up: the same link on another phone does not sign in.
+    other = phone.context.browser.new_context().new_page()
+    other.goto(f"{SITE}/driver?truck=C-01#code={code}")
+    expect(other.get_by_text("already used")).to_be_visible()

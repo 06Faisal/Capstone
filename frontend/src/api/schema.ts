@@ -61,6 +61,86 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/auth/driver-request": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Ask Sign In
+         * @description A driver's phone asks the office to let it in as a truck's driver (no code). The answer is collected below.
+         */
+        post: operations["ask_sign_in_auth_driver_request_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/auth/driver-request/{request_id}/wait": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Sign In Answer
+         * @description The asking phone checks for the office's answer; once allowed, this signs it in.
+         */
+        post: operations["sign_in_answer_auth_driver_request__request_id__wait_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sign-in-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Sign In Requests
+         * @description Phones waiting to be let in as a truck's driver.
+         */
+        get: operations["sign_in_requests_sign_in_requests_get"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/sign-in-requests/{request_id}/decide": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Decide Sign In
+         * @description Let a driver's phone in (or not). Check the number on the driver's phone first, if unsure.
+         */
+        post: operations["decide_sign_in_sign_in_requests__request_id__decide_post"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/auth/logout": {
         parameters: {
             query?: never;
@@ -1072,13 +1152,18 @@ export interface components {
         };
         /**
          * DriverCode
-         * @description A new sign-in code for a truck's driver. Shown once: only a salted hash of it is kept.
+         * @description A new sign-in code for a truck's driver. Shown once: only a salted hash of it is kept. It works once, until `runs_out_at`.
          */
         DriverCode: {
             /** Truckid */
             truckId: string;
             /** Code */
             code: string;
+            /**
+             * Runsoutat
+             * @default
+             */
+            runsOutAt: string;
         };
         /**
          * DriverLogin
@@ -1971,6 +2056,68 @@ export interface components {
             /** Latest */
             latest: string | null;
         };
+        /** SignInAnswer */
+        SignInAnswer: {
+            /**
+             * Status
+             * @enum {string}
+             */
+            status: "waiting" | "allowed" | "refused" | "expired";
+            /**
+             * Message
+             * @default
+             */
+            message: string;
+        };
+        /**
+         * SignInAsk
+         * @description A driver's phone asks the office to be signed in as a truck's driver: no code to type.
+         */
+        SignInAsk: {
+            /** Truckid */
+            truckId: string;
+        };
+        /**
+         * SignInRequestView
+         * @description A phone asking to sign in, as the office sees it.
+         */
+        SignInRequestView: {
+            /** Id */
+            id: string;
+            /** Truckid */
+            truckId: string;
+            /** Driver */
+            driver: string;
+            /** Number */
+            number: string;
+            /** Askedat */
+            askedAt: string;
+            /** Device */
+            device: string;
+            /** Secondsleft */
+            secondsLeft: number;
+        };
+        /**
+         * SignInTicket
+         * @description What the asking phone keeps: it shows `number` (the office sees it too) and uses `secret` to collect the answer.
+         */
+        SignInTicket: {
+            /** Id */
+            id: string;
+            /** Secret */
+            secret: string;
+            /** Truckid */
+            truckId: string;
+            /** Number */
+            number: string;
+            /** Secondsleft */
+            secondsLeft: number;
+        };
+        /** SignInWait */
+        SignInWait: {
+            /** Secret */
+            secret: string;
+        };
         /** Signature */
         Signature: {
             /** Shop */
@@ -2298,6 +2445,8 @@ export interface components {
              * @default false
              */
             driverSignIn: boolean;
+            /** Codewaitinguntil */
+            codeWaitingUntil: string | null;
         };
         /**
          * User
@@ -2425,6 +2574,127 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["DriverLogin"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    ask_sign_in_auth_driver_request_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInAsk"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInTicket"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_answer_auth_driver_request__request_id__wait_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignInWait"];
+            };
+        };
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInAnswer"];
+                };
+            };
+            /** @description Validation Error */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["HTTPValidationError"];
+                };
+            };
+        };
+    };
+    sign_in_requests_sign_in_requests_get: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Successful Response */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignInRequestView"][];
+                };
+            };
+        };
+    };
+    decide_sign_in_sign_in_requests__request_id__decide_post: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                request_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PermissionDecision"];
             };
         };
         responses: {

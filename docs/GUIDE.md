@@ -70,11 +70,11 @@ Every change made in the office is written to the activity log under the name of
 
 **Drivers:** each driver has their own sign-in, and their phone sees only their own truck.
 
-1. On **Trucks**, press **Make code** next to the truck. The app shows a code like `K7MP-3QXA` once, with the link to the driver site. Give both to the driver.
-2. The driver opens the link (`/driver?truck=C-01`, so the truck number is already filled in), types the code and signs in. Small letters, spaces and a missing dash are all fine.
+1. **Easiest, no code:** the driver opens the driver site, types the truck number and presses **Ask the office to let me in**. The phone shows a two-digit number. Every office screen shows the request at the top, with the same number, and **Let in** / **Refuse**. Not sure it is your driver? Call them and ask for the number. Unanswered requests run out after 5 minutes (`DRIVER_CODE_MINUTES`).
+2. **Or a link:** on **Trucks**, press **Make code** next to the truck, then **Send on WhatsApp**. One tap on the link signs the phone in. The code (like `K7MP-3QXA`) can also be read out and typed under **I have a code from the office**; small letters, spaces and a missing dash are all fine. A code works **once**, within 5 minutes; an unused one shows as "Code waiting until …" on the truck.
 3. From then on the phone shows only that truck's route. The server refuses everything else from it: orders, the plan, other trucks, problems, history, signatures and every office change. The phone stays signed in for a week, also without signal.
 
-**New code** signs the old phone out straight away, for example when a phone is lost or another driver takes the truck. **Stop** ends the truck's sign-in, and removing a truck ends it too. The server keeps only a salted hash of each code, so even someone with a copy of the database cannot read them.
+A phone the office lets in joins any phone already signed in for that truck. **New code** signs the old phone out straight away, for example when a phone is lost or another driver takes the truck. **Stop** ends the truck's sign-in, and removing a truck ends it too. The server keeps only a salted hash of each code, so even someone with a copy of the database cannot read them.
 
 Office staff can also sign in to the driver site with their own account, to see any truck.
 

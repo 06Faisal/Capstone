@@ -63,6 +63,10 @@ MAX_USERS = int(_float("MAX_USERS", 200))
 AUDIT_KEEP_DAYS = int(_float("AUDIT_KEEP_DAYS", 365))
 
 # Requests allowed per address. (name: (how many, in how many seconds))
+# A driver's code works once, within this many minutes of being made; so does a phone's request to sign in.
+DRIVER_CODE_MINUTES = _float("DRIVER_CODE_MINUTES", 5)
+MAX_SIGN_IN_REQUESTS = 3  # phones waiting at once to sign in as one truck
+
 RATE_LIMITS = {
     # Password attempts from one address. There is deliberately no limit for everyone together: anyone could use it up
     # with wrong guesses and lock the owner out. A long password (12+ characters) is what stops guessing from many addresses.
@@ -70,6 +74,7 @@ RATE_LIMITS = {
     "read": (240, 60),
     "write": (60, 60),
     "plan": (6, 60),  # planning the day again is the expensive request
+    "sign-in-wait": (120, 15 * 60),  # a phone waiting for the office's answer asks every few seconds
 }
 
 # ---- Limits on what may be entered

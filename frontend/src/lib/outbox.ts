@@ -108,6 +108,11 @@ export function flush(): Promise<void> {
  * with { sent: false } when it is waiting for signal, and rejects only when the server refused it for good.
  */
 export async function submit<T>(job: Omit<Job, "id">): Promise<Outcome<T>> {
+  // The same loading or the same stop's record already waiting to be sent: not queued twice (a double tap, or going back and sending again).
+  if ((job.kind === "loading" || job.kind === "delivery") && jobs.some((j) => j.kind === job.kind && j.truck === job.truck && j.stopId === job.stopId)) {
+    await flush();
+    return { sent: false };
+  }
   const full: Job = { ...job, id: newId(), body: { ...job.body, at: job.body.at ?? nowHhmm() } };
   jobs = [...jobs, full];
   save();

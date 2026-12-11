@@ -110,14 +110,14 @@ export function StopNo({ n, done }: { n: number; done?: boolean }) {
 }
 
 /** Counter with minus and plus, and a button to mark the whole quantity done. */
-export function QuantityStepper({ value, max, allLabel, onChange }: { value: number; max: number; allLabel: string; onChange: (v: number) => void }) {
+export function QuantityStepper({ value, max, allLabel, onChange, disabled }: { value: number; max: number; allLabel: string; onChange: (v: number) => void; disabled?: boolean }) {
   const clamp = (v: number) => Math.max(0, Math.min(max, v));
   return (
     <div className="stepper">
-      <button type="button" className="stepper__btn" aria-label="One less" onClick={() => onChange(clamp(value - 1))}>−</button>
+      <button type="button" className="stepper__btn" aria-label="One less" disabled={disabled || value === 0} onClick={() => onChange(clamp(value - 1))}>−</button>
       <div className="stepper__value"><b>{value}</b> <span className="muted small">of {max}</span></div>
-      <button type="button" className="stepper__btn" aria-label="One more" onClick={() => onChange(clamp(value + 1))}>+</button>
-      <button type="button" className="toggle" aria-pressed={value === max} onClick={() => onChange(value === max ? 0 : max)}>{allLabel}</button>
+      <button type="button" className="stepper__btn" aria-label="One more" disabled={disabled || value === max} onClick={() => onChange(clamp(value + 1))}>+</button>
+      <button type="button" className="toggle" aria-pressed={value === max} disabled={disabled || value === max} onClick={() => onChange(max)}>{value === max ? `✓ ${allLabel}` : allLabel}</button>
     </div>
   );
 }

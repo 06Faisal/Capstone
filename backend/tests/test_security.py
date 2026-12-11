@@ -178,7 +178,8 @@ def test_wrong_or_missing_codes_do_not_sign_in(fleet):
     assert _driver(app, "NOPE", code)[1] == 401
     assert _driver(app, "KA-02", "")[1] == 422
     assert office.get("/trucks").json()[0].get("code") is None and "hash" not in str(office.get("/trucks").json())
-    assert [t["driverSignIn"] for t in office.get("/trucks").json()] == [True, False]
+    trucks = office.get("/trucks").json()  # the code is waiting to be used; no phone is signed in yet
+    assert [t["driverSignIn"] for t in trucks] == [False, False] and bool(trucks[0]["codeWaitingUntil"]) and trucks[1]["codeWaitingUntil"] is None
 
 
 def test_a_new_code_signs_the_old_phone_out(fleet):

@@ -496,7 +496,8 @@ class HistoryDay(Model):
 
 class TruckView(Truck):
     """A truck as the Trucks screen shows it."""
-    driver_sign_in: bool = False  # its driver has a sign-in code
+    driver_sign_in: bool = False  # its driver has a sign-in code (or a phone the office allowed)
+    code_waiting_until: Optional[str] = None  # a code not used yet works until then (HH:MM)
 
 
 class OrderView(Order):
@@ -689,9 +690,56 @@ class DriverLogin(Model):
 
 
 class DriverCode(Model):
-    """A new sign-in code for a truck's driver. Shown once: only a salted hash of it is kept."""
+    """A new sign-in code for a truck's driver. Shown once: only a salted hash of it is kept. It works once, until `runs_out_at`."""
     truck_id: str
     code: str
+    runs_out_at: str = ""  # HH:MM
+
+
+class SignInAsk(Model):
+    """A driver's phone asks the office to be signed in as a truck's driver: no code to type."""
+    truck_id: str = Field(min_length=1, max_length=40)
+
+
+class SignInTicket(Model):
+    """What the asking phone keeps: it shows `number` (the office sees it too) and uses `secret` to collect the answer."""
+    id: str
+    secret: str
+    truck_id: str
+    number: str
+    seconds_left: int
+
+
+class SignInWait(Model):
+    secret: str = Field(min_length=10, max_length=100)
+
+
+class SignInAnswer(Model):
+    status: Literal["waiting", "allowed", "refused", "expired"]
+    message: str = ""
+
+
+class SignInRequest(Model):
+    """Stored: a phone asking to sign in as a truck's driver, until the office answers or it runs out."""
+    id: str
+    truck_id: str
+    secret_hash: str
+    number: str
+    asked_at: float  # seconds since 1970
+    device: str = ""
+    status: Literal["waiting", "allowed", "refused", "used"] = "waiting"
+    decided_by: Optional[str] = None
+
+
+class SignInRequestView(Model):
+    """A phone asking to sign in, as the office sees it."""
+    id: str
+    truck_id: str
+    driver: str
+    number: str
+    asked_at: str  # HH:MM
+    device: str
+    seconds_left: int
 
 
 class DriverAccess(Model):
@@ -700,6 +748,8 @@ class DriverAccess(Model):
     hash: str
     version: str
     created_at: str
+    expires: Optional[float] = None  # the code stops working then (seconds since 1970); None: codes from before this rule
+    used: bool = False  # a code works once; the phone it signed in stays signed in
 
 
 class Session(Model):

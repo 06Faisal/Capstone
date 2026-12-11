@@ -187,3 +187,7 @@ textarea.input { height: auto; padding: 8px 10px; resize: vertical; }
 .loading__dot { width: 10px; height: 10px; border-radius: 50%; background: var(--accent, currentColor); flex: 0 0 auto; animation: loading-pulse 1s ease-in-out infinite; }
 @keyframes loading-pulse { 0%, 100% { opacity: 0.25; transform: scale(0.8); } 50% { opacity: 1; transform: scale(1); } }
 @media (prefers-reduced-motion: reduce) { .loading__dot { animation: none; } }
+
+/* Counting buttons that do nothing right now (doors not open yet, already all out). */
+.stepper__btn:disabled, .toggle:disabled { opacity: 0.45; cursor: not-allowed; }
+.toggle[aria-pressed="true"]:disabled { opacity: 1; cursor: default; }

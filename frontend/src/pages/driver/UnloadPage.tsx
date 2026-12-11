@@ -1,10 +1,9 @@
-import { useState } from "react";
 import { useNavigate, useParams } from "react-router-dom";
 import { DoorTimer } from "@/components/DoorTimer";
 import { AsyncView, Button, LinkButton, Notice, Panel, QuantityStepper } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { isCollect, spokenTime, stopTitle } from "@/lib/format";
-import { useDoorTimer } from "@/lib/useDoorTimer";
+import { useDoorTimer, useKept } from "@/lib/useDoorTimer";
 import { cargoChip, useMyRoute, mustLoadFirst } from "./shared";
 import { AllowedNote, NotHere, usePlace } from "./place";
 import { useMyTruck } from "@/lib/myTruck";
@@ -17,14 +16,14 @@ export interface UnloadResult { doorSeconds: number; counts: Record<string, numb
 export function UnloadPage() {
   const { stopId } = useParams();
   const state = useMyRoute();
-  const timer = useDoorTimer(UNLOADING_TARGET_MINUTES);
-  const [counts, setCounts] = useState<Record<string, number>>({});
+  const truck = useMyTruck();
+  const timer = useDoorTimer(UNLOADING_TARGET_MINUTES, `${truck}:${stopId}`);
+  const [counts, setCounts] = useKept<Record<string, number>>(`${truck}:${stopId}`, {});
   const navigate = useNavigate();
   const route = state.data;
   const stop = route?.stops.find((s) => s.stopId === stopId);
   const collecting = Boolean(stop && isCollect(stop));
   const left = stop ? stop.items.filter((it) => (counts[it.name] ?? 0) === 0) : [];
-  const truck = useMyTruck();
   const place = usePlace(route, stopId ?? "", stop?.position);
 
   function confirm() {
@@ -48,16 +47,17 @@ export function UnloadPage() {
 
   return (
     <DriverScreen title={stop ? stopTitle(stop) : "Unloading"} subtitle={stop && route ? `${stop.area}. Stop ${stop.number} of ${route.stops.length}` : undefined} cargo={route ? cargoChip(route) : undefined} action={stop && action}>
-      <AsyncView state={state}>{() => !stop ? <Notice tone="error">This stop is not on your route.</Notice> : (
+      <AsyncView state={state}>{() => !stop ? <Notice tone="error">This stop is not on your route.</Notice>
+        : stop.status === "done" ? <Notice tone="ok"><b>{collecting ? "Collected" : "Delivered"}{stop.deliveredAt ? ` at ${stop.deliveredAt}` : ""}.</b> This stop is finished; nothing more to do here.</Notice> : (
         <>
-          {stop.status !== "done" && <AllowedNote place={place} />}
+          <AllowedNote place={place} />
           <DoorTimer timer={timer} effect={route?.doorEffect} />
           <Panel title={collecting ? "Take on board" : "Unload here"} actions={<span className="muted small">{done} of {total} done</span>} flush>
             <div className="list">
               {stop.items.map((it) => (
                 <div key={it.name} className="stack-sm">
                   <div className="row-between"><span><span className="strong">{it.name}</span><span className="muted small" style={{ display: "block" }}>{it.whereInTruck}</span></span><span className="strong">{it.quantity} {it.unit}</span></div>
-                  <QuantityStepper value={counts[it.name] ?? 0} max={it.quantity} allLabel={collecting ? "All in" : "All out"} onChange={(v) => setCounts({ ...counts, [it.name]: v })} />
+                  <QuantityStepper value={counts[it.name] ?? 0} max={it.quantity} allLabel={collecting ? "All in" : "All out"} disabled={timer.phase === "closed"} onChange={(v) => setCounts({ ...counts, [it.name]: v })} />
                 </div>
               ))}
             </div>

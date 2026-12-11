@@ -18,7 +18,8 @@ from . import ai, auth, catalogue, config, live, observability
 from .models import (AuditEntry, Availability, BulkResult, GpsFix, StopMove, HistoryDay, OrderView, Category, CheckItem, CheckResult, Choice, DaySummary, DeliveryRecord, DoorEvent, LoadingRecord, Login, DriverCode, DriverLogin, Meta, NewOrder, NewTruck,
                      NewUser, Key, Option, Order, PasswordChange, PasswordReset, Plan, Problem, ProblemReport, Product, Route, Session, Signature, TemperatureRecord, TraitsQuestion, TraitsSuggestion, TemperatureResult, Truck, TruckId, TruckView, Unit,
                      SignInAlert, User, UserChange, Username)
-from .models import Permission, PermissionAsk, PermissionDecision, Prices
+from .models import Permission, PermissionAsk, PermissionDecision, Prices, SignInAnswer, SignInAsk, SignInRequestView, SignInTicket, SignInWait
+from .service.trucks import CodeSpent
 from .service import Conflict, NotFound, NotThere, Service, phone_time
 from .store import Store
 
@@ -159,12 +160,46 @@ def create_app(store: Store | None = None) -> FastAPI:
     def driver_login(body: DriverLogin, request: Request, response: Response) -> None:
         """A driver signs in with their truck's number and the code from the office; the phone then sees only that truck."""
         auth.limit(svc.store, request, "login")
-        signed = svc.driver_sign_in(body.truck_id, body.code)
+        try:
+            signed = svc.driver_sign_in(body.truck_id, body.code)
+        except CodeSpent as e:
+            svc.audit(None, "Refused driver sign-in", f"Code for truck “{body.truck_id.strip()[:40]}” ran out or was used.", auth.client_address(request), actor="driver")
+            raise HTTPException(401, str(e)) from None
         if not signed:
             svc.audit(None, "Refused driver sign-in", f"Wrong code for truck “{body.truck_id.strip()[:40]}”.", auth.client_address(request), actor="driver")
             raise HTTPException(401, "That truck number and code do not match. Check them with the office.")
         auth.set_cookie(response, signed)
         svc.audit(signed, "Driver signed in", f"Truck {signed.truck}", auth.client_address(request))
+
+    @app.post("/auth/driver-request", tags=["access"], status_code=201)
+    def ask_sign_in(body: SignInAsk, request: Request) -> SignInTicket:
+        """A driver's phone asks the office to let it in as a truck's driver (no code). The answer is collected below."""
+        auth.limit(svc.store, request, "login")
+        ticket = svc.ask_sign_in(body.truck_id, _device(request.headers.get("user-agent", "")))
+        svc.audit(None, "Phone asked to sign in", f"Truck {ticket.truck_id}, number {ticket.number}", auth.client_address(request), actor="driver")
+        return ticket
+
+    @app.post("/auth/driver-request/{request_id}/wait", tags=["access"])
+    def sign_in_answer(request_id: Key, body: SignInWait, request: Request, response: Response) -> SignInAnswer:
+        """The asking phone checks for the office's answer; once allowed, this signs it in."""
+        auth.limit(svc.store, request, "sign-in-wait")
+        answer, signed = svc.sign_in_answer(request_id, body.secret)
+        if signed:
+            auth.set_cookie(response, signed)
+            svc.audit(signed, "Driver signed in", f"Truck {signed.truck}, let in by the office", auth.client_address(request))
+        return answer
+
+    @app.get("/sign-in-requests", tags=["office"])
+    def sign_in_requests() -> list[SignInRequestView]:
+        """Phones waiting to be let in as a truck's driver."""
+        return svc.sign_in_requests()
+
+    @app.post("/sign-in-requests/{request_id}/decide", tags=["office"], status_code=204)
+    def decide_sign_in(request_id: Key, body: PermissionDecision, request: Request) -> None:
+        """Let a driver's phone in (or not). Check the number on the driver's phone first, if unsure."""
+        who = getattr(request.state, "who", None)
+        req = svc.decide_sign_in(request_id, body.allow, (who.name or who.user or "the office") if who else "the office")
+        note(request, "Let a driver's phone in" if body.allow else "Refused a driver's phone", f"Truck {req.truck_id}, number {req.number}")
 
     @app.post("/auth/logout", tags=["access"], status_code=204)
     def logout(request: Request, response: Response) -> None:
@@ -466,3 +501,10 @@ def create_app(store: Store | None = None) -> FastAPI:
 
 
 app = create_app()
+
+
+def _device(agent: str) -> str:
+    """What kind of phone asked, for the office: no more than that is kept."""
+    a = agent.lower()
+    kind = "Android phone" if "android" in a else "iPhone" if "iphone" in a else "iPad" if "ipad" in a else "Computer" if agent else "Unknown device"
+    return kind

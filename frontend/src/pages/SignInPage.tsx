@@ -3,6 +3,7 @@ import { api } from "@/api";
 import { Button, Field, Notice, TextInput } from "@/components/ui";
 import { useMyTruck } from "@/lib/myTruck";
 import { IS_DRIVER_APP } from "@/lib/sites";
+import { DriverSignIn } from "./DriverSignIn";
 import "./SignInPage.css";
 
 /** The last username signed in with on this computer, filled in next time (never the password). */
@@ -38,6 +39,8 @@ export function SignInPage({ onSignedIn }: { onSignedIn: () => void }) {
   function switchTo(driver: boolean) {
     setAsDriver(driver); setSecret(""); setError("");
   }
+
+  if (asDriver) return <div className="signin"><DriverSignIn onSignedIn={onSignedIn} onOffice={() => switchTo(false)} /></div>;
 
   return (
     <div className="signin">

@@ -6,6 +6,7 @@ import { ThemeToggle } from "@/components/ThemeToggle";
 import { isAdmin, signOut, useWho } from "@/lib/session";
 import { useEffect, useRef } from "react";
 import { announce } from "@/lib/alerts";
+import { PhonesAsking } from "@/components/PhonesAsking";
 import { useAsync, useRefresh } from "@/lib/useAsync";
 import "./OfficeLayout.css";
 
@@ -84,6 +85,7 @@ export function OfficeLayout() {
           </div>
         )}
         {who.access === "viewer" && <div className="notice" role="status">Your account can look at everything but change nothing. Ask an admin if you need to make changes.</div>}
+        <PhonesAsking />
         <ErrorBoundary resetKey={pathname}><Outlet /></ErrorBoundary>
       </main>
     </div>

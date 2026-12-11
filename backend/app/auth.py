@@ -30,7 +30,8 @@ from .models import DriverAccess, OwnerAccess, Revoked, UserRecord
 from .store import Store
 
 COOKIE = "__Host-coldchain" if config.IS_PRODUCTION else "coldchain"  # __Host-: only this exact site, only over HTTPS
-OPEN_PATHS = ("/health", "/auth/login", "/auth/driver-login", "/auth/logout", "/auth/session")
+OPEN_PATHS = ("/health", "/auth/login", "/auth/driver-login", "/auth/logout", "/auth/session", "/auth/driver-request")
+OPEN_PREFIXES = ("/auth/driver-request/",)  # a phone asking to be let in collects the office's answer here
 
 
 def required() -> bool:
@@ -276,7 +277,7 @@ def guard(store: Store):
     def check(request: Request) -> None:
         # Behind /api on the deployed site, the path arrives with that prefix; the checks below use the path without it.
         path = request.scope.get("path", "").removeprefix(request.scope.get("root_path", "")) or "/"
-        if request.method == "OPTIONS" or path in OPEN_PATHS:
+        if request.method == "OPTIONS" or path in OPEN_PATHS or path.startswith(OPEN_PREFIXES):
             return
         changes = request.method not in ("GET", "HEAD")
         if changes and not _same_site(request):

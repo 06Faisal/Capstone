@@ -7,7 +7,7 @@ import { AsyncView, Button, LinkButton, Notice, Panel } from "@/components/ui";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
 import { quantityLabel, spokenTime } from "@/lib/format";
-import { useDoorTimer } from "@/lib/useDoorTimer";
+import { forgetStop, useDoorTimer, useKept } from "@/lib/useDoorTimer";
 import { loadTruck } from "@/lib/driverActions";
 import { cargoChip, loadedAtDepot, mustLoadFirst, useMyRoute } from "./shared";
 import { AllowedNote, LOADING, NotHere, usePlace } from "./place";
@@ -18,9 +18,10 @@ export function LoadPage() {
   const truck = useMyTruck();
   const state = useMyRoute();
   const meta = useAsync(() => api.getMeta());
-  const timer = useDoorTimer(LOADING_TARGET_MINUTES);
-  const [loaded, setLoaded] = useState<Record<number, boolean>>({});
+  const timer = useDoorTimer(LOADING_TARGET_MINUTES, `${truck}:loading`);
+  const [loaded, setLoaded] = useKept<Record<number, boolean>>(`${truck}:loading`, {});
   const [error, setError] = useState("");
+  const [busy, setBusy] = useState(false);
   const navigate = useNavigate();
   const route = state.data;
   const toLoad = route ? loadedAtDepot(route) : [];
@@ -29,8 +30,10 @@ export function LoadPage() {
   const place = usePlace(route, LOADING, route?.loadPosition);
 
   async function start() {
+    if (busy) return;
     if (done < total && !window.confirm(`Only ${done} of ${total} stops are marked as loaded. Start the route anyway?`)) return;
-    try { await loadTruck(truck, timer.seconds, done); navigate("/driver"); } catch (e) { setError((e as Error).message); }
+    setBusy(true);
+    try { await loadTruck(truck, timer.seconds, done); forgetStop(`${truck}:loading`); navigate("/driver"); } catch (e) { setError((e as Error).message); setBusy(false); }
   }
 
   const finished = route && !mustLoadFirst(route);
@@ -41,7 +44,7 @@ export function LoadPage() {
     : timer.phase === "open" ? <Button block large onClick={timer.close}>Doors closed: loading finished</Button>
     : <>
         <div className="strong" style={{ textAlign: "center" }}>Doors open {spokenTime(timer.seconds)}. {done} of {total} stops loaded.</div>
-        <Button block large onClick={() => void start()}>Start my route</Button>
+        <Button block large disabled={busy} onClick={() => void start()}>{busy ? "Sending…" : "Start my route"}</Button>
       </>;
 
   return (
@@ -60,11 +63,13 @@ export function LoadPage() {
                     <span className="strong">{s.number}. {s.shop}</span>
                     {s.items.map((it) => <span key={it.name} className="muted small" style={{ display: "block" }}>{it.name}, {it.quantity} {it.unit}. {it.whereInTruck}</span>)}
                   </span>
-                  {!finished && (
-                    <button type="button" className="toggle toggle--compact" aria-pressed={Boolean(loaded[s.number])} aria-label={`${s.shop}: ${loaded[s.number] ? "loaded" : `load ${quantityLabel(s.items)}`}`} onClick={() => setLoaded({ ...loaded, [s.number]: !loaded[s.number] })}>
-                      {loaded[s.number] ? "Loaded" : "Load"}
-                    </button>
-                  )}
+                  {!finished && (loaded[s.number]
+                    ? <span style={{ display: "flex", flexDirection: "column", alignItems: "flex-end", gap: 2 }}>
+                        <span className="toggle toggle--compact" aria-pressed="true" role="status">✓ Loaded</span>
+                        <button type="button" className="sig-link small" aria-label={`${s.shop}: not loaded after all`} onClick={() => setLoaded({ ...loaded, [s.number]: false })}>Undo</button>
+                      </span>
+                    : <button type="button" className="toggle toggle--compact" aria-pressed="false" aria-label={`${s.shop}: load ${quantityLabel(s.items)}`} disabled={timer.phase === "closed"}
+                        onClick={() => setLoaded({ ...loaded, [s.number]: true })}>Load</button>)}
                 </div>
               ))}
             </div>

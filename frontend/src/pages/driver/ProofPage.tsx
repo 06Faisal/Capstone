@@ -1,7 +1,8 @@
-import { useState } from "react";
+import { useRef, useState } from "react";
 import { Navigate, useLocation, useNavigate, useParams } from "react-router-dom";
 import { deliver } from "@/lib/driverActions";
-import { AsyncView, Button, Checkbox, Field, Notice, Panel, TextInput } from "@/components/ui";
+import { AsyncView, Button, Checkbox, Field, LinkButton, Notice, Panel, TextInput } from "@/components/ui";
+import { forgetStop } from "@/lib/useDoorTimer";
 import { SignaturePad } from "@/components/SignaturePad";
 import { DriverScreen } from "@/layout/DriverLayout";
 import { useMyTruck } from "@/lib/myTruck";
@@ -22,6 +23,7 @@ export function ProofPage() {
   const [signature, setSignature] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
+  const sending = useRef(false);  // a second tap before the screen updates does nothing
   const route = state.data;
   const stop = route?.stops.find((s) => s.stopId === stopId);
   const collecting = Boolean(stop && isCollect(stop));
@@ -31,20 +33,25 @@ export function ProofPage() {
     if (!stop || !result) return;
     if (!receivedBy.trim()) return setError(collecting ? "Enter the name of the person who handed the goods over." : "Enter the name of the person who received the goods.");
     if (!signature) return setError(collecting ? "Ask them to sign in the box." : "Ask the receiver to sign in the box.");
+    if (sending.current || stop.status === "done") return;
+    sending.current = true;
     setBusy(true);
     try {
       await deliver({ truckId: truck, stopId: stop.stopId, doorSeconds: result.doorSeconds, receivedBy: receivedBy.trim(), damaged, signature,
         delivered: stop.items.map((it) => ({ name: it.name, delivered: result.counts[it.name] ?? 0, expected: it.quantity, unit: it.unit })) }, collecting ? `Collection for ${stop.shop}` : `Delivery to ${stop.shop}`);
-      navigate("/driver");
+      forgetStop(`${truck}:${stop.stopId}`);
+      navigate("/driver", { replace: true });
     } catch (e) {
-      setError((e as Error).message); setBusy(false);
+      setError((e as Error).message); setBusy(false); sending.current = false;
     }
   }
 
   return (
     <DriverScreen title={collecting ? "Confirm the collection" : "Confirm the delivery"} subtitle={stop && route ? `${stop.shop}, ${stop.area}. Stop ${stop.number} of ${route.stops.length}` : undefined} cargo={route ? cargoChip(route) : undefined}
-      action={stop && <Button block large disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : "Send and continue"}</Button>}>
-      <AsyncView state={state}>{() => !stop ? <Notice tone="error">This stop is not on your route.</Notice> : (
+      action={stop && (stop.status === "done" ? <LinkButton to="/driver" block large>Back to my stops</LinkButton>
+        : <Button block large disabled={busy} onClick={() => void send()}>{busy ? "Sending…" : "Send and continue"}</Button>)}>
+      <AsyncView state={state}>{() => !stop ? <Notice tone="error">This stop is not on your route.</Notice>
+        : stop.status === "done" ? <Notice tone="ok"><b>Already sent{stop.deliveredAt ? ` at ${stop.deliveredAt}` : ""}.</b> This stop is finished.</Notice> : (
         <>
           <Panel title={collecting ? "Taken on board" : "Delivered"} flush>
             <div className="list">

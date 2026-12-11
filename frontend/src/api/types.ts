@@ -47,6 +47,9 @@ export type Traits = Required<S["Traits"]>;
 export type TraitsSuggestion = S["TraitsSuggestion"];
 export type TemperatureResult = S["TemperatureResult"];
 export type Permission = S["Permission"];
+export type SignInTicket = S["SignInTicket"];
+export type SignInAnswer = S["SignInAnswer"];
+export type SignInRequestView = S["SignInRequestView"];
 export type Prices = S["Prices-Output"];
 export type GpsFix = S["GpsFix"];
 

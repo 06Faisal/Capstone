@@ -1,10 +1,13 @@
 """The fleet: adding, changing and switching off trucks, whether a truck is out with goods, and its driver's sign-in code. Part of Service (see __init__.py)."""
 import datetime as dt
+import hashlib
+import hmac
 import secrets
+import time
 from typing import Optional
 
 from .. import auth, config, geo, live
-from ..models import DoorEvent, DriverAccess, DriverCode, NewTruck, Truck, TruckView
+from ..models import DoorEvent, DriverAccess, DriverCode, NewTruck, SignInAnswer, SignInRequest, SignInRequestView, SignInTicket, Truck, TruckView
 from ..planner import PlanRoute
 
 from .core import Conflict, NotFound
@@ -15,8 +18,14 @@ class TrucksMixin:
         return self.store.all("trucks", Truck)
 
     def trucks_view(self) -> list[TruckView]:
-        with_code = {a for a in self.store.keys("driver_access")}
-        return [TruckView(**t.model_dump(), driver_sign_in=t.id in with_code) for t in self.trucks()]
+        access = {k: self.store.get("driver_access", k, DriverAccess) for k in self.store.keys("driver_access")}
+        now = time.time()
+
+        def waiting(a: Optional[DriverAccess]) -> Optional[str]:
+            return _hhmm(a.expires) if a and not a.used and a.expires and a.expires > now else None
+        def signed(a: Optional[DriverAccess]) -> bool:  # a phone is signed in: a code was used, or the office let one in
+            return bool(a and (a.used or a.expires is None))
+        return [TruckView(**t.model_dump(), driver_sign_in=signed(access.get(t.id)), code_waiting_until=waiting(access.get(t.id))) for t in self.trucks()]
 
     # ---- drivers' sign-in codes
     def new_driver_code(self, truck_id: str) -> DriverCode:
@@ -24,9 +33,11 @@ class TrucksMixin:
         if not self.store.get("trucks", truck_id, Truck):
             raise NotFound(f"No truck {truck_id}")
         code, salt = auth.new_driver_code(), secrets.token_hex(16)
-        access = DriverAccess(salt=salt, hash=auth.hash_code(code, salt), version=secrets.token_hex(8), created_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"))
+        expires = time.time() + config.DRIVER_CODE_MINUTES * 60
+        access = DriverAccess(salt=salt, hash=auth.hash_code(code, salt), version=secrets.token_hex(8), created_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"),
+                              expires=expires)
         self.store.put("driver_access", truck_id, access)
-        return DriverCode(truck_id=truck_id, code=code)
+        return DriverCode(truck_id=truck_id, code=code, runs_out_at=_hhmm(expires))
 
     def remove_driver_code(self, truck_id: str) -> None:
         if not self.store.delete("driver_access", truck_id):
@@ -41,7 +52,75 @@ class TrucksMixin:
             return None
         if not secrets.compare_digest(auth.hash_code(code, access.salt), access.hash):
             return None
+        if access.used or (access.expires is not None and access.expires <= time.time()):
+            raise CodeSpent("This code has run out or was already used. Ask the office for a new one, or press “Ask the office to let me in”.")
+        access.used = True  # a code works once: the phone it signed in stays signed in, a second phone needs a new code
+        self.store.put("driver_access", truck.id, access)
         return auth.Who("driver", truck.id, access.version)
+
+    # ---------------- Signing in without a code: the phone asks, the office allows
+    def ask_sign_in(self, truck_id: str, device: str) -> SignInTicket:
+        truck = next((t for t in self.trucks() if t.id.lower() == truck_id.strip().lower()), None)
+        if not truck:
+            raise NotFound(f"There is no truck “{truck_id.strip()[:40]}”. Check the number with the office.")
+        waiting = [r for r in self._sign_in_requests() if r.truck_id == truck.id and r.status == "waiting"]
+        if len(waiting) >= config.MAX_SIGN_IN_REQUESTS:
+            raise Conflict("Several phones are already waiting to sign in as this truck. Please call the office.")
+        secret = secrets.token_urlsafe(24)
+        req = SignInRequest(id=secrets.token_hex(6), truck_id=truck.id, secret_hash=_digest(secret), number=f"{secrets.randbelow(90) + 10}",
+                            asked_at=time.time(), device=device[:60])
+        self.store.put("sign_in_requests", req.id, req)
+        return SignInTicket(id=req.id, secret=secret, truck_id=truck.id, number=req.number, seconds_left=int(config.DRIVER_CODE_MINUTES * 60))
+
+    def sign_in_answer(self, request_id: str, secret: str) -> tuple[SignInAnswer, Optional[auth.Who]]:
+        """What the office answered the phone that asked (only that phone: it holds the secret). Allowed once: the phone is
+        signed in as the truck's driver, alongside any phone already signed in."""
+        req = self.store.get("sign_in_requests", request_id, SignInRequest)
+        if not req or not hmac.compare_digest(req.secret_hash, _digest(secret)):
+            return SignInAnswer(status="expired", message="This request is no longer there. Ask again."), None
+        if req.status == "refused":
+            return SignInAnswer(status="refused", message="The office did not let this phone in. Please call the office."), None
+        if req.status == "allowed":
+            access = self.store.get("driver_access", req.truck_id, DriverAccess)
+            if access is None:  # the truck had no sign-in yet: one is made, with no code anyone could type
+                salt = secrets.token_hex(16)
+                access = DriverAccess(salt=salt, hash=auth.hash_code(secrets.token_hex(16), salt), version=secrets.token_hex(8),
+                                      created_at=dt.datetime.now(dt.timezone.utc).isoformat(timespec="seconds"), used=True)
+                self.store.put("driver_access", req.truck_id, access)
+            req.status = "used"
+            self.store.put("sign_in_requests", req.id, req)
+            return SignInAnswer(status="allowed"), auth.Who("driver", req.truck_id, access.version)
+        if req.status == "used" or _expired(req):
+            return SignInAnswer(status="expired", message="Nobody answered in time. Ask again, or call the office."), None
+        return SignInAnswer(status="waiting"), None
+
+    def sign_in_requests(self) -> list[SignInRequestView]:
+        """Phones waiting for the office to let them in, newest first."""
+        drivers = {t.id: t.driver for t in self.trucks()}
+        now = time.time()
+        return [SignInRequestView(id=r.id, truck_id=r.truck_id, driver=drivers.get(r.truck_id, ""), number=r.number, asked_at=_hhmm(r.asked_at), device=r.device,
+                                  seconds_left=max(0, int(r.asked_at + config.DRIVER_CODE_MINUTES * 60 - now)))
+                for r in sorted(self._sign_in_requests(), key=lambda r: -r.asked_at) if r.status == "waiting" and not _expired(r)]
+
+    def decide_sign_in(self, request_id: str, allow: bool, by: str) -> SignInRequest:
+        req = self.store.get("sign_in_requests", request_id, SignInRequest)
+        if not req or _expired(req) and req.status == "waiting":
+            raise NotFound("This request has run out. The driver can ask again.")
+        if req.status != "waiting":
+            raise Conflict("This request was already answered.")
+        req.status, req.decided_by = ("allowed" if allow else "refused"), by
+        self.store.put("sign_in_requests", req.id, req)
+        return req
+
+    def _sign_in_requests(self) -> list[SignInRequest]:
+        """Today's requests; older ones (anything past an hour) are cleared as they are read."""
+        out = []
+        for r in self.store.all("sign_in_requests", SignInRequest):
+            if time.time() - r.asked_at > 3600:
+                self.store.delete("sign_in_requests", r.id)
+            else:
+                out.append(r)
+        return out
 
     def add_truck(self, new: NewTruck) -> Truck:
         if any(t.id.lower() == new.id.lower() for t in self.trucks()):
@@ -101,3 +180,19 @@ class TrucksMixin:
     def _has_goods(self, route: PlanRoute, done: set[str] | dict) -> bool:
         """The truck has taken goods on today: loaded at its depot, taken cargo over (a spare truck), or collected or dropped some."""
         return route.via is not None or bool(done) or self.store.get("loading", route.truck_id, DoorEvent) is not None
+
+
+class CodeSpent(Exception):
+    """The code is right, but it ran out or was used already."""
+
+
+def _hhmm(epoch: float) -> str:
+    return dt.datetime.fromtimestamp(epoch, live.IST).strftime("%H:%M")
+
+
+def _digest(secret: str) -> str:
+    return hashlib.sha256(secret.encode()).hexdigest()
+
+
+def _expired(req: SignInRequest) -> bool:
+    return time.time() - req.asked_at > config.DRIVER_CODE_MINUTES * 60

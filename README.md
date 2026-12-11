@@ -11,7 +11,7 @@ There are two apps:
 
 ## Office: a day in five steps
 
-1. **Trucks**: add each truck (type, size, driver). Press **Make code** to get the driver's sign-in code.
+1. **Trucks**: add each truck (type, size, driver).
 2. **Orders**: add each delivery (shop, address, products, delivery hours), or upload a CSV.
 3. **Plan**: the routes are made by themselves. Check them; anything that did not fit says why.
 4. **Live map**: follow the trucks and the deliveries as they happen.
@@ -21,7 +21,7 @@ There are two apps:
 
 ## Driver: on the phone
 
-1. Open the link from the office and sign in with the truck number and code.
+1. Open the driver site, type the truck number and press **Ask the office to let me in**. The office presses **Let in**. (Or tap the sign-in link the office sends on WhatsApp.)
 2. **Load the truck** at the depot, in the order shown.
 3. Drive to the **next stop**. At the shop, press **I have arrived**, unload, and get the receiver's name and signature.
 4. Use **Report** for a breakdown, a cooling problem, traffic or a shop that cannot take the goods.
@@ -33,7 +33,7 @@ No signal? Everything is saved on the phone and sent by itself later.
 ## Signing in
 
 - **Office**: the first time, sign in as `owner` with the site password, then add an account for each person under **Users**.
-- **Drivers**: a code from the office, one per truck. The phone sees only its own truck.
+- **Drivers**: no password. The phone asks and the office lets it in, or the office sends a one-tap link from **Trucks → Make code**. Codes and requests work once, for 5 minutes. The phone sees only its own truck.
 
 ## Running it on your computer
 

@@ -1,4 +1,4 @@
-import type { GpsFix, AuditEntry, SignInAlert, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Permission, Plan, Prices, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
+import type { GpsFix, AuditEntry, SignInAlert, BulkResult, Category, CheckItem, HistoryDay, OrderView, CheckResult, DaySummary, DoorEvent, Meta, NewOrder, NewProduct, NewTruck, NewUser, Order, Permission, Plan, Prices, SignInAnswer, SignInRequestView, SignInTicket, Problem, Product, Route, Session, Signature, StopMove, TraitsSuggestion, Truck, TruckView, DriverCode, User, UserChange } from "./types";
 
 /** Everything the screens can ask the backend for. Screens only ever call `api.something()`.
  * The driver's own records (loading, deliveries, temperatures, reports) go through lib/driverActions, which keeps them
@@ -12,6 +12,12 @@ export interface Api {
   signIn(username: string, password: string): Promise<void>;
   /** A driver, with their truck's number and the code from the office: only that truck. */
   signInDriver(truckId: string, code: string): Promise<void>;
+  /** A driver's phone asks the office to let it in (no code); then waits for the answer with the ticket's secret. */
+  askSignIn(truckId: string): Promise<SignInTicket>;
+  waitSignIn(id: string, secret: string): Promise<SignInAnswer>;
+  /** Phones waiting to be let in, for the office; and the office's answer. */
+  getSignInRequests(): Promise<SignInRequestView[]>;
+  decideSignIn(id: string, allow: boolean): Promise<void>;
   signOut(): Promise<void>;
   /** Signs this account out on every device, this one too. */
   signOutEverywhere(): Promise<void>;
