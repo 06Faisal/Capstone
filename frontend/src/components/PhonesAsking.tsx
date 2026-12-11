@@ -7,7 +7,7 @@ import { Button, Notice } from "./ui";
 
 /**
  * Drivers' phones asking to be let in, shown on every office screen: the driver is waiting at the truck. Each request runs
- * out after 5 minutes. The phone shows a two-digit number; if in doubt, call the driver and ask for it.
+ * out after 5 minutes. The phone shows a four-digit number; if in doubt, call the driver and ask for it.
  */
 export function PhonesAsking() {
   const state = useAsync(() => api.getSignInRequests());
@@ -38,6 +38,9 @@ export function PhonesAsking() {
           <div key={r.id} className="row-action">
             <span>
               <b>Truck {r.truckId}{r.driver && r.driver !== "Not assigned" ? ` (${r.driver})` : ""}: a phone asks to sign in.</b> Its number is <b>{r.number}</b>.
+              {r.othersAsking > 0
+                ? <span style={{ display: "block" }}><b>{r.othersAsking + 1} phones are asking for this truck at once.</b> Call {r.driver && r.driver !== "Not assigned" ? r.driver : "the driver"} and let in only the phone whose number they read out.</span>
+                : null}
               <span className="muted small" style={{ display: "block" }}>{r.device}, at {r.askedAt}. Runs out in {Math.ceil(r.secondsLeft / 60)} min. Not sure it is your driver? Call them and ask for the number.</span>
             </span>
             {may && (

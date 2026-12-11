@@ -52,7 +52,7 @@ def test_the_office_lets_a_phone_in(office):
     phone, r = _ask(app)
     assert r.status_code == 201
     ticket = r.json()
-    assert ticket["truckId"] == "KA-01" and len(ticket["number"]) == 2 and ticket["secondsLeft"] == 300
+    assert ticket["truckId"] == "KA-01" and len(ticket["number"]) == 4 and ticket["secondsLeft"] == 300
     wait = lambda p, secret=ticket["secret"]: p.post(f"/auth/driver-request/{ticket['id']}/wait", json={"secret": secret})  # noqa: E731
     assert wait(phone).json()["status"] == "waiting"
     assert phone.get("/driver/KA-01/route").status_code == 401  # not in yet
@@ -95,9 +95,11 @@ def test_an_unanswered_request_runs_out(office, monkeypatch):
 def test_requests_name_a_real_truck_and_are_limited(office):
     app, office = office
     assert _ask(app, "XX-99")[1].status_code == 404
-    for _ in range(3):
-        assert _ask(app)[1].status_code == 201
+    numbers = [_ask(app)[1].json()["number"] for _ in range(3)]
+    assert len(set(numbers)) == 3  # phones asking for one truck at once never show the same number
     assert _ask(app)[1].status_code in (409, 429)
+    asking = office.get("/sign-in-requests").json()
+    assert all(a["othersAsking"] == 2 for a in asking)  # the office is told more than one phone is asking
 
 
 def test_drivers_and_viewers_cannot_let_phones_in(office):

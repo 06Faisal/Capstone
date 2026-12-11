@@ -2096,6 +2096,11 @@ export interface components {
             device: string;
             /** Secondsleft */
             secondsLeft: number;
+            /**
+             * Othersasking
+             * @default 0
+             */
+            othersAsking: number;
         };
         /**
          * SignInTicket

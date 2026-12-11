@@ -740,6 +740,7 @@ class SignInRequestView(Model):
     asked_at: str  # HH:MM
     device: str
     seconds_left: int
+    others_asking: int = 0  # other phones asking for the same truck right now: check the number with the driver
 
 
 class DriverAccess(Model):

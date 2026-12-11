@@ -67,7 +67,11 @@ class TrucksMixin:
         if len(waiting) >= config.MAX_SIGN_IN_REQUESTS:
             raise Conflict("Several phones are already waiting to sign in as this truck. Please call the office.")
         secret = secrets.token_urlsafe(24)
-        req = SignInRequest(id=secrets.token_hex(6), truck_id=truck.id, secret_hash=_digest(secret), number=f"{secrets.randbelow(90) + 10}",
+        # Four digits, read out over the phone: if two phones ask for one truck at once, the office lets in the one whose number
+        # the driver reads out. Never the same number as another phone waiting for this truck, so they cannot be mixed up.
+        taken = {r.number for r in waiting}
+        number = next(n for n in iter(lambda: f"{secrets.randbelow(9000) + 1000}", None) if n not in taken)
+        req = SignInRequest(id=secrets.token_hex(6), truck_id=truck.id, secret_hash=_digest(secret), number=number,
                             asked_at=time.time(), device=device[:60])
         self.store.put("sign_in_requests", req.id, req)
         return SignInTicket(id=req.id, secret=secret, truck_id=truck.id, number=req.number, seconds_left=int(config.DRIVER_CODE_MINUTES * 60))
@@ -98,9 +102,11 @@ class TrucksMixin:
         """Phones waiting for the office to let them in, newest first."""
         drivers = {t.id: t.driver for t in self.trucks()}
         now = time.time()
+        waiting = [r for r in sorted(self._sign_in_requests(), key=lambda r: -r.asked_at) if r.status == "waiting" and not _expired(r)]
+        per_truck = {t: sum(1 for r in waiting if r.truck_id == t) for t in {r.truck_id for r in waiting}}
         return [SignInRequestView(id=r.id, truck_id=r.truck_id, driver=drivers.get(r.truck_id, ""), number=r.number, asked_at=_hhmm(r.asked_at), device=r.device,
-                                  seconds_left=max(0, int(r.asked_at + config.DRIVER_CODE_MINUTES * 60 - now)))
-                for r in sorted(self._sign_in_requests(), key=lambda r: -r.asked_at) if r.status == "waiting" and not _expired(r)]
+                                  seconds_left=max(0, int(r.asked_at + config.DRIVER_CODE_MINUTES * 60 - now)), others_asking=per_truck[r.truck_id] - 1)
+                for r in waiting]
 
     def decide_sign_in(self, request_id: str, allow: bool, by: str) -> SignInRequest:
         req = self.store.get("sign_in_requests", request_id, SignInRequest)
